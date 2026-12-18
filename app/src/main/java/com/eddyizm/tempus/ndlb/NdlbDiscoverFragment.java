@@ -126,40 +126,61 @@ public final class NdlbDiscoverFragment extends Fragment {
     }
 
     private void stopPreview() {
-        try {
-            if (preview != null) {
-                preview.stop();
-                preview.release();
-            }
-        } catch (Exception ignored) {
-        }
-        preview = null;
-        previewUrl = null;
-        if (previewNow != null) {
-            previewNow.setText(getString(R.string.ndlb_preview));
-            previewNow = null;
-        }
+        stopPreview(true);
     }
 
-    /** 30 s Deezer preview: play/stop toggle; one player at a time. */
-    private void togglePreview(final String url, final TextView action) {
-        if (TextUtils.isEmpty(url)) return;
-        if (url.equals(previewUrl)) {
+    /** Stop whatever is playing or preparing; `restoreLabel` leaves a pending row's label alone. */
+    private void stopPreview(boolean restoreLabel) {
+        MediaPlayer old = preview;
+        preview = null;
+        previewUrl = null;
+        if (old != null) {
+            try {
+                old.setOnPreparedListener(null);
+                old.setOnCompletionListener(null);
+                old.setOnErrorListener(null);
+                old.release();
+            } catch (Exception ignored) {
+            }
+        }
+        if (restoreLabel && previewNow != null) {
+            previewNow.setText(getString(R.string.ndlb_preview));
+        }
+        if (restoreLabel) previewNow = null;
+    }
+
+    /**
+     * 30 s Deezer preview: play/stop toggle, ONE audio at a time.
+     *
+     * The player is claimed BEFORE prepareAsync (cassandra HIGH, 2026-12-19): with the claim inside
+     * onPrepared a second tap could not stop a still-preparing first one -> two audios, one
+     * untracked, both labels lying. Same row stops; another row kills the previous player first.
+     */
+    private void togglePreview(final String key, final String url, final TextView action) {
+        if (TextUtils.isEmpty(url) && TextUtils.isEmpty(key)) return;
+        if (key != null && key.equals(previewUrl)) {
             stopPreview();
             return;
         }
-        stopPreview();
+        if (previewNow != null && previewNow != action) {
+            previewNow.setText(getString(R.string.ndlb_preview));
+        }
+        stopPreview(false);
+        previewUrl = key != null ? key : url;
+        previewNow = action;
+        action.setText(getString(R.string.ndlb_preview_stop));
+        final MediaPlayer mp = new MediaPlayer();
+        preview = mp;
         try {
-            MediaPlayer mp = new MediaPlayer();
             mp.setDataSource(ctx, Uri.parse(url));
             mp.setOnPreparedListener(pr -> {
-                if (destroyed) {
-                    pr.release();
+                if (destroyed || preview != pr) {
+                    try {
+                        pr.release();
+                    } catch (Exception ignored) {
+                    }
                     return;
                 }
-                preview = pr;
-                previewUrl = url;
-                previewNow = action;
                 pr.start();
             });
             mp.setOnCompletionListener(pr -> stopPreview());
@@ -168,10 +189,43 @@ public final class NdlbDiscoverFragment extends Fragment {
                 return true;
             });
             mp.prepareAsync();
-            action.setText(getString(R.string.ndlb_preview_stop));
         } catch (Exception e) {
+            stopPreview();
             toast(getString(R.string.ndlb_request_failed, e.getClass().getSimpleName()));
         }
+    }
+
+    /**
+     * A chart row's Preview: the `/charts` URL is a signed Deezer link that expires in ~15 min, so
+     * ask the bridge for a fresh one (`GET /preview?deezerId=`, another lane added it while this was
+     * being built) and fall back to the embedded URL.
+     */
+    private void previewChartItem(final NdlbChartItem it, final TextView action) {
+        final String embedded = it.getPreview() == null ? "" : it.getPreview();
+        final String deezerId = it.getDeezerId() == null ? "" : it.getDeezerId();
+        final String key = "dz:" + deezerId;
+        if (key.equals(previewUrl)) {
+            stopPreview();
+            return;
+        }
+        if (TextUtils.isEmpty(deezerId)) {
+            togglePreview(embedded, embedded, action);
+            return;
+        }
+        action.setText(getString(R.string.ndlb_discover_searching));
+        EXECUTOR.execute(() -> {
+            final NdlbOutcome<NdlbPreview> out = NdlbApi.INSTANCE.freshPreview(ctx, deezerId);
+            MAIN.post(() -> {
+                if (destroyed) return;
+                NdlbPreview pv = ok(out);
+                String url = pv != null && !TextUtils.isEmpty(pv.getPreview()) ? pv.getPreview() : embedded;
+                if (TextUtils.isEmpty(url)) {
+                    action.setText(getString(R.string.ndlb_preview));
+                    return;
+                }
+                togglePreview(key, url, action);
+            });
+        });
     }
 
     /** A square thumbnail (Glide scales it; no extra library). */
@@ -231,26 +285,51 @@ public final class NdlbDiscoverFragment extends Fragment {
         prefs.edit().putStringSet("keys", new java.util.HashSet<>(set)).apply();
     }
 
-    /** Play a landing/owned single through the app's own player (same path as NdlbSection). */
+    /** "Title (Mix)" -> "title": the part before the first bracket, lowercased. */
+    private static String baseTitle(String raw) {
+        if (raw == null) return "";
+        String t = raw.trim().toLowerCase();
+        int cut = t.indexOf('(');
+        if (cut > 0) t = t.substring(0, cut).trim();
+        cut = t.indexOf('[');
+        if (cut > 0) t = t.substring(0, cut).trim();
+        return t;
+    }
+
+    /**
+     * Play a landing/owned single through the app's own player.
+     *
+     * Same rule as NdlbSection (ndlb.9): exact title first, else the same BASE title (brackets
+     * dropped, so a Deezer "(Mixed)" matches a library "(Original Mix)"), NO first-result fallback,
+     * and a toast when nothing matches. The first copy of this helper regressed that fix
+     * (cassandra HIGH, 2026-12-19) on the very page that lists bracket-heavy titles.
+     */
     private void playSong(final String artist, final String title) {
+        if (TextUtils.isEmpty(title)) return;
         EXECUTOR.execute(() -> {
             com.eddyizm.tempus.subsonic.models.Child found = null;
             try {
                 retrofit2.Response<com.eddyizm.tempus.subsonic.base.ApiResponse> r =
                         com.eddyizm.tempus.App.getSubsonicClientInstance(false).getSearchingClient()
-                                .search3((artist + " " + title).trim(), 10, 0, 0, 0, 0, 0).execute();
+                                .search3((artist + " " + baseTitle(title)).trim(), 10, 0, 0, 0, 0, 0).execute();
                 if (r.isSuccessful() && r.body() != null && r.body().getSubsonicResponse() != null
                         && r.body().getSubsonicResponse().getSearchResult3() != null) {
                     java.util.List<com.eddyizm.tempus.subsonic.models.Child> songs =
                             r.body().getSubsonicResponse().getSearchResult3().getSongs();
                     if (songs != null) {
                         String wanted = title.trim().toLowerCase();
+                        String wantedBase = baseTitle(title);
+                        com.eddyizm.tempus.subsonic.models.Child partial = null;
                         for (com.eddyizm.tempus.subsonic.models.Child c : songs) {
-                            if (c.getTitle() != null && c.getTitle().trim().toLowerCase().equals(wanted)) {
+                            if (c.getTitle() == null) continue;
+                            String t = c.getTitle().trim().toLowerCase();
+                            if (t.equals(wanted)) {
                                 found = c;
                                 break;
                             }
+                            if (partial == null && baseTitle(c.getTitle()).equals(wantedBase)) partial = c;
                         }
+                        if (found == null) found = partial;
                     }
                 }
             } catch (Exception ignored) {
@@ -258,7 +337,11 @@ public final class NdlbDiscoverFragment extends Fragment {
             }
             final com.eddyizm.tempus.subsonic.models.Child song = found;
             MAIN.post(() -> {
-                if (destroyed || song == null) return;
+                if (destroyed) return;
+                if (song == null) {
+                    toast(getString(R.string.ndlb_play_not_found, title));
+                    return;
+                }
                 if (ctx instanceof com.eddyizm.tempus.ui.activity.base.BaseActivity) {
                     com.eddyizm.tempus.service.MediaManager.startQueue(
                             ((com.eddyizm.tempus.ui.activity.base.BaseActivity) ctx)
@@ -267,6 +350,8 @@ public final class NdlbDiscoverFragment extends Fragment {
             });
         });
     }
+
+    /* ---------- search -> artist detail ---------- */
 
     private TextView actionText(String label) {
         TextView t = new TextView(ctx);
@@ -336,8 +421,6 @@ public final class NdlbDiscoverFragment extends Fragment {
         }
         return null;
     }
-
-    /* ---------- search -> artist detail ---------- */
 
     private void runSearch() {
         final String q = query.getText().toString().trim();
@@ -561,11 +644,10 @@ public final class NdlbDiscoverFragment extends Fragment {
                             (it.getAlbum() == null || it.getAlbum().isEmpty() ? "" : " · " + it.getAlbum());
                     LinearLayout r = row(rank + ". " + (it.getTitle() == null ? "" : it.getTitle()), sub, null);
                     r.addView(thumb(it.getCover(), 48), 0);
-                    final String pvUrl = it.getPreview() == null ? "" : it.getPreview();
-                    if (!TextUtils.isEmpty(pvUrl)) {
+                    if (!TextUtils.isEmpty(it.getPreview()) || !TextUtils.isEmpty(it.getDeezerId())) {
                         TextView pv = actionText(getString(R.string.ndlb_preview));
                         pv.setTextSize(12f);
-                        pv.setOnClickListener(v -> togglePreview(pvUrl, pv));
+                        pv.setOnClickListener(v -> previewChartItem(it, pv));
                         r.addView(pv);
                     }
                     TextView act = actionText(getString(R.string.ndlb_fetch));
