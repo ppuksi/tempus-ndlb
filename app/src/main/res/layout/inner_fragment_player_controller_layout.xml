@@ -61,6 +61,23 @@
                 app:layout_constraintTop_toTopOf="@id/player_media_extension"
                 app:layout_constraintBottom_toBottomOf="@id/player_media_extension"
                 app:layout_constraintStart_toEndOf="@id/player_media_extension"
+                app:layout_constraintEnd_toStartOf="@id/ndlb_player_remixes"
+                app:layout_constraintHorizontal_chainStyle="packed"/>
+
+            <!-- ndlb: remix variants of the playing track (owner's spot, 2026-12-19) -->
+            <TextView
+                android:id="@+id/ndlb_player_remixes"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/ndlb_remixes"
+                android:textSize="@dimen/_12sdp"
+                android:paddingStart="@dimen/_8sdp"
+                android:paddingEnd="@dimen/_4sdp"
+                android:clickable="true"
+                android:focusable="true"
+                app:layout_constraintTop_toTopOf="@id/player_media_bitrate"
+                app:layout_constraintBottom_toBottomOf="@id/player_media_bitrate"
+                app:layout_constraintStart_toEndOf="@id/player_media_bitrate"
                 app:layout_constraintEnd_toEndOf="parent"/>
 
             <com.google.android.material.chip.Chip

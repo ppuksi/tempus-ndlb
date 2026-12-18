@@ -157,6 +157,26 @@ public final class NdlbDiscoverFragment extends Fragment {
      * onPrepared a second tap could not stop a still-preparing first one -> two audios, one
      * untracked, both labels lying. Same row stops; another row kills the previous player first.
      */
+    /** Pause whatever the app is playing (the MediaBrowser) before a preview starts. */
+    private void pauseAppPlayback() {
+        try {
+            if (ctx instanceof com.eddyizm.tempus.ui.activity.base.BaseActivity) {
+                com.google.common.util.concurrent.ListenableFuture<androidx.media3.session.MediaBrowser> fut =
+                        ((com.eddyizm.tempus.ui.activity.base.BaseActivity) ctx).getMediaBrowserListenableFuture();
+                if (fut != null) {
+                    fut.addListener(() -> {
+                        try {
+                            if (fut.isDone()) fut.get().pause();
+                        } catch (Exception ignored) {
+                        }
+                    }, com.google.common.util.concurrent.MoreExecutors.directExecutor());
+                }
+            }
+        } catch (Exception ignored) {
+            // never block a preview on the player's state
+        }
+    }
+
     private void togglePreview(final String key, final String url, final TextView action) {
         if (TextUtils.isEmpty(url) && TextUtils.isEmpty(key)) return;
         if (key != null && key.equals(previewUrl)) {
@@ -167,6 +187,9 @@ public final class NdlbDiscoverFragment extends Fragment {
             previewNow.setText(getString(R.string.ndlb_preview));
         }
         stopPreview(false);
+        // Owner, 2026-12-19: the preview ran on top of the app's own playback -> two audio feeds.
+        // Pause the MediaBrowser first, so only one thing is ever audible.
+        pauseAppPlayback();
         previewUrl = key != null ? key : url;
         previewNow = action;
         action.setText(getString(R.string.ndlb_preview_stop));
@@ -286,6 +309,35 @@ public final class NdlbDiscoverFragment extends Fragment {
         prefs.edit().putStringSet("keys", new java.util.HashSet<>(set)).apply();
     }
 
+    /** One Navidrome search for a library copy of (artist, title); null when nothing matches. */
+    private com.eddyizm.tempus.subsonic.models.Child searchOwnSong(String artist, String title) {
+        try {
+            retrofit2.Response<com.eddyizm.tempus.subsonic.base.ApiResponse> r =
+                    com.eddyizm.tempus.App.getSubsonicClientInstance(false).getSearchingClient()
+                            .search3((artist + " " + baseTitle(title)).trim(), 10, 0, 0, 0, 0, 0).execute();
+            if (r.isSuccessful() && r.body() != null && r.body().getSubsonicResponse() != null
+                    && r.body().getSubsonicResponse().getSearchResult3() != null) {
+                java.util.List<com.eddyizm.tempus.subsonic.models.Child> songs =
+                        r.body().getSubsonicResponse().getSearchResult3().getSongs();
+                if (songs != null) {
+                    String wanted = title.trim().toLowerCase();
+                    String wantedBase = baseTitle(title);
+                    com.eddyizm.tempus.subsonic.models.Child partial = null;
+                    for (com.eddyizm.tempus.subsonic.models.Child c : songs) {
+                        if (c.getTitle() == null) continue;
+                        String t = c.getTitle().trim().toLowerCase();
+                        if (t.equals(wanted)) return c;
+                        if (partial == null && baseTitle(c.getTitle()).equals(wantedBase)) partial = c;
+                    }
+                    return partial;
+                }
+            }
+        } catch (Exception ignored) {
+            // silent, like every other read path here
+        }
+        return null;
+    }
+
     /** "Title (Mix)" -> "title": the part before the first bracket, lowercased. */
     private static String baseTitle(String raw) {
         if (raw == null) return "";
@@ -307,34 +359,22 @@ public final class NdlbDiscoverFragment extends Fragment {
      */
     private void playSong(final String artist, final String title) {
         if (TextUtils.isEmpty(title)) return;
+        stopPreview();   // one audio feed at a time, in both directions
         EXECUTOR.execute(() -> {
             com.eddyizm.tempus.subsonic.models.Child found = null;
-            try {
-                retrofit2.Response<com.eddyizm.tempus.subsonic.base.ApiResponse> r =
-                        com.eddyizm.tempus.App.getSubsonicClientInstance(false).getSearchingClient()
-                                .search3((artist + " " + baseTitle(title)).trim(), 10, 0, 0, 0, 0, 0).execute();
-                if (r.isSuccessful() && r.body() != null && r.body().getSubsonicResponse() != null
-                        && r.body().getSubsonicResponse().getSearchResult3() != null) {
-                    java.util.List<com.eddyizm.tempus.subsonic.models.Child> songs =
-                            r.body().getSubsonicResponse().getSearchResult3().getSongs();
-                    if (songs != null) {
-                        String wanted = title.trim().toLowerCase();
-                        String wantedBase = baseTitle(title);
-                        com.eddyizm.tempus.subsonic.models.Child partial = null;
-                        for (com.eddyizm.tempus.subsonic.models.Child c : songs) {
-                            if (c.getTitle() == null) continue;
-                            String t = c.getTitle().trim().toLowerCase();
-                            if (t.equals(wanted)) {
-                                found = c;
-                                break;
-                            }
-                            if (partial == null && baseTitle(c.getTitle()).equals(wantedBase)) partial = c;
-                        }
-                        if (found == null) found = partial;
+            // A freshly fetched file takes a moment for Navidrome to index, so the first search
+            // after "Added" can legitimately miss. Retry twice (~1.6 s apart) before giving up —
+            // the owner hit a Play that "did nothing" because the scan had not landed yet.
+            for (int attempt = 0; attempt < 3 && found == null; attempt++) {
+                if (attempt > 0) {
+                    try {
+                        Thread.sleep(800);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        break;
                     }
                 }
-            } catch (Exception ignored) {
-                // silent, like every other read path here
+                found = searchOwnSong(artist, title);
             }
             final com.eddyizm.tempus.subsonic.models.Child song = found;
             MAIN.post(() -> {
@@ -347,6 +387,9 @@ public final class NdlbDiscoverFragment extends Fragment {
                     com.eddyizm.tempus.service.MediaManager.startQueue(
                             ((com.eddyizm.tempus.ui.activity.base.BaseActivity) ctx)
                                     .getMediaBrowserListenableFuture(), song);
+                    if (ctx instanceof com.eddyizm.tempus.ui.activity.MainActivity) {
+                        ((com.eddyizm.tempus.ui.activity.MainActivity) ctx).setBottomSheetInPeek(true);
+                    }
                 }
             });
         });
@@ -567,12 +610,8 @@ public final class NdlbDiscoverFragment extends Fragment {
                     act.setAlpha(0.4f);
                     act.setEnabled(false);
                 }
+                if (owned) r.setOnClickListener(v -> playSong(name, s.getTitle()));
                 content.addView(r);
-                // Remix variants of this track (the owner's "remixes" ask): one tap expands them.
-                TextView rmx = actionText(getString(R.string.ndlb_remixes));
-                rmx.setTextSize(12f);
-                r.addView(rmx);
-                rmx.setOnClickListener(v -> loadRemixes(name, s.getTitle()));
             }
         }
     }
@@ -749,39 +788,6 @@ public final class NdlbDiscoverFragment extends Fragment {
         });
     }
 
-    /** GET /remixes?title=&artist= — variants of this track, each Fetchable. */
-    private void loadRemixes(final String artist, final String title) {
-        header(getString(R.string.ndlb_remixes) + ": " + title);
-        EXECUTOR.execute(() -> {
-            final NdlbOutcome<NdlbRemixes> out = NdlbApi.INSTANCE.remixes(ctx, title, artist, 12);
-            MAIN.post(() -> {
-                if (destroyed) return;
-                NdlbRemixes rm = ok(out);
-                if (rm == null || rm.getItems() == null || rm.getItems().isEmpty()) {
-                    TextView n = new TextView(ctx);
-                    n.setText(failure(out).isEmpty() ? getString(R.string.ndlb_remixes_none) : failure(out));
-                    n.setAlpha(0.7f);
-                    n.setPadding(0, dp(4), 0, dp(6));
-                    content.addView(n);
-                    return;
-                }
-                for (NdlbRemixItem it : rm.getItems()) {
-                    LinearLayout r = row(it.getTitle(), it.getArtist() == null ? artist : it.getArtist(), null);
-                    TextView act = actionText(getString(R.string.ndlb_fetch));
-                    r.addView(act);
-                    final String t = it.getTitle() == null ? title : it.getTitle();
-                    if (canPost()) {
-                        act.setOnClickListener(v -> fetchTrack(artist, t, act));
-                    } else {
-                        act.setAlpha(0.4f);
-                        act.setEnabled(false);
-                    }
-                    content.addView(r);
-                }
-            });
-        });
-    }
-
     /* ---------- mixes (browse only: the mixlane has search, no fetch route yet) ---------- */
 
     private void renderMixes(List<NdlbMixItem> items) {
@@ -806,6 +812,15 @@ public final class NdlbDiscoverFragment extends Fragment {
         }
     }
 
+    /** Basename of what the lane actually landed (a wrong variant must be visible, not silent). */
+    private static String landedName(@Nullable NdlbTrackJob job, String fallback) {
+        boolean hasPath = job != null && !TextUtils.isEmpty(job.getPath());
+        if (!hasPath) return fallback;
+        String p = job.getPath();
+        int i = p.lastIndexOf('/');
+        return i >= 0 ? p.substring(i + 1) : p;
+    }
+
     private static String compactViews(long v) {
         if (v >= 1000000L) return String.format("%.1fM", v / 1000000.0);
         if (v >= 1000L) return (v / 1000) + "k";
@@ -827,6 +842,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                     action.setText(getString(R.string.ndlb_play));
                     action.setTextColor(accent());
                     action.setOnClickListener(v -> playSong(artist, title));
+                    toast(getString(R.string.ndlb_fetched_as, landedName(job, title)));
                     return;
                 }
                 if (job != null && job.getId() != null && !job.isTerminal()) {
@@ -863,8 +879,12 @@ public final class NdlbDiscoverFragment extends Fragment {
                     return;
                 }
                 if ("done".equals(job.getStatus())) {
-                    action.setText(getString(R.string.ndlb_fetch_done));
-                    action.setTextColor(ContextCompat.getColor(ctx, android.R.color.darker_gray));
+                    markFetched(job.getArtist() == null ? "" : job.getArtist(), job.getTitle());
+                    action.setText(getString(R.string.ndlb_play));
+                    action.setTextColor(accent());
+                    action.setOnClickListener(v -> playSong(job.getArtist() == null ? "" : job.getArtist(),
+                            job.getTitle() == null ? "" : job.getTitle()));
+                    toast(getString(R.string.ndlb_fetched_as, landedName(job, "done")));
                 } else if (job.isTerminal()) {
                     action.setEnabled(true);
                     action.setText(getString(R.string.ndlb_fetch));

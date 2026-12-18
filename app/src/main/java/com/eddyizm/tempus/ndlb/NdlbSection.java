@@ -478,36 +478,18 @@ public final class NdlbSection {
         final String artist = artistNameOf();
         EXECUTOR.execute(() -> {
             Child found = null;
-            try {
-                Response<ApiResponse> r = App.getSubsonicClientInstance(false).getSearchingClient()
-                        .search3((artist + " " + baseTitle(title)).trim(), 10, 0, 0, 0, 0, 0).execute();
-                if (r.isSuccessful() && r.body() != null
-                        && r.body().getSubsonicResponse() != null
-                        && r.body().getSubsonicResponse().getSearchResult3() != null) {
-                    SearchResult3 res = r.body().getSubsonicResponse().getSearchResult3();
-                    List<Child> songs = res.getSongs();
-                    if (songs != null) {
-                        // Exact title, else the same base title with the parenthetical dropped
-                        // ("Exploration Of Space (Mixed)" vs "... (Original Mix)"). NO "first
-                        // result" fallback: playing the wrong recording silently is worse than
-                        // saying "not in Navidrome yet" (cassandra, 2026-12-19).
-                        String wanted = title.trim().toLowerCase();
-                        String wantedBase = baseTitle(title);
-                        Child partial = null;
-                        for (Child c : songs) {
-                            if (c.getTitle() == null) continue;
-                            String t = c.getTitle().trim().toLowerCase();
-                            if (t.equals(wanted)) {
-                                found = c;
-                                break;
-                            }
-                            if (partial == null && baseTitle(c.getTitle()).equals(wantedBase)) partial = c;
-                        }
-                        if (found == null) found = partial;
+            // Navidrome can take a moment to index a freshly fetched file: retry ~1.6 s before
+            // telling the user it is not there (owner hit a Play that "did nothing", 2026-12-19).
+            for (int attempt = 0; attempt < 3 && found == null; attempt++) {
+                if (attempt > 0) {
+                    try {
+                        Thread.sleep(800);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        break;
                     }
                 }
-            } catch (Exception e) {
-                Log.w(TAG, "playSong search failed: " + e.getClass().getSimpleName());
+                found = ownSong(artist, baseTitle(title), title);
             }
             final Child song2 = found;
             MAIN.post(() -> {
@@ -518,10 +500,47 @@ public final class NdlbSection {
                 }
                 if (context instanceof BaseActivity) {
                     MediaManager.startQueue(((BaseActivity) context).getMediaBrowserListenableFuture(), song2);
-                    if (context instanceof MainActivity) ((MainActivity) context).setBottomSheetInPeek(true);
                 }
             });
         });
+    }
+
+    /** One Navidrome search for the library copy of (artist, title). */
+    private static Child ownSong(String artist, String baseTitle, String fullTitle) {
+        try {
+            Child found = null;
+            Response<ApiResponse> r = App.getSubsonicClientInstance(false).getSearchingClient()
+                    .search3((artist + " " + baseTitle).trim(), 10, 0, 0, 0, 0, 0).execute();
+            if (r.isSuccessful() && r.body() != null
+                    && r.body().getSubsonicResponse() != null
+                    && r.body().getSubsonicResponse().getSearchResult3() != null) {
+                SearchResult3 res = r.body().getSubsonicResponse().getSearchResult3();
+                List<Child> songs = res.getSongs();
+                if (songs != null) {
+                        // Exact title, else the same base title with the parenthetical dropped
+                        // ("Exploration Of Space (Mixed)" vs "... (Original Mix)"). NO "first
+                        // result" fallback: playing the wrong recording silently is worse than
+                        // saying "not in Navidrome yet" (cassandra, 2026-12-19).
+                    String wanted = fullTitle.trim().toLowerCase();
+                    String wantedBase = baseTitle;
+                    Child partial = null;
+                    for (Child c : songs) {
+                        if (c.getTitle() == null) continue;
+                        String t = c.getTitle().trim().toLowerCase();
+                        if (t.equals(wanted)) {
+                            found = c;
+                            break;
+                        }
+                        if (partial == null && baseTitle(c.getTitle()).equals(wantedBase)) partial = c;
+                    }
+                    if (found == null) found = partial;
+                }
+            }
+            return found;
+        } catch (Exception e) {
+            Log.w(TAG, "ownSong search failed: " + e.getClass().getSimpleName());
+            return null;
+        }
     }
 
     /** Discography rows for an artist Lidarr does not hold yet: Request by release-group mbid. */
