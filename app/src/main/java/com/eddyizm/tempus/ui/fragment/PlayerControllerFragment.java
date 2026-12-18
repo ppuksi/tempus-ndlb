@@ -232,6 +232,16 @@ public class PlayerControllerFragment extends Fragment {
         skipSilenceToggleButton = bind.getRoot().findViewById(R.id.player_skip_silence_toggle_button);
         playerMediaExtension = bind.getRoot().findViewById(R.id.player_media_extension);
         playerMediaBitrate = bind.getRoot().findViewById(R.id.player_media_bitrate);
+        // ndlb: remix variants of whatever is playing
+        View ndlbRemixes = bind.getRoot().findViewById(R.id.ndlb_player_remixes);
+        if (ndlbRemixes != null) {
+            ndlbRemixes.setOnClickListener(v -> {
+                CharSequence t = playerMediaTitleLabel.getText();
+                CharSequence a = playerArtistNameLabel.getText();
+                com.eddyizm.tempus.ndlb.NdlbRemixDialog.show(v.getContext(),
+                        a == null ? "" : a.toString(), t == null ? "" : t.toString());
+            });
+        }
         playerQuickActionView = bind.getRoot().findViewById(R.id.player_quick_action_view);
         playerOpenQueueButton = bind.getRoot().findViewById(R.id.player_open_queue_button);
         playerOpenLyricsButton = bind.getRoot().findViewById(R.id.player_open_lyrics_button);
