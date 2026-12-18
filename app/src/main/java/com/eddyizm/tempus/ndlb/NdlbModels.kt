@@ -226,3 +226,33 @@ data class NdlbMixes(
     val query: String? = null,
     val items: List<NdlbMixItem>? = null,
 )
+
+/** `GET /release-group?mbid=` — album detail + tracklist (the 6.5 album page). */
+data class NdlbRGTrack(
+    val position: String? = null,
+    val title: String? = null,
+    val lengthMs: Int? = null,
+    val owned: Boolean? = null,
+)
+
+data class NdlbRGAlbum(
+    val mbid: String? = null,
+    val title: String? = null,
+    val year: String? = null,
+    val date: String? = null,
+    val type: String? = null,
+    val label: String? = null,
+    val cover: String? = null,
+    val trackCount: Int? = null,
+    val lengthMs: Int? = null,
+    val owned: Boolean? = null,
+    val tracks: List<NdlbRGTrack>? = null,
+)
+
+data class NdlbReleaseGroup(
+    val album: NdlbRGAlbum? = null,
+    val artist: NdlbArtistRef? = null,
+    val owned: Boolean? = null,
+    val albumId: String? = null,
+    val partial: Boolean? = null,
+)

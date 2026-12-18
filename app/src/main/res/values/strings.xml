@@ -1039,5 +1039,9 @@
     <string name="ndlb_mixes">DJ sets &amp; full mixes</string>
     <string name="ndlb_remixes">Remixes</string>
     <string name="ndlb_remixes_none">No remix variants found</string>
+    <string name="ndlb_preview">Preview</string>
+    <string name="ndlb_preview_stop">Stop</string>
+    <string name="ndlb_back">‹ Back</string>
+    <string name="ndlb_tracklist">Tracklist</string>
 
 </resources>

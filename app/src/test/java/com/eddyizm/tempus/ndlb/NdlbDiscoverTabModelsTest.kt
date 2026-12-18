@@ -95,4 +95,33 @@ class NdlbDiscoverTabModelsTest {
         val c = gson.fromJson("""{"genre":"trance"}""", NdlbChart::class.java)
         assertNull(c.items)
     }
+
+    /** Live probe 2026-12-19 03:55: GET /release-group?mbid=148dedb3-... (Cosmic Gate — Perspectives). */
+    private val releaseGroup = """
+    {"album": {"mbid": "148dedb3-ed31-4524-bf0e-304a27e7063a", "title": "Perspectives",
+               "year": "2026", "date": "2026-02-13", "type": "Album", "secondaryTypes": [],
+               "tags": [], "label": "Black Hole Recordings",
+               "cover": "https://coverartarchive.org/release-group/148dedb3/front-500",
+               "trackCount": 14, "lengthMs": 4900000, "owned": false,
+               "tracks": [
+                 {"position": "1", "title": "I'm on Fire (extended mix)", "lengthMs": 355000, "owned": false},
+                 {"position": "2", "title": "Perspectives", "lengthMs": 300000, "owned": true}
+               ]},
+     "artist": {"name": "Cosmic Gate", "mbid": "5f3b32e5-efb5-4096-9260-587c155e50b7"},
+     "owned": false, "partial": false, "cached": false}
+    """.trimIndent()
+
+    @Test
+    fun parsesReleaseGroupWithTracklist() {
+        val rg = gson.fromJson(releaseGroup, NdlbReleaseGroup::class.java)
+        assertEquals("Perspectives", rg.album!!.title)
+        assertEquals("Black Hole Recordings", rg.album!!.label)
+        assertEquals(14, rg.album!!.trackCount)
+        assertEquals(2, rg.album!!.tracks!!.size)
+        assertEquals("1", rg.album!!.tracks!![0].position)
+        assertEquals(355000, rg.album!!.tracks!![0].lengthMs)
+        assertEquals(true, rg.album!!.tracks!![1].owned)
+        assertEquals("Cosmic Gate", rg.artist!!.name)
+        assertEquals(false, rg.owned)
+    }
 }

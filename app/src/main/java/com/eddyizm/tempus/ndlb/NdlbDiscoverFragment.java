@@ -1,6 +1,8 @@
 package com.eddyizm.tempus.ndlb;
 
 import android.content.Context;
+import android.media.MediaPlayer;
+import android.net.Uri;
 import android.graphics.Typeface;
 import android.os.Bundle;
 import android.os.Handler;
@@ -11,6 +13,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -22,6 +25,7 @@ import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
 
+import com.bumptech.glide.Glide;
 import com.eddyizm.tempus.R;
 
 import java.util.List;
@@ -47,13 +51,18 @@ public final class NdlbDiscoverFragment extends Fragment {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final String[] GENRES = {
             "all", "trance", "dance", "house", "tech-house", "techno", "electro", "hardstyle",
-            "drum-and-bass", "dubstep", "hardcore", "pop", "rock", "rap", "rnb", "alternative"
+            "drum-and-bass", "dubstep", "hardcore", "pop", "rock", "rap", "rnb", "alternative",
+            "jazz", "metal", "soul", "blues", "folk", "reggae", "classical", "latin"
     };
 
     private Context ctx;
     private LinearLayout content;
     private EditText query;
     private volatile boolean destroyed;
+    private MediaPlayer preview;
+    private String previewUrl;
+    private NdlbArtistHit lastArtist;
+    private TextView previewNow;
 
     @Nullable
     @Override
@@ -112,7 +121,71 @@ public final class NdlbDiscoverFragment extends Fragment {
     @Override
     public void onDestroyView() {
         destroyed = true;
+        stopPreview();
         super.onDestroyView();
+    }
+
+    private void stopPreview() {
+        try {
+            if (preview != null) {
+                preview.stop();
+                preview.release();
+            }
+        } catch (Exception ignored) {
+        }
+        preview = null;
+        previewUrl = null;
+        if (previewNow != null) {
+            previewNow.setText(getString(R.string.ndlb_preview));
+            previewNow = null;
+        }
+    }
+
+    /** 30 s Deezer preview: play/stop toggle; one player at a time. */
+    private void togglePreview(final String url, final TextView action) {
+        if (TextUtils.isEmpty(url)) return;
+        if (url.equals(previewUrl)) {
+            stopPreview();
+            return;
+        }
+        stopPreview();
+        try {
+            MediaPlayer mp = new MediaPlayer();
+            mp.setDataSource(ctx, Uri.parse(url));
+            mp.setOnPreparedListener(pr -> {
+                if (destroyed) {
+                    pr.release();
+                    return;
+                }
+                preview = pr;
+                previewUrl = url;
+                previewNow = action;
+                pr.start();
+            });
+            mp.setOnCompletionListener(pr -> stopPreview());
+            mp.setOnErrorListener((pr, what, extra) -> {
+                stopPreview();
+                return true;
+            });
+            mp.prepareAsync();
+            action.setText(getString(R.string.ndlb_preview_stop));
+        } catch (Exception e) {
+            toast(getString(R.string.ndlb_request_failed, e.getClass().getSimpleName()));
+        }
+    }
+
+    /** A square thumbnail (Glide scales it; no extra library). */
+    private ImageView thumb(String url, int sizeDp) {
+        ImageView iv = new ImageView(ctx);
+        int px = dp(sizeDp);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(px, px);
+        lp.rightMargin = dp(10);
+        iv.setLayoutParams(lp);
+        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        if (!TextUtils.isEmpty(url)) {
+            Glide.with(ctx).load(url).into(iv);
+        }
+        return iv;
     }
 
     /* ---------- rendering helpers ---------- */
@@ -288,6 +361,8 @@ public final class NdlbDiscoverFragment extends Fragment {
                     if (!TextUtils.isEmpty(a.getCountry())) sub.append(sub.length() > 0 ? " · " : "").append(a.getCountry());
                     if (!TextUtils.isEmpty(a.getDisambiguation())) sub.append(sub.length() > 0 ? " · " : "").append(a.getDisambiguation());
                     LinearLayout r = row(a.getName(), sub.toString(), null);
+                    r.addView(thumb(NdlbApi.INSTANCE.artistImageUrl(ctx,
+                            a.getMbid() == null ? "" : a.getMbid()), 52), 0);
                     r.setOnClickListener(v -> showArtist(a));
                     content.addView(r);
                 }
@@ -299,6 +374,7 @@ public final class NdlbDiscoverFragment extends Fragment {
         final String mbid = hit.getMbid();
         final String name = hit.getName() == null ? "" : hit.getName();
         if (TextUtils.isEmpty(mbid)) return;
+        lastArtist = hit;
         clear();
         header(name);
         // Each block renders the moment its own call answers: a slow or hung /mixes (yt-dlp) must
@@ -369,6 +445,8 @@ public final class NdlbDiscoverFragment extends Fragment {
                     act.setTextColor(ContextCompat.getColor(ctx, android.R.color.darker_gray));
                     act.setEnabled(false);
                 }
+                r.addView(thumb(a.getCover(), 48), 0);
+                r.setOnClickListener(v -> showAlbum(a.getMbid(), a.getTitle(), name));
                 content.addView(r);
                 shown++;
             }
@@ -482,6 +560,14 @@ public final class NdlbDiscoverFragment extends Fragment {
                     String sub = (it.getArtist() == null ? "" : it.getArtist()) +
                             (it.getAlbum() == null || it.getAlbum().isEmpty() ? "" : " · " + it.getAlbum());
                     LinearLayout r = row(rank + ". " + (it.getTitle() == null ? "" : it.getTitle()), sub, null);
+                    r.addView(thumb(it.getCover(), 48), 0);
+                    final String pvUrl = it.getPreview() == null ? "" : it.getPreview();
+                    if (!TextUtils.isEmpty(pvUrl)) {
+                        TextView pv = actionText(getString(R.string.ndlb_preview));
+                        pv.setTextSize(12f);
+                        pv.setOnClickListener(v -> togglePreview(pvUrl, pv));
+                        r.addView(pv);
+                    }
                     TextView act = actionText(getString(R.string.ndlb_fetch));
                     r.addView(act);
                     final String artist = it.getArtist() == null ? "" : it.getArtist();
@@ -496,6 +582,82 @@ public final class NdlbDiscoverFragment extends Fragment {
                         act.setEnabled(false);
                     }
                     content.addView(r);
+                }
+            });
+        });
+    }
+
+    /** 6.5: album detail from `GET /release-group?mbid=` — cover, facts, Request, per-track Fetch. */
+    private void showAlbum(final String albMbid, @Nullable final String title, final String artistName) {
+        if (TextUtils.isEmpty(albMbid)) return;
+        stopPreview();
+        clear();
+        TextView back = actionText(getString(R.string.ndlb_back));
+        if (lastArtist != null) back.setOnClickListener(v -> showArtist(lastArtist));
+        content.addView(back);
+        header(title == null ? "" : title);
+        EXECUTOR.execute(() -> {
+            final NdlbOutcome<NdlbReleaseGroup> out = NdlbApi.INSTANCE.releaseGroup(ctx, albMbid);
+            MAIN.post(() -> {
+                if (destroyed) return;
+                NdlbReleaseGroup rg = ok(out);
+                if (rg == null || rg.getAlbum() == null) {
+                    TextView note = actionText(failure(out).isEmpty()
+                            ? getString(R.string.ndlb_discover_unavailable) : failure(out));
+                    note.setOnClickListener(v -> showAlbum(albMbid, title, artistName));
+                    content.addView(note);
+                    return;
+                }
+                NdlbRGAlbum a = rg.getAlbum();
+                content.addView(thumb(a.getCover(), 120));
+                StringBuilder meta = new StringBuilder();
+                if (!TextUtils.isEmpty(a.getYear())) meta.append(a.getYear());
+                if (!TextUtils.isEmpty(a.getType())) meta.append(meta.length() > 0 ? " · " : "").append(a.getType());
+                if (!TextUtils.isEmpty(a.getLabel())) meta.append(meta.length() > 0 ? " · " : "").append(a.getLabel());
+                if (a.getTrackCount() != null) {
+                    meta.append(meta.length() > 0 ? " · " : "").append(a.getTrackCount()).append(" tracks");
+                }
+                TextView m = new TextView(ctx);
+                m.setText(meta.toString());
+                m.setTextSize(13f);
+                m.setAlpha(0.75f);
+                m.setPadding(0, dp(4), 0, dp(4));
+                content.addView(m);
+
+                boolean owned = Boolean.TRUE.equals(rg.getOwned()) || Boolean.TRUE.equals(a.getOwned());
+                LinearLayout req = row("", "", owned ? getString(R.string.ndlb_in_library)
+                                                     : getString(R.string.ndlb_request));
+                TextView reqAct = actionOf(req);
+                if (reqAct != null && !owned && canPost()) {
+                    reqAct.setOnClickListener(v -> requestAlbum(albMbid, reqAct));
+                } else if (reqAct != null) {
+                    reqAct.setEnabled(false);
+                    reqAct.setTextColor(ContextCompat.getColor(ctx, android.R.color.darker_gray));
+                }
+                content.addView(req);
+
+                if (a.getTracks() != null && !a.getTracks().isEmpty()) {
+                    header(getString(R.string.ndlb_tracklist));
+                    for (NdlbRGTrack t : a.getTracks()) {
+                        String num = t.getPosition() == null ? "" : t.getPosition() + ". ";
+                        String len = t.getLengthMs() == null ? ""
+                                : String.format("%d:%02d", t.getLengthMs() / 60000, (t.getLengthMs() / 1000) % 60);
+                        LinearLayout r = row(num + (t.getTitle() == null ? "" : t.getTitle()), len, null);
+                        final String tt = t.getTitle() == null ? "" : t.getTitle();
+                        TextView act = actionText(getString(R.string.ndlb_fetch));
+                        r.addView(act);
+                        if (Boolean.TRUE.equals(t.getOwned()) || isFetched(artistName, tt)) {
+                            act.setText(getString(R.string.ndlb_play));
+                            act.setTextColor(accent());
+                            act.setOnClickListener(v -> playSong(artistName, tt));
+                        } else if (canPost()) {
+                            act.setOnClickListener(v -> fetchTrack(artistName, tt, act));
+                        } else {
+                            act.setAlpha(0.4f);
+                            act.setEnabled(false);
+                        }
+                        content.addView(r);
+                    }
                 }
             });
         });
@@ -538,14 +700,30 @@ public final class NdlbDiscoverFragment extends Fragment {
 
     private void renderMixes(List<NdlbMixItem> items) {
         header(getString(R.string.ndlb_mixes));
-        for (NdlbMixItem m : items) {
+        // Popular first: the mixlane answers in YouTube relevance order; views are the honest
+        // proxy for "best / most popular set" (owner ask, 2026-12-19).
+        List<NdlbMixItem> sorted = new java.util.ArrayList<>(items);
+        java.util.Collections.sort(sorted, (x, y) -> Long.compare(
+                y.getViews() == null ? 0L : y.getViews(), x.getViews() == null ? 0L : x.getViews()));
+        for (NdlbMixItem m : sorted) {
             StringBuilder sub = new StringBuilder(m.getChannel() == null ? "" : m.getChannel());
-            if (m.getDurationSec() != null) {
+            if (m.getDurationSec() != null && m.getDurationSec() > 0) {
                 sub.append(sub.length() > 0 ? " · " : "").append(m.getDurationSec() / 3600).append("h")
                         .append(String.format("%02d", (m.getDurationSec() % 3600) / 60));
             }
-            content.addView(row(m.getTitle(), sub.toString(), null));
+            if (m.getViews() != null) {
+                sub.append(sub.length() > 0 ? " · " : "").append(compactViews(m.getViews())).append(" views");
+            }
+            LinearLayout r = row(m.getTitle(), sub.toString(), null);
+            r.addView(thumb(m.getThumbnail(), 48), 0);
+            content.addView(r);
         }
+    }
+
+    private static String compactViews(long v) {
+        if (v >= 1000000L) return String.format("%.1fM", v / 1000000.0);
+        if (v >= 1000L) return (v / 1000) + "k";
+        return String.valueOf(v);
     }
 
     /* ---------- single-track Fetch (POST /track -> poll) ---------- */

@@ -206,4 +206,19 @@ object NdlbApi {
         val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.Failed("bad base URL")
         return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbMixes::class.java)
     }
+
+    /** `GET /release-group?mbid=` — album detail + tracklist. */
+    fun releaseGroup(context: Context, mbid: String): NdlbOutcome<NdlbReleaseGroup> {
+        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.Failed("bridge not configured")
+        val url = "$base/release-group?mbid=" + java.net.URLEncoder.encode(mbid.trim(), "UTF-8")
+        val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.Failed("bad base URL")
+        return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbReleaseGroup::class.java)
+    }
+
+    /** Absolute URL of an artist picture through the bridge (302 -> image). Null when unconfigured. */
+    fun artistImageUrl(context: Context, mbid: String): String? {
+        val base = NdlbSettings.baseUrl(context) ?: return null
+        if (mbid.trim().isEmpty()) return null
+        return "$base/artist-image?mbid=" + java.net.URLEncoder.encode(mbid.trim(), "UTF-8")
+    }
 }
