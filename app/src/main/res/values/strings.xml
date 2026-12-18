@@ -1001,5 +1001,18 @@
 
     <!-- TODO: Remove or change this placeholder text -->
     <string name="hello_blank_fragment">Hello blank fragment</string>
+    <!-- ndlb fork: navidrome-lidarr-bridge ("missing albums" request) section -->
+    <string name="ndlb_settings_category">Music requests (bridge)</string>
+    <string name="ndlb_base_url_title">Bridge URL</string>
+    <string name="ndlb_base_url_summary">http://192.168.1.24:8687 or https://pve.tail0fedfd.ts.net:8447</string>
+    <string name="ndlb_token_title">Bridge token</string>
+    <string name="ndlb_token_summary">X-NDLB-Token value; needed to send requests</string>
+    <string name="ndlb_title">Missing albums</string>
+    <string name="ndlb_grab_all">Grab all</string>
+    <string name="ndlb_request">Request</string>
+    <string name="ndlb_requested">Requested</string>
+    <string name="ndlb_request_sent">Requested: %1$s</string>
+    <string name="ndlb_request_failed">Could not request (%1$s)</string>
+    <string name="ndlb_grab_all_done">Requested %1$d albums</string>
 
 </resources>
