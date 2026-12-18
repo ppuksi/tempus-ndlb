@@ -69,10 +69,23 @@ public final class NdlbRemixDialog {
                 List<NdlbRemixItem> kept = new ArrayList<>();
                 if (rm != null && rm.getItems() != null) {
                     String wantedBase = baseTitle(title);
+                    String srcArtist = norm(artist);
                     for (NdlbRemixItem it : rm.getItems()) {
                         String b = baseTitle(it.getTitle());
                         if (b.isEmpty()) continue;
-                        if (b.equals(wantedBase) || b.contains(wantedBase) || wantedBase.contains(b)) kept.add(it);
+                        // The endpoint is a Deezer TEXT search, so it returns other artists' songs
+                        // that merely share the words. Keep a row only when the base title is the
+                        // SAME, or when it is the same title plus something (e.g. "For An Angel
+                        // 2009 …") AND the artist is the one we searched for. No loose `contains`,
+                        // which is what let "Dream for an Angel with Buddha Love" by Atlas Archer
+                        // through (cassandra HIGH, 2026-12-19).
+                        if (b.equals(wantedBase)) {
+                            kept.add(it);
+                        } else if (srcArtist.length() > 0 && !srcArtist.isEmpty()
+                                && b.startsWith(wantedBase)
+                                && norm(it.getArtist()).contains(srcArtist)) {
+                            kept.add(it);
+                        }
                     }
                 }
                 if (kept.isEmpty()) {
@@ -138,8 +151,9 @@ public final class NdlbRemixDialog {
                     act.setText(R.string.ndlb_fetch_done);
                     Toast.makeText(ctx, landed(job), Toast.LENGTH_LONG).show();
                 } else if (job != null && job.getId() != null && !job.isTerminal()) {
-                    Toast.makeText(ctx, R.string.ndlb_fetching, Toast.LENGTH_SHORT).show();
-                    act.setText(R.string.ndlb_fetch_done);
+                    // 202: a real job. Poll it like every other Fetch site does — the dialog used to
+                    // stamp "Added" on the accepted response and never learn the outcome.
+                    poll(ctx, job.getId(), act, 0);
                 } else {
                     act.setEnabled(true);
                     act.setText(R.string.ndlb_fetch);
@@ -149,11 +163,52 @@ public final class NdlbRemixDialog {
         });
     }
 
+    /** Poll GET /track/<id> (2.5 s x 40) to a terminal state; toast what landed. */
+    private static void poll(final Context ctx, final String jobId, final TextView act, final int attempt) {
+        if (attempt >= 40) {
+            act.setEnabled(true);
+            act.setText(R.string.ndlb_fetch);
+            return;
+        }
+        MAIN.postDelayed(() -> EXECUTOR.execute(() -> {
+            final NdlbOutcome<NdlbTrackJob> out = NdlbApi.INSTANCE.trackJob(ctx, jobId);
+            MAIN.post(() -> {
+                NdlbTrackJob job = null;
+                if (out instanceof NdlbOutcome.Ok) job = ((NdlbOutcome.Ok<NdlbTrackJob>) out).getValue();
+                if (job == null) {
+                    if (out instanceof NdlbOutcome.Failed
+                            && String.valueOf(((NdlbOutcome.Failed) out).getMessage()).contains("404")) {
+                        act.setEnabled(true);
+                        act.setText(R.string.ndlb_fetch);
+                        return;
+                    }
+                    poll(ctx, jobId, act, attempt + 1);
+                    return;
+                }
+                if ("done".equals(job.getStatus())) {
+                    act.setText(R.string.ndlb_fetch_done);
+                    Toast.makeText(ctx, landed(job), Toast.LENGTH_LONG).show();
+                } else if (job.isTerminal()) {
+                    act.setEnabled(true);
+                    act.setText(R.string.ndlb_fetch);
+                    Toast.makeText(ctx, R.string.ndlb_discover_no_hits, Toast.LENGTH_SHORT).show();
+                } else {
+                    act.setText(R.string.ndlb_fetching);
+                    poll(ctx, jobId, act, attempt + 1);
+                }
+            });
+        }), 2500);
+    }
+
     private static String landed(NdlbTrackJob job) {
         String p = job.getPath();
         if (TextUtils.isEmpty(p)) return "done";
         int i = p.lastIndexOf('/');
         return "Landed: " + (i >= 0 ? p.substring(i + 1) : p);
+    }
+
+    private static String norm(String s) {
+        return s == null ? "" : s.trim().toLowerCase();
     }
 
     /** "Title (Mix)" -> "title": the part before the first bracket, lowercased. */
