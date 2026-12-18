@@ -55,7 +55,7 @@ class NdlbDiscoverModelsTest {
         "cover": "https://coverartarchive.org/release-group/bbbb/front-250",
         "owned": true, "albumId": "xyz123"}
      ],
-     "owned": true, "discographyError": false, "artistId": 795, "albumCount": 15,
+     "owned": true, "discographyError": false, "artistId": "61A3scZqo2bZ7V4xtfakON", "albumCount": 15,
      "matchedBy": "mbid", "cached": true, "generatedAt": 1797629000}
     """.trimIndent()
 
@@ -111,6 +111,21 @@ class NdlbDiscoverModelsTest {
         assertNull(a.discography!![0].albumId)
         assertTrue(a.discography!![1].owned!!)
         assertEquals("xyz123", a.discography!![1].albumId)
+    }
+
+    /** The live Cosmic Gate case: a Navidrome artist with no MusicBrainz tag answers mbid: null. */
+    private val discoverNoMbid = """
+    {"artist": {"id": "61A3scZqo2bZ7V4xtfakON", "name": "Cosmic Gate", "mbid": null},
+     "source": "listenbrainz", "similar": [],
+     "error": "no musicbrainz id for this artist", "generatedAt": 1797629000}
+    """.trimIndent()
+
+    @Test
+    fun discoverWithoutMbidKeepsNullSoTheFetchFallsBackToNameOnly() {
+        val d = gson.fromJson(discoverNoMbid, NdlbDiscover::class.java)
+        assertEquals("Cosmic Gate", d.artist!!.name)
+        assertNull(d.artist!!.mbid)
+        assertTrue(d.similar!!.isEmpty())
     }
 
     @Test

@@ -58,6 +58,10 @@ public final class NdlbSection {
     private boolean extrasStarted;
     /** Artist name from the last /missing envelope (POST /track needs artist + title). */
     private String artistName;
+    /** Last /missing answer + whether albums were requested, so a retry can re-run loadExtras. */
+    private NdlbMissing lastData;
+    private boolean lastIncludeAlbums;
+    private static final int POLL_MAX = 40;
 
     private static final class CacheEntry {
         final long at;
@@ -136,7 +140,11 @@ public final class NdlbSection {
         String hint = data.getHint();
         boolean hide = rows.isEmpty() && TextUtils.isEmpty(hint);
         sector.setVisibility(hide ? View.GONE : View.VISIBLE);
-        if (hide) return;
+        if (hide) {
+            // A monitored artist with no gaps still gets Top songs (cassandra MINOR, 2026-12-19).
+            loadExtras(data, false);
+            return;
+        }
 
         rowsLayout.removeAllViews();
         if (rows.isEmpty()) {
@@ -307,6 +315,8 @@ public final class NdlbSection {
     private void loadExtras(NdlbMissing data, boolean includeAlbums) {
         if (extrasStarted) return;
         extrasStarted = true;
+        lastData = data;
+        lastIncludeAlbums = includeAlbums;
         final String name = data.getArtist() == null ? "" : data.getArtist();
         String mbid = data.getArtistMbid();
         if (mbid != null && !mbid.isEmpty()) {
@@ -330,14 +340,50 @@ public final class NdlbSection {
     private void fetchExtras(final String mbid, final String name, final boolean includeAlbums) {
         EXECUTOR.execute(() -> {
             final NdlbTopSongs top = okValue(NdlbApi.INSTANCE.topSongs(context, mbid, name, 10));
-            final NdlbArtistInfo info = (includeAlbums && !mbid.isEmpty())
-                    ? okValue(NdlbApi.INSTANCE.artistInfo(context, mbid)) : null;
+            final boolean wantAlbums = includeAlbums;
+            final boolean haveMbid = !mbid.isEmpty();
+            final NdlbOutcome<NdlbArtistInfo> infoOutcome =
+                    (wantAlbums && haveMbid) ? NdlbApi.INSTANCE.artistInfo(context, mbid) : null;
+            final NdlbArtistInfo info = okValue(infoOutcome);
             MAIN.post(() -> {
                 if (destroyed) return;
-                if (info != null && info.getDiscography() != null) renderDiscoAlbums(info.getDiscography());
+                // The contract (DISCOVER-CONTRACT.md) says a 502 or a partial discography must read
+                // as a retryable state, never as "no albums". Cassandra's MAJOR finding, 2026-12-19.
+                if (wantAlbums) {
+                    if (!haveMbid) {
+                        renderExtrasNotice(context.getString(R.string.ndlb_discover_no_mbid), false);
+                    } else if (info == null) {
+                        renderExtrasNotice(context.getString(R.string.ndlb_discover_unavailable), true);
+                    } else {
+                        if (Boolean.TRUE.equals(info.getDiscographyError())) {
+                            renderExtrasNotice(context.getString(R.string.ndlb_discover_partial), true);
+                        }
+                        if (info.getDiscography() != null) renderDiscoAlbums(info.getDiscography());
+                    }
+                }
                 if (top != null && top.getSongs() != null) renderTopSongs(top.getSongs());
             });
         });
+    }
+
+    /** One quiet line under the header; clickable = tap to retry the Discover fetch. */
+    private void renderExtrasNotice(String text, boolean retryable) {
+        sector.setVisibility(View.VISIBLE);
+        TextView note = new TextView(context);
+        note.setText(text);
+        note.setTextSize(13f);
+        note.setAlpha(retryable ? 0.9f : 0.65f);
+        note.setPadding(0, dp(8), 0, dp(2));
+        if (retryable) {
+            note.setTextColor(accentColor());
+            note.setOnClickListener(v -> {
+                if (destroyed) return;
+                rowsLayout.removeView(note);
+                extrasStarted = false;
+                loadExtras(lastData, lastIncludeAlbums);
+            });
+        }
+        rowsLayout.addView(note);
     }
 
     private boolean canRequest() {
@@ -345,6 +391,7 @@ public final class NdlbSection {
     }
 
     private TextView addHeader(String text) {
+        sector.setVisibility(View.VISIBLE);
         TextView h = new TextView(context);
         h.setText(text);
         h.setTextSize(16f);
@@ -509,18 +556,29 @@ public final class NdlbSection {
     }
 
     private void pollJob(final String jobId, final TextView action, final int attempt) {
-        if (destroyed || attempt > 45) {
+        if (destroyed || attempt >= POLL_MAX) {
             if (!destroyed) {
                 action.setEnabled(true);
                 action.setText(context.getString(R.string.ndlb_fetch));
+                toast(context.getString(R.string.ndlb_request_failed, "timed out"));
             }
             return;
         }
         MAIN.postDelayed(() -> EXECUTOR.execute(() -> {
-            final NdlbTrackJob job = okValue(NdlbApi.INSTANCE.trackJob(context, jobId));
+            final NdlbOutcome<NdlbTrackJob> jobOutcome = NdlbApi.INSTANCE.trackJob(context, jobId);
+            final NdlbTrackJob job = okValue(jobOutcome);
             MAIN.post(() -> {
                 if (destroyed) return;
                 if (job == null) {
+                    String why = failureOf(jobOutcome);
+                    // A vanished job (404 "no such job", live-probed by cassandra) must not spin the
+                    // button for two minutes: it is terminal, reset now.
+                    if (why.contains("404")) {
+                        action.setEnabled(true);
+                        action.setText(context.getString(R.string.ndlb_fetch));
+                        toast(context.getString(R.string.ndlb_request_failed, "job gone"));
+                        return;
+                    }
                     pollJob(jobId, action, attempt + 1);
                     return;
                 }
