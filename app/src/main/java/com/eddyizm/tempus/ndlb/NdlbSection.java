@@ -425,6 +425,11 @@ public final class NdlbSection {
                (title == null ? "" : title).trim().toLowerCase();
     }
 
+    /** Artist name, or the artist id when the /missing envelope had no name (no key collisions). */
+    private String ownerKey() {
+        return TextUtils.isEmpty(artistName) ? "id:" + artistId : artistName;
+    }
+
     private boolean isFetchedLocally(String artist, String title) {
         if (TextUtils.isEmpty(title)) return false;
         SharedPreferences prefs = appContext.getSharedPreferences(PREF_FETCHED, Context.MODE_PRIVATE);
@@ -443,12 +448,23 @@ public final class NdlbSection {
 
     /** After a Fetch lands: flip the row to Play and remember it (revisit/restart safe). */
     private void markRowPlayable(final NdlbTopSong song, final TextView action) {
-        markFetchedLocally(artistNameOf(), song.getTitle());
+        markFetchedLocally(ownerKey(), song.getTitle());
         action.setEnabled(true);
         action.setText(context.getString(R.string.ndlb_play));
         action.setTextColor(accentColor());
         action.setTypeface(action.getTypeface(), Typeface.BOLD);
         action.setOnClickListener(v -> playSong(song));
+    }
+
+    /** "Title (Mix)" -> "title": the part before the first bracket, lowercased. */
+    private static String baseTitle(String raw) {
+        if (raw == null) return "";
+        String t = raw.trim().toLowerCase();
+        int cut = t.indexOf('(');
+        if (cut > 0) t = t.substring(0, cut).trim();
+        cut = t.indexOf('[');
+        if (cut > 0) t = t.substring(0, cut).trim();
+        return t;
     }
 
     /**
@@ -464,21 +480,30 @@ public final class NdlbSection {
             Child found = null;
             try {
                 Response<ApiResponse> r = App.getSubsonicClientInstance(false).getSearchingClient()
-                        .search3(artist + " " + title, 10, 0, 0, 0, 0, 0).execute();
+                        .search3((artist + " " + baseTitle(title)).trim(), 10, 0, 0, 0, 0, 0).execute();
                 if (r.isSuccessful() && r.body() != null
                         && r.body().getSubsonicResponse() != null
                         && r.body().getSubsonicResponse().getSearchResult3() != null) {
                     SearchResult3 res = r.body().getSubsonicResponse().getSearchResult3();
                     List<Child> songs = res.getSongs();
                     if (songs != null) {
+                        // Exact title, else the same base title with the parenthetical dropped
+                        // ("Exploration Of Space (Mixed)" vs "... (Original Mix)"). NO "first
+                        // result" fallback: playing the wrong recording silently is worse than
+                        // saying "not in Navidrome yet" (cassandra, 2026-12-19).
+                        String wanted = title.trim().toLowerCase();
+                        String wantedBase = baseTitle(title);
+                        Child partial = null;
                         for (Child c : songs) {
-                            if (c.getTitle() != null
-                                    && c.getTitle().toLowerCase().contains(title.toLowerCase())) {
+                            if (c.getTitle() == null) continue;
+                            String t = c.getTitle().trim().toLowerCase();
+                            if (t.equals(wanted)) {
                                 found = c;
                                 break;
                             }
+                            if (partial == null && baseTitle(c.getTitle()).equals(wantedBase)) partial = c;
                         }
-                        if (found == null && !songs.isEmpty()) found = songs.get(0);
+                        if (found == null) found = partial;
                     }
                 }
             } catch (Exception e) {
@@ -501,7 +526,11 @@ public final class NdlbSection {
 
     /** Discography rows for an artist Lidarr does not hold yet: Request by release-group mbid. */
     private void renderDiscoAlbums(List<NdlbDiscoAlbum> albums, final String mbid) {
-        if (albums.isEmpty()) return;
+        List<NdlbDiscoAlbum> listed = new ArrayList<>();
+        for (NdlbDiscoAlbum a : albums) {
+            if (a.getMbid() != null && !a.getMbid().isEmpty()) listed.add(a);
+        }
+        if (listed.isEmpty()) return;
         // Header row: "Discover albums" + "Request all" (POST /request-artist -> the dead code
         // cassandra named, now wired; the desktop Discover's "Grab all").
         LinearLayout head = new LinearLayout(context);
@@ -530,10 +559,7 @@ public final class NdlbSection {
         sector.setVisibility(View.VISIBLE);
         rowsLayout.addView(head);
 
-        for (NdlbDiscoAlbum a : albums) {
-            if (a.getMbid() == null || a.getMbid().isEmpty()) continue;
-            rowsLayout.addView(buildDiscoRow(a));
-        }
+        for (NdlbDiscoAlbum a : listed) rowsLayout.addView(buildDiscoRow(a));
     }
 
     /** POST /request-artist — imports the artist into Lidarr and queues its studio albums. */
@@ -545,12 +571,18 @@ public final class NdlbSection {
                 if (destroyed) return;
                 NdlbArtistRequestResult r = okValue(outcome);
                 if (r != null) {
-                    int n = r.getCount() == null ? 0 : r.getCount();
+                    int n = r.getCount() != null ? r.getCount()
+                            : (r.getRequested() == null ? 0 : r.getRequested().size());
                     int failed = r.getFailed() == null ? 0 : r.getFailed().size();
-                    toast(context.getString(R.string.ndlb_grab_all_done, n));
+                    toast(failed > 0 ? context.getString(R.string.ndlb_grab_all_partial, n, failed)
+                                     : context.getString(R.string.ndlb_grab_all_done, n));
                     action.setText(failed > 0 ? context.getString(R.string.ndlb_grab_all_partial, n, failed)
                                               : context.getString(R.string.ndlb_requested));
                     action.setTextColor(ContextCompat.getColor(context, android.R.color.darker_gray));
+                    // The artist is now in Lidarr: drop the cached /missing answer so the section
+                    // re-renders as monitored instead of showing the "not monitored" hint for 5 min.
+                    CACHE.remove(artistId);
+                    load(true);
                 } else {
                     action.setEnabled(true);
                     toast(context.getString(R.string.ndlb_request_failed, failureOf(outcome)));
@@ -666,7 +698,7 @@ public final class NdlbSection {
         action.setPadding(dp(12), dp(6), dp(4), dp(6));
         action.setTextSize(14f);
         boolean inLibrary = Boolean.TRUE.equals(song.getOwned())
-                || isFetchedLocally(artistNameOf(), song.getTitle());
+                || isFetchedLocally(ownerKey(), song.getTitle());
         if (inLibrary) {
             // Playable, not dead: a row in the library is one tap from the player (the desktop
             // Discover plays owned rows; the phone had no way in).
@@ -706,8 +738,7 @@ public final class NdlbSection {
                     return;
                 }
                 if (job != null && job.getId() != null && !job.isTerminal()) {
-                    pendingSong = song;
-                    pollJob(job.getId(), action, 0);
+                    pollJob(job.getId(), song, action, 0);
                     return;
                 }
                 action.setEnabled(true);
@@ -717,9 +748,8 @@ public final class NdlbSection {
         });
     }
 
-    private NdlbTopSong pendingSong;
-
-    private void pollJob(final String jobId, final TextView action, final int attempt) {
+    private void pollJob(final String jobId, final NdlbTopSong song, final TextView action,
+                         final int attempt) {
         if (destroyed || attempt >= POLL_MAX) {
             if (!destroyed) {
                 action.setEnabled(true);
@@ -743,12 +773,12 @@ public final class NdlbSection {
                         toast(context.getString(R.string.ndlb_request_failed, "job gone"));
                         return;
                     }
-                    pollJob(jobId, action, attempt + 1);
+                    pollJob(jobId, song, action, attempt + 1);
                     return;
                 }
                 String st = job.getStatus() == null ? "" : job.getStatus();
                 if ("done".equals(st)) {
-                    markRowPlayable(pendingSong, action);
+                    markRowPlayable(song, action);
                 } else if (job.isTerminal()) {
                     action.setEnabled(true);
                     action.setText(context.getString(R.string.ndlb_fetch));
@@ -757,7 +787,7 @@ public final class NdlbSection {
                 } else {
                     action.setText(st.isEmpty() ? context.getString(R.string.ndlb_fetching)
                             : (st.substring(0, 1).toUpperCase() + st.substring(1) + "…"));
-                    pollJob(jobId, action, attempt + 1);
+                    pollJob(jobId, song, action, attempt + 1);
                 }
             });
         }), 2500);
