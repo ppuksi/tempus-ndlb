@@ -222,6 +222,7 @@ public final class NdlbSection {
         EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbRequestResult> outcome = NdlbApi.INSTANCE.requestAlbum(context, mbid);
             MAIN.post(() -> {
+                if (destroyed) return;
                 if (outcome instanceof NdlbOutcome.Ok) {
                     NdlbRequestResult r = ((NdlbOutcome.Ok<NdlbRequestResult>) outcome).getValue();
                     String title = r != null && r.getRequested() != null ? r.getRequested() : album.getTitle();
@@ -242,6 +243,7 @@ public final class NdlbSection {
         EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbDiscographyResult> outcome = NdlbApi.INSTANCE.requestDiscography(context, artistId);
             MAIN.post(() -> {
+                if (destroyed) return;
                 grabAllView.setEnabled(true);
                 if (outcome instanceof NdlbOutcome.Ok) {
                     NdlbDiscographyResult r = ((NdlbOutcome.Ok<NdlbDiscographyResult>) outcome).getValue();
