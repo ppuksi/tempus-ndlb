@@ -175,4 +175,35 @@ object NdlbApi {
         val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.Failed("bad base URL")
         return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbTrackJob::class.java)
     }
+
+    /* ---------- Discover tab endpoints (charts / search / remixes / mixes) ---------- */
+
+    fun searchArtists(context: Context, q: String, limit: Int = 8): NdlbOutcome<NdlbSearchResult> {
+        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.Failed("bridge not configured")
+        val url = "$base/search?q=" + java.net.URLEncoder.encode(q.trim(), "UTF-8") + "&limit=$limit"
+        val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.Failed("bad base URL")
+        return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbSearchResult::class.java)
+    }
+
+    fun charts(context: Context, genre: String, limit: Int = 50): NdlbOutcome<NdlbChart> {
+        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.Failed("bridge not configured")
+        val url = "$base/charts?genre=" + java.net.URLEncoder.encode(genre.trim(), "UTF-8") + "&limit=$limit"
+        val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.Failed("bad base URL")
+        return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbChart::class.java)
+    }
+
+    fun remixes(context: Context, title: String, artist: String, limit: Int = 12): NdlbOutcome<NdlbRemixes> {
+        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.Failed("bridge not configured")
+        val url = "$base/remixes?title=" + java.net.URLEncoder.encode(title.trim(), "UTF-8") +
+            "&artist=" + java.net.URLEncoder.encode(artist.trim(), "UTF-8") + "&limit=$limit"
+        val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.Failed("bad base URL")
+        return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbRemixes::class.java)
+    }
+
+    fun mixes(context: Context, q: String, limit: Int = 12): NdlbOutcome<NdlbMixes> {
+        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.Failed("bridge not configured")
+        val url = "$base/mixes?q=" + java.net.URLEncoder.encode(q.trim(), "UTF-8") + "&limit=$limit"
+        val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.Failed("bad base URL")
+        return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbMixes::class.java)
+    }
 }
