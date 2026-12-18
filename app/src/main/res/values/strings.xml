@@ -1021,5 +1021,8 @@
     <string name="ndlb_in_library">In library</string>
     <string name="ndlb_fetching">Fetching…</string>
     <string name="ndlb_fetch_done">Added</string>
+    <string name="ndlb_discover_no_mbid">No MusicBrainz match for this artist — albums unavailable</string>
+    <string name="ndlb_discover_unavailable">Discover albums unavailable (MusicBrainz is not answering) — tap to retry</string>
+    <string name="ndlb_discover_partial">Discography may be incomplete — tap to retry</string>
 
 </resources>
