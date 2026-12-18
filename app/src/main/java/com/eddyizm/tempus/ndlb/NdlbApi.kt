@@ -3,7 +3,7 @@ package com.eddyizm.tempus.ndlb
 import android.content.Context
 import android.util.Log
 import com.google.gson.Gson
-import com.google.gson.JsonSyntaxException
+import com.google.gson.JsonParseException
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -113,7 +113,7 @@ object NdlbApi {
                 }
                 try {
                     NdlbOutcome.Ok(gson.fromJson(text, type))
-                } catch (e: JsonSyntaxException) {
+                } catch (e: JsonParseException) {
                     Log.d(TAG, "unparseable JSON for $path: ${text.take(160)}")
                     NdlbOutcome.Failed("unparseable response")
                 }

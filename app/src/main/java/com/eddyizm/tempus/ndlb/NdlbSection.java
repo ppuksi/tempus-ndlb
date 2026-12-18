@@ -222,6 +222,9 @@ public final class NdlbSection {
         EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbRequestResult> outcome = NdlbApi.INSTANCE.requestAlbum(context, mbid);
             MAIN.post(() -> {
+                // Invalidate the cache even if the page is gone: the bridge DID record the
+                // request, and a stale 5-minute entry would otherwise survive a reopen.
+                if (outcome instanceof NdlbOutcome.Ok) CACHE.remove(artistId);
                 if (destroyed) return;
                 if (outcome instanceof NdlbOutcome.Ok) {
                     NdlbRequestResult r = ((NdlbOutcome.Ok<NdlbRequestResult>) outcome).getValue();
@@ -243,6 +246,7 @@ public final class NdlbSection {
         EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbDiscographyResult> outcome = NdlbApi.INSTANCE.requestDiscography(context, artistId);
             MAIN.post(() -> {
+                if (outcome instanceof NdlbOutcome.Ok) CACHE.remove(artistId);
                 if (destroyed) return;
                 grabAllView.setEnabled(true);
                 if (outcome instanceof NdlbOutcome.Ok) {
