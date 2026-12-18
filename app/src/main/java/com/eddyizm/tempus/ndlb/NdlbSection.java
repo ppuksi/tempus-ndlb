@@ -318,11 +318,11 @@ public final class NdlbSection {
             final String resolved = (d != null && d.getArtist() != null) ? d.getArtist().getMbid() : null;
             MAIN.post(() -> {
                 if (destroyed) return;
-                if (resolved == null || resolved.isEmpty()) {
-                    extrasStarted = false;
-                    return;
-                }
-                fetchExtras(resolved, name, includeAlbums);
+                // A Navidrome artist with no MusicBrainz tag resolves to mbid=null. Top songs still
+                // work by name alone (the bridge accepts an empty mbid), so only the album
+                // discography needs the id.
+                boolean haveMbid = resolved != null && !resolved.isEmpty();
+                fetchExtras(haveMbid ? resolved : "", name, haveMbid && includeAlbums);
             });
         });
     }
@@ -330,7 +330,8 @@ public final class NdlbSection {
     private void fetchExtras(final String mbid, final String name, final boolean includeAlbums) {
         EXECUTOR.execute(() -> {
             final NdlbTopSongs top = okValue(NdlbApi.INSTANCE.topSongs(context, mbid, name, 10));
-            final NdlbArtistInfo info = includeAlbums ? okValue(NdlbApi.INSTANCE.artistInfo(context, mbid)) : null;
+            final NdlbArtistInfo info = (includeAlbums && !mbid.isEmpty())
+                    ? okValue(NdlbApi.INSTANCE.artistInfo(context, mbid)) : null;
             MAIN.post(() -> {
                 if (destroyed) return;
                 if (info != null && info.getDiscography() != null) renderDiscoAlbums(info.getDiscography());
