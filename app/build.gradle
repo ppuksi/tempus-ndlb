@@ -17,6 +17,9 @@ android {
 
         versionCode 55
         versionName '4.34.0'
+        // ndlb fork: makes the fork's build identifiable on the phone (Settings/About) and in the
+        // APK metadata. Bump the number for every build handed out.
+        versionNameSuffix '-ndlb.5'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
 
         javaCompileOptions {
