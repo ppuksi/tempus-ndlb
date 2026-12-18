@@ -1000,5 +1000,6 @@
     <string name="ndlb_request_sent">Requested: %1$s</string>
     <string name="ndlb_request_failed">Could not request (%1$s)</string>
     <string name="ndlb_grab_all_done">Requested %1$d albums</string>
+    <string name="ndlb_grab_all_partial">Requested %1$d albums, %2$d failed</string>
 
 </resources>
