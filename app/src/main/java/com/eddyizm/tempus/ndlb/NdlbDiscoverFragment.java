@@ -61,6 +61,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                              @Nullable ViewGroup container,
                              @Nullable Bundle savedInstanceState) {
         ctx = requireContext();
+        destroyed = false;   // the fragment can come back after onDestroyView (back stack)
         ScrollView scroll = new ScrollView(ctx);
         LinearLayout root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -120,9 +121,78 @@ public final class NdlbDiscoverFragment extends Fragment {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
 
+    private Integer accentColor;
+
+    /** Cached; the TypedArray is recycled (cassandra: it leaked one per row). */
     private int accent() {
-        return ctx.getTheme().obtainStyledAttributes(new int[]{androidx.appcompat.R.attr.colorAccent})
-                .getColor(0, 0xFF4FC3F7);
+        if (accentColor == null) {
+            android.content.res.TypedArray ta =
+                    ctx.getTheme().obtainStyledAttributes(new int[]{androidx.appcompat.R.attr.colorAccent});
+            try {
+                accentColor = ta.getColor(0, 0xFF4FC3F7);
+            } finally {
+                ta.recycle();
+            }
+        }
+        return accentColor;
+    }
+
+    private boolean canPost() {
+        return NdlbSettings.INSTANCE.canPost(ctx);
+    }
+
+    private static final String PREF_FETCHED = "ndlb_fetched";
+
+    private boolean isFetched(String artist, String title) {
+        if (TextUtils.isEmpty(title)) return false;
+        java.util.Set<String> set = ctx.getSharedPreferences(PREF_FETCHED, Context.MODE_PRIVATE)
+                .getStringSet("keys", null);
+        return set != null && set.contains((artist + "|" + title).trim().toLowerCase());
+    }
+
+    private void markFetched(String artist, String title) {
+        if (TextUtils.isEmpty(title)) return;
+        android.content.SharedPreferences prefs = ctx.getSharedPreferences(PREF_FETCHED, Context.MODE_PRIVATE);
+        java.util.Set<String> set = new java.util.HashSet<>(prefs.getStringSet("keys", new java.util.HashSet<>()));
+        set.add((artist + "|" + title).trim().toLowerCase());
+        prefs.edit().putStringSet("keys", new java.util.HashSet<>(set)).apply();
+    }
+
+    /** Play a landing/owned single through the app's own player (same path as NdlbSection). */
+    private void playSong(final String artist, final String title) {
+        EXECUTOR.execute(() -> {
+            com.eddyizm.tempus.subsonic.models.Child found = null;
+            try {
+                retrofit2.Response<com.eddyizm.tempus.subsonic.base.ApiResponse> r =
+                        com.eddyizm.tempus.App.getSubsonicClientInstance(false).getSearchingClient()
+                                .search3((artist + " " + title).trim(), 10, 0, 0, 0, 0, 0).execute();
+                if (r.isSuccessful() && r.body() != null && r.body().getSubsonicResponse() != null
+                        && r.body().getSubsonicResponse().getSearchResult3() != null) {
+                    java.util.List<com.eddyizm.tempus.subsonic.models.Child> songs =
+                            r.body().getSubsonicResponse().getSearchResult3().getSongs();
+                    if (songs != null) {
+                        String wanted = title.trim().toLowerCase();
+                        for (com.eddyizm.tempus.subsonic.models.Child c : songs) {
+                            if (c.getTitle() != null && c.getTitle().trim().toLowerCase().equals(wanted)) {
+                                found = c;
+                                break;
+                            }
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+                // silent, like every other read path here
+            }
+            final com.eddyizm.tempus.subsonic.models.Child song = found;
+            MAIN.post(() -> {
+                if (destroyed || song == null) return;
+                if (ctx instanceof com.eddyizm.tempus.ui.activity.base.BaseActivity) {
+                    com.eddyizm.tempus.service.MediaManager.startQueue(
+                            ((com.eddyizm.tempus.ui.activity.base.BaseActivity) ctx)
+                                    .getMediaBrowserListenableFuture(), song);
+                }
+            });
+        });
     }
 
     private TextView actionText(String label) {
@@ -231,22 +301,43 @@ public final class NdlbDiscoverFragment extends Fragment {
         if (TextUtils.isEmpty(mbid)) return;
         clear();
         header(name);
+        // Each block renders the moment its own call answers: a slow or hung /mixes (yt-dlp) must
+        // not hold the albums and top songs hostage for a 150 s read timeout (cassandra, 2026-12-19).
         EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbArtistInfo> artOut = NdlbApi.INSTANCE.artistInfo(ctx, mbid);
+            MAIN.post(() -> {
+                if (destroyed) return;
+                renderAlbums(mbid, name, artOut);
+            });
+        });
+        EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbTopSongs> topOut = NdlbApi.INSTANCE.topSongs(ctx, mbid, name, 10);
+            MAIN.post(() -> {
+                if (destroyed) return;
+                renderSongs(name, topOut);
+            });
+        });
+        EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbMixes> mixOut = NdlbApi.INSTANCE.mixes(ctx, name, 8);
             MAIN.post(() -> {
                 if (destroyed) return;
-                renderArtist(mbid, name, artOut, topOut, mixOut);
+                NdlbMixes mixes = ok(mixOut);
+                if (mixes != null && mixes.getItems() != null && !mixes.getItems().isEmpty()) {
+                    renderMixes(mixes.getItems());
+                }
             });
         });
     }
 
-    private void renderArtist(final String mbid, final String name,
-                              NdlbOutcome<NdlbArtistInfo> artOut,
-                              NdlbOutcome<NdlbTopSongs> topOut,
-                              NdlbOutcome<NdlbMixes> mixOut) {
+    private void renderAlbums(final String mbid, final String name, NdlbOutcome<NdlbArtistInfo> artOut) {
         NdlbArtistInfo info = ok(artOut);
+        if (info != null && Boolean.TRUE.equals(info.getDiscographyError())) {
+            // 200 + partial discography is NOT "no albums" (the rule a prior audit forced into
+            // NdlbSection; the new screen had dropped it).
+            TextView partial = actionText(getString(R.string.ndlb_discover_partial));
+            partial.setOnClickListener(v -> showArtist(new NdlbArtistHit(name, mbid, null, null, null, null, null)));
+            content.addView(partial);
+        }
         if (info == null) {
             // Retryable, per the contract: a 502 from /artist is MusicBrainz, not "no albums".
             TextView note = actionText(failure(artOut).isEmpty()
@@ -256,9 +347,11 @@ public final class NdlbDiscoverFragment extends Fragment {
             content.addView(note);
         } else if (info.getDiscography() != null) {
             final List<NdlbDiscoAlbum> albums = info.getDiscography();
-            LinearLayout head = row(getString(R.string.ndlb_discover_albums), "", getString(R.string.ndlb_request_all));
+            LinearLayout head = canPost()
+                    ? row(getString(R.string.ndlb_discover_albums), "", getString(R.string.ndlb_request_all))
+                    : row(getString(R.string.ndlb_discover_albums), "", null);
             TextView all = actionOf(head);
-            if (all != null) all.setOnClickListener(v -> requestAll(mbid, all));
+            if (all != null && canPost()) all.setOnClickListener(v -> requestAll(mbid, all));
             content.addView(head);
             int shown = 0;
             for (NdlbDiscoAlbum a : albums) {
@@ -267,8 +360,11 @@ public final class NdlbDiscoverFragment extends Fragment {
                 LinearLayout r = row(a.getTitle(), a.getYear() == null ? "" : a.getYear(),
                         owned ? getString(R.string.ndlb_in_library) : getString(R.string.ndlb_request));
                 TextView act = actionOf(r);
-                if (act != null && !owned) {
+                if (act != null && !owned && canPost()) {
                     act.setOnClickListener(v -> requestAlbum(a.getMbid(), act));
+                } else if (act != null && !owned) {
+                    act.setAlpha(0.4f);
+                    act.setEnabled(false);
                 } else if (owned && act != null) {
                     act.setTextColor(ContextCompat.getColor(ctx, android.R.color.darker_gray));
                     act.setEnabled(false);
@@ -285,28 +381,34 @@ public final class NdlbDiscoverFragment extends Fragment {
             }
         }
 
+    }
+
+    private void renderSongs(final String name, NdlbOutcome<NdlbTopSongs> topOut) {
         NdlbTopSongs top = ok(topOut);
         if (top != null && top.getSongs() != null && !top.getSongs().isEmpty()) {
             header(getString(R.string.ndlb_top_songs));
-            for (NdlbTopSong s : top.getSongs()) {
+            for (final NdlbTopSong s : top.getSongs()) {
                 LinearLayout r = row(s.getTitle(), s.getAlbum(), null);
                 TextView act = actionText(getString(R.string.ndlb_fetch));
                 r.addView(act);
-                boolean owned = Boolean.TRUE.equals(s.getOwned());
+                final boolean owned = Boolean.TRUE.equals(s.getOwned()) || isFetched(name, s.getTitle());
                 if (owned) {
-                    act.setText(getString(R.string.ndlb_in_library));
-                    act.setTextColor(ContextCompat.getColor(ctx, android.R.color.darker_gray));
-                    act.setEnabled(false);
-                } else {
+                    act.setText(getString(R.string.ndlb_play));
+                    act.setTextColor(accent());
+                    act.setOnClickListener(v -> playSong(name, s.getTitle()));
+                } else if (canPost()) {
                     act.setOnClickListener(v -> fetchTrack(name, s.getTitle(), act));
+                } else {
+                    act.setAlpha(0.4f);
+                    act.setEnabled(false);
                 }
                 content.addView(r);
+                // Remix variants of this track (the owner's "remixes" ask): one tap expands them.
+                TextView rmx = actionText(getString(R.string.ndlb_remixes));
+                rmx.setTextSize(12f);
+                r.addView(rmx);
+                rmx.setOnClickListener(v -> loadRemixes(name, s.getTitle()));
             }
-        }
-
-        NdlbMixes mixes = ok(mixOut);
-        if (mixes != null && mixes.getItems() != null && !mixes.getItems().isEmpty()) {
-            renderMixes(mixes.getItems());
         }
     }
 
@@ -356,6 +458,10 @@ public final class NdlbDiscoverFragment extends Fragment {
 
     /* ---------- charts ---------- */
 
+    private static boolean ismptyChartArtist(String artist) {
+        return TextUtils.isEmpty(artist);
+    }
+
     private void loadChart(final String genre) {
         clear();
         header(getString(R.string.ndlb_charts_loading));
@@ -366,7 +472,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                 clear();
                 NdlbChart chart = ok(out);
                 if (chart == null || chart.getItems() == null || chart.getItems().isEmpty()) {
-                    header(failure(out).isEmpty() ? getString(R.string.ndlb_charts_loading) : failure(out));
+                    header(failure(out).isEmpty() ? getString(R.string.ndlb_discover_no_hits) : failure(out));
                     return;
                 }
                 header(chart.getLabel() == null ? genre : chart.getLabel());
@@ -380,7 +486,48 @@ public final class NdlbDiscoverFragment extends Fragment {
                     r.addView(act);
                     final String artist = it.getArtist() == null ? "" : it.getArtist();
                     final String title = it.getTitle() == null ? "" : it.getTitle();
-                    act.setOnClickListener(v -> fetchTrack(artist, title, act));
+                    if (ismptyChartArtist(artist)) {
+                        // the bridge 400s on an empty artist; do not offer a button that cannot work
+                        act.setVisibility(View.GONE);
+                    } else if (canPost()) {
+                        act.setOnClickListener(v -> fetchTrack(artist, title, act));
+                    } else {
+                        act.setAlpha(0.4f);
+                        act.setEnabled(false);
+                    }
+                    content.addView(r);
+                }
+            });
+        });
+    }
+
+    /** GET /remixes?title=&artist= — variants of this track, each Fetchable. */
+    private void loadRemixes(final String artist, final String title) {
+        header(getString(R.string.ndlb_remixes) + ": " + title);
+        EXECUTOR.execute(() -> {
+            final NdlbOutcome<NdlbRemixes> out = NdlbApi.INSTANCE.remixes(ctx, title, artist, 12);
+            MAIN.post(() -> {
+                if (destroyed) return;
+                NdlbRemixes rm = ok(out);
+                if (rm == null || rm.getItems() == null || rm.getItems().isEmpty()) {
+                    TextView n = new TextView(ctx);
+                    n.setText(failure(out).isEmpty() ? getString(R.string.ndlb_remixes_none) : failure(out));
+                    n.setAlpha(0.7f);
+                    n.setPadding(0, dp(4), 0, dp(6));
+                    content.addView(n);
+                    return;
+                }
+                for (NdlbRemixItem it : rm.getItems()) {
+                    LinearLayout r = row(it.getTitle(), it.getArtist() == null ? artist : it.getArtist(), null);
+                    TextView act = actionText(getString(R.string.ndlb_fetch));
+                    r.addView(act);
+                    final String t = it.getTitle() == null ? title : it.getTitle();
+                    if (canPost()) {
+                        act.setOnClickListener(v -> fetchTrack(artist, t, act));
+                    } else {
+                        act.setAlpha(0.4f);
+                        act.setEnabled(false);
+                    }
                     content.addView(r);
                 }
             });
@@ -412,8 +559,10 @@ public final class NdlbDiscoverFragment extends Fragment {
                 if (destroyed) return;
                 NdlbTrackJob job = ok(out);
                 if (job != null && (Boolean.TRUE.equals(job.getAlready()) || "done".equals(job.getStatus()))) {
-                    action.setText(getString(R.string.ndlb_fetch_done));
-                    action.setTextColor(ContextCompat.getColor(ctx, android.R.color.darker_gray));
+                    markFetched(artist, title);
+                    action.setText(getString(R.string.ndlb_play));
+                    action.setTextColor(accent());
+                    action.setOnClickListener(v -> playSong(artist, title));
                     return;
                 }
                 if (job != null && job.getId() != null && !job.isTerminal()) {

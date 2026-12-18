@@ -1023,5 +1023,7 @@
     <string name="ndlb_charts_all">Top</string>
     <string name="ndlb_charts_loading">Loading chart…</string>
     <string name="ndlb_mixes">DJ sets &amp; full mixes</string>
+    <string name="ndlb_remixes">Remixes</string>
+    <string name="ndlb_remixes_none">No remix variants found</string>
 
 </resources>
