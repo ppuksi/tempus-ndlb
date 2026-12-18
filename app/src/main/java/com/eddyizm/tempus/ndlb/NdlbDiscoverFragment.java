@@ -52,7 +52,8 @@ public final class NdlbDiscoverFragment extends Fragment {
     private static final String[] GENRES = {
             "all", "trance", "dance", "house", "tech-house", "techno", "electro", "hardstyle",
             "drum-and-bass", "dubstep", "hardcore", "pop", "rock", "rap", "rnb", "alternative",
-            "jazz", "metal", "soul", "blues", "folk", "reggae", "classical", "latin"
+            "jazz", "metal", "soul", "blues", "folk", "reggae", "classical", "latin",
+            "spotify-global", "spotify-finland"
     };
 
     private Context ctx;
@@ -374,6 +375,9 @@ public final class NdlbDiscoverFragment extends Fragment {
     }
 
     private void clear() {
+        // A page wipe must also kill a preview that is still preparing/playing, or the prepare
+        // completes into start() with no Stop control left on screen (cassandra N1, 2026-12-19).
+        stopPreview();
         content.removeAllViews();
     }
 
