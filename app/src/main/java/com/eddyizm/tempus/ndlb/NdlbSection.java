@@ -46,11 +46,14 @@ public final class NdlbSection {
     private static final Map<String, CacheEntry> CACHE = new HashMap<>();
 
     private final Context context;
+    private final Context appContext;
     private final String artistId;
     private final View sector;
     private final LinearLayout rowsLayout;
     private final TextView hintView;
     private final TextView grabAllView;
+    /** Set from the fragment's onDestroyView: a reply that arrives after it is dropped. */
+    private volatile boolean destroyed;
 
     private static final class CacheEntry {
         final long at;
@@ -65,11 +68,17 @@ public final class NdlbSection {
     private NdlbSection(Context context, String artistId, View sector, LinearLayout rowsLayout,
                         TextView hintView, TextView grabAllView) {
         this.context = context;
+        this.appContext = context.getApplicationContext();
         this.artistId = artistId;
         this.sector = sector;
         this.rowsLayout = rowsLayout;
         this.hintView = hintView;
         this.grabAllView = grabAllView;
+    }
+
+    /** Call from the fragment's onDestroyView: late replies are dropped instead of touching views. */
+    public void detach() {
+        destroyed = true;
     }
 
     /**
@@ -113,6 +122,7 @@ public final class NdlbSection {
     }
 
     private void render(@Nullable NdlbMissing data) {
+        if (destroyed) return;
         if (data == null) {
             sector.setVisibility(View.GONE);
             return;
@@ -236,7 +246,11 @@ public final class NdlbSection {
                 if (outcome instanceof NdlbOutcome.Ok) {
                     NdlbDiscographyResult r = ((NdlbOutcome.Ok<NdlbDiscographyResult>) outcome).getValue();
                     int n = r != null && r.getCount() != null ? r.getCount() : expected;
-                    toast(context.getString(R.string.ndlb_grab_all_done, n));
+                    // `failed[]` is not decoration: a bulk grab that half-failed must say so.
+                    int failed = r != null && r.getFailed() != null ? r.getFailed().size() : 0;
+                    toast(failed > 0
+                            ? context.getString(R.string.ndlb_grab_all_partial, n, failed)
+                            : context.getString(R.string.ndlb_grab_all_done, n));
                     CACHE.remove(artistId);
                     load(true);
                 } else {
@@ -248,7 +262,8 @@ public final class NdlbSection {
     }
 
     private void toast(String text) {
-        Toast.makeText(context, text, Toast.LENGTH_SHORT).show();
+        if (destroyed) return;
+        Toast.makeText(appContext, text, Toast.LENGTH_SHORT).show();
     }
 
     /** The theme's colorPrimary (the app re-themes at runtime), with a plain gray fallback. */

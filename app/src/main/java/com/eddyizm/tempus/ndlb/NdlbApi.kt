@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.google.gson.Gson
 import com.google.gson.JsonSyntaxException
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -58,8 +59,10 @@ object NdlbApi {
         val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.Failed("bridge not configured")
         val id = artistId.trim()
         if (id.isEmpty()) return NdlbOutcome.Failed("no artist id")
+        val url = missingUrl(base, id, refresh).toHttpUrlOrNull()
+            ?: return NdlbOutcome.Failed("bad base URL")
         val request = Request.Builder()
-            .url(missingUrl(base, id, refresh))
+            .url(url)
             .header("Accept", JSON)
             .get()
             .build()
@@ -70,9 +73,12 @@ object NdlbApi {
     fun requestAlbum(context: Context, mbid: String): NdlbOutcome<NdlbRequestResult> {
         val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.Failed("bridge not configured")
         val token = NdlbSettings.token(context) ?: return NdlbOutcome.Failed("bridge token not set")
+        // A settings typo (a URL with no scheme) must not throw IllegalArgumentException on the
+        // worker thread and die silently: it becomes a Failed like any other unreachable bridge.
+        val url = "$base/request".toHttpUrlOrNull() ?: return NdlbOutcome.Failed("bad base URL")
         val body = gson.toJson(mapOf("mbid" to mbid.trim())).toRequestBody(JSON.toMediaType())
         val request = Request.Builder()
-            .url("$base/request")
+            .url(url)
             .header("Accept", JSON)
             .header(TOKEN_HEADER, token)
             .post(body)
@@ -83,9 +89,10 @@ object NdlbApi {
     fun requestDiscography(context: Context, artistId: String): NdlbOutcome<NdlbDiscographyResult> {
         val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.Failed("bridge not configured")
         val token = NdlbSettings.token(context) ?: return NdlbOutcome.Failed("bridge token not set")
+        val url = "$base/request-discography".toHttpUrlOrNull() ?: return NdlbOutcome.Failed("bad base URL")
         val body = gson.toJson(mapOf("id" to artistId.trim())).toRequestBody(JSON.toMediaType())
         val request = Request.Builder()
-            .url("$base/request-discography")
+            .url(url)
             .header("Accept", JSON)
             .header(TOKEN_HEADER, token)
             .post(body)

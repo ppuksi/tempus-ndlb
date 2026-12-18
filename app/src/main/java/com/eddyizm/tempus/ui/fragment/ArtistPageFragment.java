@@ -136,6 +136,11 @@ public class ArtistPageFragment extends Fragment implements ClickCallback {
     public void onDestroyView() {
         super.onDestroyView();
         emptyTopSongsTimerHandler.removeCallbacks(emptyTopSongsTimerRunnable);
+        // ndlb fork: drop replies that arrive after the page is gone instead of touching its views.
+        if (ndlbSection != null) {
+            ndlbSection.detach();
+            ndlbSection = null;
+        }
         bind = null;
     }
 
