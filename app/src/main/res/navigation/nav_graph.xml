@@ -367,4 +367,12 @@
         android:name="com.eddyizm.tempus.ui.fragment.bottomsheetdialog.ShareBottomSheetDialog"
         android:label="ShareBottomSheetDialog"
         tools:layout="@layout/bottom_sheet_share_dialog" />
+    <fragment
+        android:id="@+id/ndlbDiscoverFragment"
+        android:name="com.eddyizm.tempus.ndlb.NdlbDiscoverFragment"
+        android:label="Discover">
+        <action
+            android:id="@+id/action_ndlbDiscoverFragment_to_artistPageFragment"
+            app:destination="@id/artistPageFragment" />
+    </fragment>
 </navigation>

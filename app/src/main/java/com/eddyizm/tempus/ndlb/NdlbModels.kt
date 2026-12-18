@@ -156,3 +156,73 @@ data class NdlbTrackJob(
     val isTerminal: Boolean
         get() = status in setOf("done", "failed", "not_found", "lane_unhealthy", "error", "cancelled")
 }
+
+/* ---------- Discover tab: search, charts, remixes, mixes (bridge 3659-line snapshot) ---------- */
+
+/** `GET /search?q=<artist name>` — MusicBrainz artist search (name -> mbid). */
+data class NdlbArtistHit(
+    val name: String? = null,
+    val mbid: String? = null,
+    val disambiguation: String? = null,
+    val type: String? = null,
+    val country: String? = null,
+    val area: String? = null,
+    val score: Int? = null,
+)
+
+data class NdlbSearchResult(
+    val query: String? = null,
+    val artists: List<NdlbArtistHit>? = null,
+    val cached: Boolean? = null,
+)
+
+/** One row of `GET /charts?genre=<key>` (Deezer chart / Top-100 playlist). */
+data class NdlbChartItem(
+    val title: String? = null,
+    val artist: String? = null,
+    val album: String? = null,
+    val cover: String? = null,
+    val preview: String? = null,
+    val durationMs: Int? = null,
+    val deezerId: String? = null,
+    val rank: Int? = null,
+)
+
+data class NdlbChart(
+    val genre: String? = null,
+    val label: String? = null,
+    val source: String? = null,
+    val items: List<NdlbChartItem>? = null,
+)
+
+/** `GET /remixes?title=&artist=` — remix variants of one track (Deezer). */
+data class NdlbRemixItem(
+    val title: String? = null,
+    val artist: String? = null,
+    val album: String? = null,
+    val durationMs: Int? = null,
+    val owned: Boolean? = null,
+)
+
+data class NdlbRemixes(
+    val title: String? = null,
+    val artist: String? = null,
+    val items: List<NdlbRemixItem>? = null,
+    val count: Int? = null,
+)
+
+/** `GET /mixes?q=` — full-length sets from the host mixlane (yt-dlp search). */
+data class NdlbMixItem(
+    val title: String? = null,
+    val id: String? = null,
+    val url: String? = null,
+    val durationSec: Int? = null,
+    val channel: String? = null,
+    val thumbnail: String? = null,
+    val views: Long? = null,
+)
+
+data class NdlbMixes(
+    val query: String? = null,
+    val items: List<NdlbMixItem>? = null,
+)
