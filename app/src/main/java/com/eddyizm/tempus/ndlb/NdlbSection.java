@@ -54,6 +54,10 @@ public final class NdlbSection {
     private final TextView grabAllView;
     /** Set from the fragment's onDestroyView: a reply that arrives after it is dropped. */
     private volatile boolean destroyed;
+    /** Discover extras (top songs / discover albums) are fetched once per section. */
+    private boolean extrasStarted;
+    /** Artist name from the last /missing envelope (POST /track needs artist + title). */
+    private String artistName;
 
     private static final class CacheEntry {
         final long at;
@@ -123,6 +127,7 @@ public final class NdlbSection {
 
     private void render(@Nullable NdlbMissing data) {
         if (destroyed) return;
+        if (data != null && data.getArtist() != null) artistName = data.getArtist();
         if (data == null) {
             sector.setVisibility(View.GONE);
             return;
@@ -138,6 +143,9 @@ public final class NdlbSection {
             hintView.setText(hint);
             hintView.setVisibility(View.VISIBLE);
             grabAllView.setVisibility(View.GONE);
+            // Not monitored yet: the bridge cannot diff a discography for an artist Lidarr has never
+            // heard of, so fall back to Discover (resolve mbid -> /artist discography + /top-songs).
+            loadExtras(data, true);
             return;
         }
         hintView.setVisibility(View.GONE);
@@ -151,6 +159,7 @@ public final class NdlbSection {
         final int count = requestable;
         grabAllView.setVisibility(canPost && count > 1 ? View.VISIBLE : View.GONE);
         grabAllView.setOnClickListener(v -> requestAll(count));
+        loadExtras(data, false);
     }
 
     private View buildRow(NdlbAlbum album, boolean canPost) {
@@ -280,6 +289,267 @@ public final class NdlbSection {
             return tv.data;
         }
         return ContextCompat.getColor(context, android.R.color.darker_gray);
+    }
+
+    /* ---------- Discover extras: top songs (Fetch) and, for an unmonitored artist, the albums --- */
+
+    @SuppressWarnings("unchecked")
+    @Nullable
+    private static <T> T okValue(@Nullable NdlbOutcome<T> outcome) {
+        if (outcome instanceof NdlbOutcome.Ok) return ((NdlbOutcome.Ok<T>) outcome).getValue();
+        return null;
+    }
+
+    /**
+     * Resolve the artist's MusicBrainz id (the /missing envelope carries it when the artist is
+     * monitored; otherwise ask /discover) and then fetch the Discover extras.
+     */
+    private void loadExtras(NdlbMissing data, boolean includeAlbums) {
+        if (extrasStarted) return;
+        extrasStarted = true;
+        final String name = data.getArtist() == null ? "" : data.getArtist();
+        String mbid = data.getArtistMbid();
+        if (mbid != null && !mbid.isEmpty()) {
+            fetchExtras(mbid, name, includeAlbums);
+            return;
+        }
+        EXECUTOR.execute(() -> {
+            NdlbDiscover d = okValue(NdlbApi.INSTANCE.discover(context, artistId));
+            final String resolved = (d != null && d.getArtist() != null) ? d.getArtist().getMbid() : null;
+            MAIN.post(() -> {
+                if (destroyed) return;
+                if (resolved == null || resolved.isEmpty()) {
+                    extrasStarted = false;
+                    return;
+                }
+                fetchExtras(resolved, name, includeAlbums);
+            });
+        });
+    }
+
+    private void fetchExtras(final String mbid, final String name, final boolean includeAlbums) {
+        EXECUTOR.execute(() -> {
+            final NdlbTopSongs top = okValue(NdlbApi.INSTANCE.topSongs(context, mbid, name, 10));
+            final NdlbArtistInfo info = includeAlbums ? okValue(NdlbApi.INSTANCE.artistInfo(context, mbid)) : null;
+            MAIN.post(() -> {
+                if (destroyed) return;
+                if (info != null && info.getDiscography() != null) renderDiscoAlbums(info.getDiscography());
+                if (top != null && top.getSongs() != null) renderTopSongs(top.getSongs());
+            });
+        });
+    }
+
+    private boolean canRequest() {
+        return NdlbSettings.INSTANCE.canPost(context);
+    }
+
+    private TextView addHeader(String text) {
+        TextView h = new TextView(context);
+        h.setText(text);
+        h.setTextSize(16f);
+        h.setTypeface(h.getTypeface(), Typeface.BOLD);
+        h.setPadding(0, dp(14), 0, dp(4));
+        rowsLayout.addView(h);
+        return h;
+    }
+
+    /** Discography rows for an artist Lidarr does not hold yet: Request by release-group mbid. */
+    private void renderDiscoAlbums(List<NdlbDiscoAlbum> albums) {
+        int shown = 0;
+        for (NdlbDiscoAlbum a : albums) {
+            if (Boolean.TRUE.equals(a.getOwned())) continue;
+            if (a.getMbid() == null || a.getMbid().isEmpty()) continue;
+            if (shown == 0) addHeader(context.getString(R.string.ndlb_discover_albums));
+            rowsLayout.addView(buildDiscoRow(a));
+            shown++;
+        }
+    }
+
+    private View buildDiscoRow(NdlbDiscoAlbum album) {
+        LinearLayout row = new LinearLayout(context);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(8), 0, dp(8));
+
+        LinearLayout text = new LinearLayout(context);
+        text.setOrientation(LinearLayout.VERTICAL);
+        text.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView title = new TextView(context);
+        title.setText(album.getTitle() == null ? "" : album.getTitle());
+        title.setMaxLines(2);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        title.setTextSize(15f);
+        text.addView(title);
+        if (album.getYear() != null && !album.getYear().isEmpty()) {
+            TextView y = new TextView(context);
+            y.setText(album.getYear());
+            y.setTextSize(12f);
+            y.setAlpha(0.7f);
+            text.addView(y);
+        }
+        row.addView(text);
+
+        TextView action = new TextView(context);
+        action.setPadding(dp(12), dp(6), dp(4), dp(6));
+        action.setTextSize(14f);
+        action.setText(context.getString(R.string.ndlb_request));
+        if (canRequest()) {
+            action.setTextColor(accentColor());
+            action.setTypeface(action.getTypeface(), Typeface.BOLD);
+            action.setOnClickListener(v -> requestDiscoAlbum(album, action));
+        } else {
+            action.setAlpha(0.4f);
+            action.setEnabled(false);
+        }
+        row.addView(action);
+        return row;
+    }
+
+    private void requestDiscoAlbum(final NdlbDiscoAlbum album, final TextView action) {
+        final String mbid = album.getMbid();
+        if (TextUtils.isEmpty(mbid)) return;
+        action.setEnabled(false);
+        EXECUTOR.execute(() -> {
+            final NdlbOutcome<NdlbRequestResult> outcome = NdlbApi.INSTANCE.requestAlbum(context, mbid);
+            MAIN.post(() -> {
+                if (destroyed) return;
+                if (outcome instanceof NdlbOutcome.Ok) {
+                    action.setText(context.getString(R.string.ndlb_requested));
+                    action.setTextColor(ContextCompat.getColor(context, android.R.color.darker_gray));
+                    NdlbRequestResult r = okValue(outcome);
+                    String t = r != null && r.getRequested() != null ? r.getRequested() : album.getTitle();
+                    toast(context.getString(R.string.ndlb_request_sent, t == null ? "" : t));
+                } else {
+                    action.setEnabled(true);
+                    toast(context.getString(R.string.ndlb_request_failed, failureOf(outcome)));
+                }
+            });
+        });
+    }
+
+    /** Deezer top tracks: owned ones read "In library", the rest get one Fetch button each. */
+    private void renderTopSongs(List<NdlbTopSong> songs) {
+        if (songs.isEmpty()) return;
+        addHeader(context.getString(R.string.ndlb_top_songs));
+        for (NdlbTopSong song : songs) rowsLayout.addView(buildTopSongRow(song));
+    }
+
+    private View buildTopSongRow(NdlbTopSong song) {
+        LinearLayout row = new LinearLayout(context);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(8), 0, dp(8));
+
+        LinearLayout text = new LinearLayout(context);
+        text.setOrientation(LinearLayout.VERTICAL);
+        text.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView title = new TextView(context);
+        title.setText(song.getTitle() == null ? "" : song.getTitle());
+        title.setMaxLines(2);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        title.setTextSize(15f);
+        text.addView(title);
+        if (song.getAlbum() != null && !song.getAlbum().isEmpty()) {
+            TextView alb = new TextView(context);
+            alb.setText(song.getAlbum());
+            alb.setTextSize(12f);
+            alb.setAlpha(0.7f);
+            text.addView(alb);
+        }
+        row.addView(text);
+
+        TextView action = new TextView(context);
+        action.setPadding(dp(12), dp(6), dp(4), dp(6));
+        action.setTextSize(14f);
+        if (Boolean.TRUE.equals(song.getOwned())) {
+            action.setText(context.getString(R.string.ndlb_in_library));
+            action.setTextColor(ContextCompat.getColor(context, android.R.color.darker_gray));
+            action.setEnabled(false);
+        } else if (canRequest()) {
+            action.setText(context.getString(R.string.ndlb_fetch));
+            action.setTextColor(accentColor());
+            action.setTypeface(action.getTypeface(), Typeface.BOLD);
+            action.setOnClickListener(v -> fetchSong(song, action));
+        } else {
+            action.setText(context.getString(R.string.ndlb_fetch));
+            action.setAlpha(0.4f);
+            action.setEnabled(false);
+        }
+        row.addView(action);
+        return row;
+    }
+
+    /** POST /track -> (202 + job id) poll GET /track/<id> to a terminal state. */
+    private void fetchSong(final NdlbTopSong song, final TextView action) {
+        final String title = song.getTitle();
+        if (TextUtils.isEmpty(title)) return;
+        action.setEnabled(false);
+        action.setText(context.getString(R.string.ndlb_fetching));
+        EXECUTOR.execute(() -> {
+            final NdlbOutcome<NdlbTrackJob> outcome = NdlbApi.INSTANCE.track(context, artistNameOf(), title);
+            MAIN.post(() -> {
+                if (destroyed) return;
+                NdlbTrackJob job = okValue(outcome);
+                if (job != null && (job.getAlready() != null && job.getAlready()
+                        || "done".equals(job.getStatus()))) {
+                    action.setText(context.getString(R.string.ndlb_fetch_done));
+                    action.setTextColor(ContextCompat.getColor(context, android.R.color.darker_gray));
+                    return;
+                }
+                if (job != null && job.getId() != null && !job.isTerminal()) {
+                    pollJob(job.getId(), action, 0);
+                    return;
+                }
+                action.setEnabled(true);
+                action.setText(context.getString(R.string.ndlb_fetch));
+                toast(context.getString(R.string.ndlb_request_failed, failureOf(outcome)));
+            });
+        });
+    }
+
+    private void pollJob(final String jobId, final TextView action, final int attempt) {
+        if (destroyed || attempt > 45) {
+            if (!destroyed) {
+                action.setEnabled(true);
+                action.setText(context.getString(R.string.ndlb_fetch));
+            }
+            return;
+        }
+        MAIN.postDelayed(() -> EXECUTOR.execute(() -> {
+            final NdlbTrackJob job = okValue(NdlbApi.INSTANCE.trackJob(context, jobId));
+            MAIN.post(() -> {
+                if (destroyed) return;
+                if (job == null) {
+                    pollJob(jobId, action, attempt + 1);
+                    return;
+                }
+                String st = job.getStatus() == null ? "" : job.getStatus();
+                if ("done".equals(st)) {
+                    action.setText(context.getString(R.string.ndlb_fetch_done));
+                    action.setTextColor(ContextCompat.getColor(context, android.R.color.darker_gray));
+                } else if (job.isTerminal()) {
+                    action.setEnabled(true);
+                    action.setText(context.getString(R.string.ndlb_fetch));
+                    toast(context.getString(R.string.ndlb_request_failed,
+                            job.getError() != null ? job.getError() : st));
+                } else {
+                    action.setText(st.isEmpty() ? context.getString(R.string.ndlb_fetching)
+                            : (st.substring(0, 1).toUpperCase() + st.substring(1) + "…"));
+                    pollJob(jobId, action, attempt + 1);
+                }
+            });
+        }), 2500);
+    }
+
+    @Nullable
+    private static String failureOf(@Nullable NdlbOutcome<?> outcome) {
+        return outcome instanceof NdlbOutcome.Failed ? ((NdlbOutcome.Failed) outcome).getMessage() : "";
+    }
+
+    private String artistNameOf() {
+        // The header/hint row's sibling text is not reliable; the artist name comes from the last
+        // rendered /missing envelope, kept in artistName.
+        return artistName == null ? "" : artistName;
     }
 
     private int dp(int value) {

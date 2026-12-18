@@ -70,3 +70,89 @@ data class NdlbFailure(
     val title: String? = null,
     val error: String? = null,
 )
+
+/* ---------- Discover half (docs/DISCOVER-CONTRACT.md) ---------- */
+
+/** `artist` object as /discover and /artist return it. `id` is the Navidrome id, `mbid` the MB id. */
+data class NdlbArtistRef(
+    val id: String? = null,
+    val name: String? = null,
+    val mbid: String? = null,
+)
+
+/** One row of `GET /discover` -> similar[]. */
+data class NdlbSimilarArtist(
+    val mbid: String? = null,
+    val name: String? = null,
+    val score: Int? = null,
+    val owned: Boolean? = null,
+    val artistId: String? = null,
+    val albumCount: Int? = null,
+    val matchedBy: String? = null,
+)
+
+/** `GET /discover?artist=<navidrome artist id>` — similar artists (ListenBrainz). */
+data class NdlbDiscover(
+    val artist: NdlbArtistRef? = null,
+    val similar: List<NdlbSimilarArtist>? = null,
+    val source: String? = null,
+)
+
+/** One release-group row of `GET /artist` -> discography[] (with fresh ownership flags). */
+data class NdlbDiscoAlbum(
+    val mbid: String? = null,
+    val title: String? = null,
+    val year: String? = null,
+    val cover: String? = null,
+    val owned: Boolean? = null,
+    val albumId: String? = null,
+)
+
+/** `GET /artist?mbid=` — MusicBrainz/Wikipedia/Deezer detail + discography. */
+data class NdlbArtistInfo(
+    val artist: NdlbArtistRef? = null,
+    val discography: List<NdlbDiscoAlbum>? = null,
+    val owned: Boolean? = null,
+    val artistId: String? = null,
+    val albumCount: Int? = null,
+    val discographyError: Boolean? = null,
+)
+
+data class NdlbTopSong(
+    val title: String? = null,
+    val album: String? = null,
+    val cover: String? = null,
+    val durationMs: Int? = null,
+    val owned: Boolean? = null,
+)
+
+/** `GET /top-songs?mbid=&name=&limit=` — Deezer top tracks. */
+data class NdlbTopSongs(
+    val songs: List<NdlbTopSong>? = null,
+    val count: Int? = null,
+)
+
+/** `POST /request-artist` -> artist, lidarrArtistId, requested[], skipped[], failed[], count. */
+data class NdlbArtistRequestResult(
+    val artist: String? = null,
+    val lidarrArtistId: Int? = null,
+    val requested: List<String>? = null,
+    val skipped: List<String>? = null,
+    val failed: List<NdlbFailure>? = null,
+    val count: Int? = null,
+)
+
+/** `POST /track` and `GET /track/<id>` -> the tracklane job (fields are allowlisted server-side). */
+data class NdlbTrackJob(
+    val id: String? = null,
+    val artist: String? = null,
+    val title: String? = null,
+    val status: String? = null,
+    val path: String? = null,
+    val already: Boolean? = null,
+    val error: String? = null,
+) {
+    /** Terminal in the lane: done/done-ish or failed. Anything else is still in flight. */
+    val isTerminal: Boolean
+        get() = status in setOf("done", "failed", "not_found", "lane_unhealthy", "error", "cancelled")
+}
