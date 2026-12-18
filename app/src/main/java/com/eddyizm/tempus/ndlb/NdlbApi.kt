@@ -221,4 +221,13 @@ object NdlbApi {
         if (mbid.trim().isEmpty()) return null
         return "$base/artist-image?mbid=" + java.net.URLEncoder.encode(mbid.trim(), "UTF-8")
     }
+
+    /** Fresh signed preview URL for one Deezer track id. */
+    fun freshPreview(context: Context, deezerId: String): NdlbOutcome<NdlbPreview> {
+        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.Failed("bridge not configured")
+        if (deezerId.trim().isEmpty()) return NdlbOutcome.Failed("no deezer id")
+        val url = "$base/preview?deezerId=" + java.net.URLEncoder.encode(deezerId.trim(), "UTF-8")
+        val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.Failed("bad base URL")
+        return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbPreview::class.java)
+    }
 }

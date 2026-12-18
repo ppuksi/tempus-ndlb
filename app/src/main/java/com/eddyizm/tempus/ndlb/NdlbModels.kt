@@ -256,3 +256,9 @@ data class NdlbReleaseGroup(
     val albumId: String? = null,
     val partial: Boolean? = null,
 )
+
+/** `GET /preview?deezerId=` — a FRESH 30 s preview URL (the signed ones inside /charts expire ~15 min). */
+data class NdlbPreview(
+    val deezerId: String? = null,
+    val preview: String? = null,
+)
