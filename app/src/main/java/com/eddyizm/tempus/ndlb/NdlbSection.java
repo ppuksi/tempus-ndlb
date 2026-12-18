@@ -1,10 +1,12 @@
 package com.eddyizm.tempus.ndlb;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -13,14 +15,27 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
+import androidx.media3.common.util.UnstableApi;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 
+import com.eddyizm.tempus.App;
 import com.eddyizm.tempus.R;
+import com.eddyizm.tempus.service.MediaManager;
+import com.eddyizm.tempus.subsonic.base.ApiResponse;
+import com.eddyizm.tempus.subsonic.models.Child;
+import com.eddyizm.tempus.subsonic.models.SearchResult3;
+import com.eddyizm.tempus.ui.activity.MainActivity;
+import com.eddyizm.tempus.ui.activity.base.BaseActivity;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
+import retrofit2.Response;
+
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -39,6 +54,7 @@ import java.util.concurrent.Executors;
  *    the bridge's own state, not from an optimistic local flag (ADR-6).
  */
 public final class NdlbSection {
+    private static final String TAG = "NdlbSection";
     private static final long CACHE_TTL_MS = 5 * 60 * 1000L;
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -358,7 +374,7 @@ public final class NdlbSection {
                         if (Boolean.TRUE.equals(info.getDiscographyError())) {
                             renderExtrasNotice(context.getString(R.string.ndlb_discover_partial), true);
                         }
-                        if (info.getDiscography() != null) renderDiscoAlbums(info.getDiscography());
+                        if (info.getDiscography() != null) renderDiscoAlbums(info.getDiscography(), mbid);
                     }
                 }
                 if (top != null && top.getSongs() != null) renderTopSongs(top.getSongs());
@@ -401,16 +417,146 @@ public final class NdlbSection {
         return h;
     }
 
+
+    private static final String PREF_FETCHED = "ndlb_fetched";
+
+    private static String fetchKey(String artist, String title) {
+        return (artist == null ? "" : artist).trim().toLowerCase() + "|" +
+               (title == null ? "" : title).trim().toLowerCase();
+    }
+
+    private boolean isFetchedLocally(String artist, String title) {
+        if (TextUtils.isEmpty(title)) return false;
+        SharedPreferences prefs = appContext.getSharedPreferences(PREF_FETCHED, Context.MODE_PRIVATE);
+        Set<String> set = prefs.getStringSet("keys", null);
+        return set != null && set.contains(fetchKey(artist, title));
+    }
+
+    private void markFetchedLocally(String artist, String title) {
+        if (TextUtils.isEmpty(title)) return;
+        SharedPreferences prefs = appContext.getSharedPreferences(PREF_FETCHED, Context.MODE_PRIVATE);
+        Set<String> set = new HashSet<>(prefs.getStringSet("keys", new HashSet<>()));
+        set.add(fetchKey(artist, title));
+        // copy: SharedPreferences must never be handed a mutated set instance
+        prefs.edit().putStringSet("keys", new HashSet<>(set)).apply();
+    }
+
+    /** After a Fetch lands: flip the row to Play and remember it (revisit/restart safe). */
+    private void markRowPlayable(final NdlbTopSong song, final TextView action) {
+        markFetchedLocally(artistNameOf(), song.getTitle());
+        action.setEnabled(true);
+        action.setText(context.getString(R.string.ndlb_play));
+        action.setTextColor(accentColor());
+        action.setTypeface(action.getTypeface(), Typeface.BOLD);
+        action.setOnClickListener(v -> playSong(song));
+    }
+
+    /**
+     * Play a row that is in the library: search Navidrome for the pair, take the best title match,
+     * and hand it to the app's own player (MediaManager.startQueue, same path the album sheet uses).
+     */
+    @UnstableApi
+    private void playSong(final NdlbTopSong song) {
+        final String title = song.getTitle();
+        if (TextUtils.isEmpty(title)) return;
+        final String artist = artistNameOf();
+        EXECUTOR.execute(() -> {
+            Child found = null;
+            try {
+                Response<ApiResponse> r = App.getSubsonicClientInstance(false).getSearchingClient()
+                        .search3(artist + " " + title, 10, 0, 0, 0, 0, 0).execute();
+                if (r.isSuccessful() && r.body() != null
+                        && r.body().getSubsonicResponse() != null
+                        && r.body().getSubsonicResponse().getSearchResult3() != null) {
+                    SearchResult3 res = r.body().getSubsonicResponse().getSearchResult3();
+                    List<Child> songs = res.getSongs();
+                    if (songs != null) {
+                        for (Child c : songs) {
+                            if (c.getTitle() != null
+                                    && c.getTitle().toLowerCase().contains(title.toLowerCase())) {
+                                found = c;
+                                break;
+                            }
+                        }
+                        if (found == null && !songs.isEmpty()) found = songs.get(0);
+                    }
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "playSong search failed: " + e.getClass().getSimpleName());
+            }
+            final Child song2 = found;
+            MAIN.post(() -> {
+                if (destroyed) return;
+                if (song2 == null) {
+                    toast(context.getString(R.string.ndlb_play_not_found, title));
+                    return;
+                }
+                if (context instanceof BaseActivity) {
+                    MediaManager.startQueue(((BaseActivity) context).getMediaBrowserListenableFuture(), song2);
+                    if (context instanceof MainActivity) ((MainActivity) context).setBottomSheetInPeek(true);
+                }
+            });
+        });
+    }
+
     /** Discography rows for an artist Lidarr does not hold yet: Request by release-group mbid. */
-    private void renderDiscoAlbums(List<NdlbDiscoAlbum> albums) {
-        int shown = 0;
-        for (NdlbDiscoAlbum a : albums) {
-            if (Boolean.TRUE.equals(a.getOwned())) continue;
-            if (a.getMbid() == null || a.getMbid().isEmpty()) continue;
-            if (shown == 0) addHeader(context.getString(R.string.ndlb_discover_albums));
-            rowsLayout.addView(buildDiscoRow(a));
-            shown++;
+    private void renderDiscoAlbums(List<NdlbDiscoAlbum> albums, final String mbid) {
+        if (albums.isEmpty()) return;
+        // Header row: "Discover albums" + "Request all" (POST /request-artist -> the dead code
+        // cassandra named, now wired; the desktop Discover's "Grab all").
+        LinearLayout head = new LinearLayout(context);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(0, dp(14), 0, dp(4));
+        TextView h = new TextView(context);
+        h.setText(context.getString(R.string.ndlb_discover_albums));
+        h.setTextSize(16f);
+        h.setTypeface(h.getTypeface(), Typeface.BOLD);
+        h.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        head.addView(h);
+        TextView all = new TextView(context);
+        all.setText(context.getString(R.string.ndlb_request_all));
+        all.setTextSize(14f);
+        all.setPadding(dp(12), dp(4), dp(4), dp(4));
+        if (canRequest() && !TextUtils.isEmpty(mbid)) {
+            all.setTextColor(accentColor());
+            all.setTypeface(all.getTypeface(), Typeface.BOLD);
+            all.setOnClickListener(v -> requestWholeArtist(mbid, all));
+        } else {
+            all.setAlpha(0.4f);
+            all.setEnabled(false);
         }
+        head.addView(all);
+        sector.setVisibility(View.VISIBLE);
+        rowsLayout.addView(head);
+
+        for (NdlbDiscoAlbum a : albums) {
+            if (a.getMbid() == null || a.getMbid().isEmpty()) continue;
+            rowsLayout.addView(buildDiscoRow(a));
+        }
+    }
+
+    /** POST /request-artist — imports the artist into Lidarr and queues its studio albums. */
+    private void requestWholeArtist(final String mbid, final TextView action) {
+        action.setEnabled(false);
+        EXECUTOR.execute(() -> {
+            final NdlbOutcome<NdlbArtistRequestResult> outcome = NdlbApi.INSTANCE.requestArtist(context, mbid);
+            MAIN.post(() -> {
+                if (destroyed) return;
+                NdlbArtistRequestResult r = okValue(outcome);
+                if (r != null) {
+                    int n = r.getCount() == null ? 0 : r.getCount();
+                    int failed = r.getFailed() == null ? 0 : r.getFailed().size();
+                    toast(context.getString(R.string.ndlb_grab_all_done, n));
+                    action.setText(failed > 0 ? context.getString(R.string.ndlb_grab_all_partial, n, failed)
+                                              : context.getString(R.string.ndlb_requested));
+                    action.setTextColor(ContextCompat.getColor(context, android.R.color.darker_gray));
+                } else {
+                    action.setEnabled(true);
+                    toast(context.getString(R.string.ndlb_request_failed, failureOf(outcome)));
+                }
+            });
+        });
     }
 
     private View buildDiscoRow(NdlbDiscoAlbum album) {
@@ -440,6 +586,16 @@ public final class NdlbSection {
         TextView action = new TextView(context);
         action.setPadding(dp(12), dp(6), dp(4), dp(6));
         action.setTextSize(14f);
+        if (Boolean.TRUE.equals(album.getOwned())) {
+            // Owned albums stay in the list, greyed: the user asked for the full discography view
+            // with "in library" rows rather than a filtered list.
+            title.setAlpha(0.6f);
+            action.setText(context.getString(R.string.ndlb_in_library));
+            action.setTextColor(ContextCompat.getColor(context, android.R.color.darker_gray));
+            action.setEnabled(false);
+            row.addView(action);
+            return row;
+        }
         action.setText(context.getString(R.string.ndlb_request));
         if (canRequest()) {
             action.setTextColor(accentColor());
@@ -509,10 +665,16 @@ public final class NdlbSection {
         TextView action = new TextView(context);
         action.setPadding(dp(12), dp(6), dp(4), dp(6));
         action.setTextSize(14f);
-        if (Boolean.TRUE.equals(song.getOwned())) {
-            action.setText(context.getString(R.string.ndlb_in_library));
-            action.setTextColor(ContextCompat.getColor(context, android.R.color.darker_gray));
-            action.setEnabled(false);
+        boolean inLibrary = Boolean.TRUE.equals(song.getOwned())
+                || isFetchedLocally(artistNameOf(), song.getTitle());
+        if (inLibrary) {
+            // Playable, not dead: a row in the library is one tap from the player (the desktop
+            // Discover plays owned rows; the phone had no way in).
+            action.setText(context.getString(R.string.ndlb_play));
+            action.setTextColor(accentColor());
+            action.setTypeface(action.getTypeface(), Typeface.BOLD);
+            action.setOnClickListener(v -> playSong(song));
+            title.setOnClickListener(v -> playSong(song));
         } else if (canRequest()) {
             action.setText(context.getString(R.string.ndlb_fetch));
             action.setTextColor(accentColor());
@@ -540,11 +702,11 @@ public final class NdlbSection {
                 NdlbTrackJob job = okValue(outcome);
                 if (job != null && (job.getAlready() != null && job.getAlready()
                         || "done".equals(job.getStatus()))) {
-                    action.setText(context.getString(R.string.ndlb_fetch_done));
-                    action.setTextColor(ContextCompat.getColor(context, android.R.color.darker_gray));
+                    markRowPlayable(song, action);
                     return;
                 }
                 if (job != null && job.getId() != null && !job.isTerminal()) {
+                    pendingSong = song;
                     pollJob(job.getId(), action, 0);
                     return;
                 }
@@ -554,6 +716,8 @@ public final class NdlbSection {
             });
         });
     }
+
+    private NdlbTopSong pendingSong;
 
     private void pollJob(final String jobId, final TextView action, final int attempt) {
         if (destroyed || attempt >= POLL_MAX) {
@@ -584,8 +748,7 @@ public final class NdlbSection {
                 }
                 String st = job.getStatus() == null ? "" : job.getStatus();
                 if ("done".equals(st)) {
-                    action.setText(context.getString(R.string.ndlb_fetch_done));
-                    action.setTextColor(ContextCompat.getColor(context, android.R.color.darker_gray));
+                    markRowPlayable(pendingSong, action);
                 } else if (job.isTerminal()) {
                     action.setEnabled(true);
                     action.setText(context.getString(R.string.ndlb_fetch));
