@@ -781,6 +781,9 @@ public final class NdlbDiscoverFragment extends Fragment {
                             act.setAlpha(0.4f);
                             act.setEnabled(false);
                         }
+                        if (Boolean.TRUE.equals(t.getOwned()) || isFetched(artistName, tt)) {
+                            r.setOnClickListener(v -> playSong(artistName, tt));
+                        }
                         content.addView(r);
                     }
                 }

@@ -96,6 +96,9 @@ public class PlayerControllerFragment extends Fragment {
     private RatingViewModel ratingViewModel;
     private RatingBar songRatingBar;
     private TextView playerMediaTitleLabel;
+    /** ndlb: clean artist/title of the playing track for the Remixes chip (never the label text). */
+    private String ndlbArtist = "";
+    private String ndlbTitle = "";
     private TextView playerArtistNameLabel;
     private Button playbackSpeedButton;
     private ToggleButton skipSilenceToggleButton;
@@ -232,10 +235,7 @@ public class PlayerControllerFragment extends Fragment {
         View ndlbRemixes = bind.getRoot().findViewById(R.id.ndlb_player_remixes);
         if (ndlbRemixes != null) {
             ndlbRemixes.setOnClickListener(v -> {
-                CharSequence t = playerMediaTitleLabel.getText();
-                CharSequence a = playerArtistNameLabel.getText();
-                com.eddyizm.tempus.ndlb.NdlbRemixDialog.show(v.getContext(),
-                        a == null ? "" : a.toString(), t == null ? "" : t.toString());
+                com.eddyizm.tempus.ndlb.NdlbRemixDialog.show(v.getContext(), ndlbArtist, ndlbTitle);
             });
         }
         playerQuickActionView = bind.getRoot().findViewById(R.id.player_quick_action_view);
@@ -379,6 +379,17 @@ public class PlayerControllerFragment extends Fragment {
     private void setMetadata(MediaMetadata mediaMetadata) {
         if (bind == null || (com.eddyizm.tempus.lan.LanRemoteSession.isActive() && !renderingRemote)) return;
         String type = mediaMetadata.extras != null ? mediaMetadata.extras.getString("type") : null;
+        // ndlb: the Remixes chip reads the MEDIA METADATA, never the rendered label (a label can
+        // carry a track-number prefix or a radio "Artist - Song" string), and it only exists for
+        // music — radio station names and podcast episodes are not Deezer-searchable (cassandra,
+        // 2026-12-19).
+        ndlbArtist = mediaMetadata.artist == null ? "" : String.valueOf(mediaMetadata.artist);
+        ndlbTitle = mediaMetadata.title == null ? "" : String.valueOf(mediaMetadata.title);
+        View ndlbChip = bind.getRoot().findViewById(R.id.ndlb_player_remixes);
+        if (ndlbChip != null) {
+            boolean isMusic = type == null || Constants.MEDIA_TYPE_MUSIC.equals(type);
+            ndlbChip.setVisibility(isMusic && !TextUtils.isEmpty(ndlbTitle) ? View.VISIBLE : View.GONE);
+        }
 
         if (Objects.equals(type, Constants.MEDIA_TYPE_RADIO)) {
             // For radio: always read from extras first (radioArtist, radioTitle,
