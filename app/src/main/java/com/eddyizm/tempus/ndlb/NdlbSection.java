@@ -1,0 +1,267 @@
+package com.eddyizm.tempus.ndlb;
+
+import android.content.Context;
+import android.graphics.Typeface;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.core.content.ContextCompat;
+
+import com.eddyizm.tempus.R;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * The "Missing albums" section of the artist page (the ndlb fork's only UI on a page that
+ * otherwise belongs to upstream Tempus).
+ *
+ * Behaviour, per docs/DECISIONS.md:
+ *  - ADR-7: additive and silent. If the bridge is unconfigured, unreachable, slow or returns
+ *    nothing, the sector stays GONE and the page looks exactly like upstream Tempus. No dialog,
+ *    no spinner that outlives the page.
+ *  - ADR-10: `held[]` is ignored in v1. Only `missing[]` is drawn.
+ *  - Row states: requestable (button), requested (badge, no button), not requestable (disabled,
+ *    no button), plus the `hint` line for an artist Lidarr has not imported.
+ *  - After a successful request the list is re-fetched with `?refresh=1` so the badge comes from
+ *    the bridge's own state, not from an optimistic local flag (ADR-6).
+ */
+public final class NdlbSection {
+    private static final long CACHE_TTL_MS = 5 * 60 * 1000L;
+    private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    /** One artist's last answer, in memory only; the bridge is the state of record. */
+    private static final Map<String, CacheEntry> CACHE = new HashMap<>();
+
+    private final Context context;
+    private final String artistId;
+    private final View sector;
+    private final LinearLayout rowsLayout;
+    private final TextView hintView;
+    private final TextView grabAllView;
+
+    private static final class CacheEntry {
+        final long at;
+        final NdlbMissing data;
+
+        CacheEntry(long at, NdlbMissing data) {
+            this.at = at;
+            this.data = data;
+        }
+    }
+
+    private NdlbSection(Context context, String artistId, View sector, LinearLayout rowsLayout,
+                        TextView hintView, TextView grabAllView) {
+        this.context = context;
+        this.artistId = artistId;
+        this.sector = sector;
+        this.rowsLayout = rowsLayout;
+        this.hintView = hintView;
+        this.grabAllView = grabAllView;
+    }
+
+    /**
+     * Returns null when the page should carry no section at all: no sector in the layout, no
+     * artist id, or the bridge has no base URL configured.
+     */
+    @Nullable
+    public static NdlbSection attach(@NonNull View root, @Nullable String artistId) {
+        View sector = root.findViewById(R.id.ndlb_sector);
+        if (sector == null || TextUtils.isEmpty(artistId)) return null;
+        Context ctx = root.getContext();
+        if (!NdlbSettings.INSTANCE.isConfigured(ctx)) return null;
+        LinearLayout rows = root.findViewById(R.id.ndlb_rows_layout);
+        TextView hint = root.findViewById(R.id.ndlb_hint_text_view);
+        TextView grabAll = root.findViewById(R.id.ndlb_grab_all_text_view);
+        NdlbSection section = new NdlbSection(ctx, artistId, sector, rows, hint, grabAll);
+        section.load(false);
+        return section;
+    }
+
+    private void load(final boolean refresh) {
+        if (!refresh) {
+            CacheEntry entry = CACHE.get(artistId);
+            if (entry != null && System.currentTimeMillis() - entry.at < CACHE_TTL_MS) {
+                render(entry.data);
+                return;
+            }
+        }
+        EXECUTOR.execute(() -> {
+            final NdlbOutcome<NdlbMissing> outcome = NdlbApi.INSTANCE.missing(context, artistId, refresh);
+            MAIN.post(() -> {
+                if (outcome instanceof NdlbOutcome.Ok) {
+                    NdlbMissing data = ((NdlbOutcome.Ok<NdlbMissing>) outcome).getValue();
+                    if (data != null) CACHE.put(artistId, new CacheEntry(System.currentTimeMillis(), data));
+                    render(data);
+                } else {
+                    render(null);   // silent: the page stays upstream's page
+                }
+            });
+        });
+    }
+
+    private void render(@Nullable NdlbMissing data) {
+        if (data == null) {
+            sector.setVisibility(View.GONE);
+            return;
+        }
+        List<NdlbAlbum> rows = data.getRows();
+        String hint = data.getHint();
+        boolean hide = rows.isEmpty() && TextUtils.isEmpty(hint);
+        sector.setVisibility(hide ? View.GONE : View.VISIBLE);
+        if (hide) return;
+
+        rowsLayout.removeAllViews();
+        if (rows.isEmpty()) {
+            hintView.setText(hint);
+            hintView.setVisibility(View.VISIBLE);
+            grabAllView.setVisibility(View.GONE);
+            return;
+        }
+        hintView.setVisibility(View.GONE);
+
+        boolean canPost = NdlbSettings.INSTANCE.canPost(context);
+        int requestable = 0;
+        for (NdlbAlbum album : rows) {
+            if (album.isRequestable()) requestable++;
+            rowsLayout.addView(buildRow(album, canPost));
+        }
+        final int count = requestable;
+        grabAllView.setVisibility(canPost && count > 1 ? View.VISIBLE : View.GONE);
+        grabAllView.setOnClickListener(v -> requestAll(count));
+    }
+
+    private View buildRow(NdlbAlbum album, boolean canPost) {
+        LinearLayout row = new LinearLayout(context);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        int pad = dp(8);
+        row.setPadding(0, pad, 0, pad);
+
+        LinearLayout text = new LinearLayout(context);
+        text.setOrientation(LinearLayout.VERTICAL);
+        text.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView title = new TextView(context);
+        title.setText(album.getTitle() == null ? "" : album.getTitle());
+        title.setMaxLines(2);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        title.setTextSize(15f);
+        title.setTypeface(title.getTypeface(), Typeface.BOLD);
+        text.addView(title);
+
+        String sub = subtitle(album);
+        if (!sub.isEmpty()) {
+            TextView subView = new TextView(context);
+            subView.setText(sub);
+            subView.setTextSize(12f);
+            subView.setAlpha(0.7f);
+            text.addView(subView);
+        }
+        row.addView(text);
+
+        TextView action = new TextView(context);
+        action.setPadding(dp(12), dp(6), dp(4), dp(6));
+        action.setTextSize(14f);
+        boolean requestable = album.isRequestable();
+        if (requestable && canPost) {
+            action.setText(context.getString(R.string.ndlb_request));
+            action.setTextColor(accentColor());
+            action.setTypeface(action.getTypeface(), Typeface.BOLD);
+            action.setOnClickListener(v -> requestOne(album, action));
+        } else if (Boolean.TRUE.equals(album.getRequested())) {
+            action.setText(context.getString(R.string.ndlb_requested));
+            action.setTextColor(ContextCompat.getColor(context, android.R.color.darker_gray));
+            action.setEnabled(false);
+        } else if (requestable) {
+            // Requestable, but the token is not set: say so instead of hiding the row.
+            action.setText(context.getString(R.string.ndlb_request));
+            action.setAlpha(0.4f);
+            action.setEnabled(false);
+        } else {
+            action.setVisibility(View.GONE);
+        }
+        row.addView(action);
+        return row;
+    }
+
+    private String subtitle(NdlbAlbum album) {
+        String year = album.getYear() == null ? "" : album.getYear().trim();
+        String type = album.getType() == null ? "" : album.getType().trim();
+        if (TextUtils.isEmpty(year)) return type;
+        if (TextUtils.isEmpty(type)) return year;
+        return year + " · " + type;
+    }
+
+    private void requestOne(NdlbAlbum album, TextView action) {
+        final String mbid = album.getMbid();
+        if (TextUtils.isEmpty(mbid)) return;
+        action.setEnabled(false);
+        EXECUTOR.execute(() -> {
+            final NdlbOutcome<NdlbRequestResult> outcome = NdlbApi.INSTANCE.requestAlbum(context, mbid);
+            MAIN.post(() -> {
+                if (outcome instanceof NdlbOutcome.Ok) {
+                    NdlbRequestResult r = ((NdlbOutcome.Ok<NdlbRequestResult>) outcome).getValue();
+                    String title = r != null && r.getRequested() != null ? r.getRequested() : album.getTitle();
+                    toast(context.getString(R.string.ndlb_request_sent, title == null ? "" : title));
+                    CACHE.remove(artistId);
+                    load(true);
+                } else {
+                    String why = outcome instanceof NdlbOutcome.Failed ? ((NdlbOutcome.Failed) outcome).getMessage() : "";
+                    action.setEnabled(true);
+                    toast(context.getString(R.string.ndlb_request_failed, why));
+                }
+            });
+        });
+    }
+
+    private void requestAll(int expected) {
+        grabAllView.setEnabled(false);
+        EXECUTOR.execute(() -> {
+            final NdlbOutcome<NdlbDiscographyResult> outcome = NdlbApi.INSTANCE.requestDiscography(context, artistId);
+            MAIN.post(() -> {
+                grabAllView.setEnabled(true);
+                if (outcome instanceof NdlbOutcome.Ok) {
+                    NdlbDiscographyResult r = ((NdlbOutcome.Ok<NdlbDiscographyResult>) outcome).getValue();
+                    int n = r != null && r.getCount() != null ? r.getCount() : expected;
+                    toast(context.getString(R.string.ndlb_grab_all_done, n));
+                    CACHE.remove(artistId);
+                    load(true);
+                } else {
+                    String why = outcome instanceof NdlbOutcome.Failed ? ((NdlbOutcome.Failed) outcome).getMessage() : "";
+                    toast(context.getString(R.string.ndlb_request_failed, why));
+                }
+            });
+        });
+    }
+
+    private void toast(String text) {
+        Toast.makeText(context, text, Toast.LENGTH_SHORT).show();
+    }
+
+    /** The theme's colorPrimary (the app re-themes at runtime), with a plain gray fallback. */
+    private int accentColor() {
+        android.util.TypedValue tv = new android.util.TypedValue();
+        if (context.getTheme().resolveAttribute(androidx.appcompat.R.attr.colorPrimary, tv, true)) {
+            if (tv.resourceId != 0) return ContextCompat.getColor(context, tv.resourceId);
+            return tv.data;
+        }
+        return ContextCompat.getColor(context, android.R.color.darker_gray);
+    }
+
+    private int dp(int value) {
+        return (int) (value * context.getResources().getDisplayMetrics().density + 0.5f);
+    }
+}

@@ -35,6 +35,7 @@ import com.eddyizm.tempus.glide.CustomGlideRequest;
 import com.eddyizm.tempus.helper.recyclerview.CustomLinearSnapHelper;
 import com.eddyizm.tempus.helper.recyclerview.GridItemDecoration;
 import com.eddyizm.tempus.interfaces.ClickCallback;
+import com.eddyizm.tempus.ndlb.NdlbSection;
 import com.eddyizm.tempus.service.MediaManager;
 import com.eddyizm.tempus.service.MediaService;
 import com.eddyizm.tempus.subsonic.models.ArtistID3;
@@ -71,6 +72,7 @@ public class ArtistPageFragment extends Fragment implements ClickCallback {
     private ArtistCarouselAdapter similarArtistAdapter;
 
     private ListenableFuture<MediaBrowser> mediaBrowserListenableFuture;
+    private NdlbSection ndlbSection;
 
     private int spanCount = 2;
     private int tileSpacing = 20;
@@ -101,6 +103,9 @@ public class ArtistPageFragment extends Fragment implements ClickCallback {
         initPlayButtons();
         initTopSongsView();
         initCategorizedAlbumsView();
+        // ndlb fork: "Missing albums" from the navidrome-lidarr-bridge (docs/ARCHITECTURE.md).
+        // Returns null and draws nothing when the bridge is unconfigured; the page is upstream's.
+        ndlbSection = NdlbSection.attach(view, artistArg.getId());
         initSimilarArtistsView();
 
         return view;
