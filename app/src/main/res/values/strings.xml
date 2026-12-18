@@ -1024,5 +1024,8 @@
     <string name="ndlb_discover_no_mbid">No MusicBrainz match for this artist — albums unavailable</string>
     <string name="ndlb_discover_unavailable">Discover albums unavailable (MusicBrainz is not answering) — tap to retry</string>
     <string name="ndlb_discover_partial">Discography may be incomplete — tap to retry</string>
+    <string name="ndlb_play">Play</string>
+    <string name="ndlb_request_all">Request all</string>
+    <string name="ndlb_play_not_found">Not in Navidrome yet: %1$s</string>
 
 </resources>
