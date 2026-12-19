@@ -778,6 +778,9 @@ public final class NdlbDiscoverFragment extends Fragment {
         });
     }
 
+    /** Set by the partial/unavailable notice taps only: forces the next /artist past the cache. */
+    private boolean forceArtistRefresh;
+
     private void showArtist(NdlbArtistHit hit) {
         // A keystroke that is still debouncing would fire after this page opens and clear it.
         if (typeSearch != null) MAIN.removeCallbacks(typeSearch);
@@ -790,10 +793,13 @@ public final class NdlbDiscoverFragment extends Fragment {
         header(name);
         // Each block renders the moment its own call answers: a slow or hung /mixes (yt-dlp) must
         // not hold the albums and top songs hostage for a 150 s read timeout (cassandra, 2026-12-19).
+        final boolean refreshNow = forceArtistRefresh;
+        forceArtistRefresh = false;
         EXECUTOR.execute(() -> {
-            // refresh=true: the bridge caches a MusicBrainz answer for 5 minutes, so a tap on the
-            // "partial" notice with false re-reads the same partial answer (cassandra, .21 audit).
-            final NdlbOutcome<NdlbArtistInfo> artOut = NdlbApi.INSTANCE.artistInfo(ctx, mbid, true);
+            // Cache-first on a normal open (the bridge holds the discography for days); only a tap
+            // on the partial/unavailable notice forces a refresh, because that cached answer is
+            // exactly what we are trying to replace (cassandra, .21 and .22 audits).
+            final NdlbOutcome<NdlbArtistInfo> artOut = NdlbApi.INSTANCE.artistInfo(ctx, mbid, refreshNow);
             MAIN.post(() -> {
                 if (destroyed) return;
                 renderAlbums(mbid, name, artOut);
@@ -827,7 +833,10 @@ public final class NdlbDiscoverFragment extends Fragment {
             // 200 + partial discography is NOT "no albums" (the rule a prior audit forced into
             // NdlbSection; the new screen had dropped it).
             TextView partial = actionText(getString(R.string.ndlb_discover_partial));
-            partial.setOnClickListener(v -> showArtist(new NdlbArtistHit(name, mbid, null, null, null, null, null)));
+            partial.setOnClickListener(v -> {
+                forceArtistRefresh = true;
+                showArtist(new NdlbArtistHit(name, mbid, null, null, null, null, null));
+            });
             content.addView(partial);
         }
         if (info == null) {
@@ -835,7 +844,10 @@ public final class NdlbDiscoverFragment extends Fragment {
             TextView note = actionText(failure(artOut).isEmpty()
                     ? getString(R.string.ndlb_discover_partial)
                     : getString(R.string.ndlb_discover_unavailable));
-            note.setOnClickListener(v -> showArtist(new NdlbArtistHit(name, mbid, null, null, null, null, null)));
+            note.setOnClickListener(v -> {
+                forceArtistRefresh = true;
+                showArtist(new NdlbArtistHit(name, mbid, null, null, null, null, null));
+            });
             content.addView(note);
         } else if (info.getDiscography() != null) {
             final List<NdlbDiscoAlbum> albums = info.getDiscography();
