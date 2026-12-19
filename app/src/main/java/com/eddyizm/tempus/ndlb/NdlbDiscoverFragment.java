@@ -484,6 +484,24 @@ public final class NdlbDiscoverFragment extends Fragment {
         return a.contains(nq) || nq.contains(a) || a.startsWith(nq) || nq.startsWith(a);
     }
 
+    /** Every non-action TextView under a row, at any depth.
+
+     * The first version of the tap targets walked `row.getChildCount()`, but `row()` nests the title
+     * and the subtitle inside a child LinearLayout, so `child instanceof TextView` was false for
+     * every one of them and the listeners were never attached (cassandra, 2026-12-19: the artist
+     * name was unreachable for a third time). Walk the tree instead.
+     */
+    private static void collectText(View v, java.util.List<TextView> out) {
+        if (v instanceof TextView) {
+            if (!"action".equals(v.getTag())) out.add((TextView) v);
+            return;
+        }
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) collectText(g.getChildAt(i), out);
+        }
+    }
+
     /** A search-result track: title/artist/album, Preview, Fetch (or Play when it is in the library). */
     private LinearLayout trackRow(final NdlbChartItem it) {
         final String artist = it.getArtist() == null ? "" : it.getArtist();
@@ -512,14 +530,13 @@ public final class NdlbDiscoverFragment extends Fragment {
         }
         // The artist name on a hit row opens that artist (resolve by name: /search), the title
         // plays when it is in the library — "not clickable" was the oldest complaint.
-        for (int i = 0; i < r.getChildCount(); i++) {
-            View child = r.getChildAt(i);
-            if (!(child instanceof TextView) || child == act || "action".equals(child.getTag())) continue;
-            TextView tv = (TextView) child;
+        java.util.List<TextView> texts = new java.util.ArrayList<>();
+        collectText(r, texts);
+        for (final TextView tv : texts) {
             String label = tv.getText() == null ? "" : tv.getText().toString();
             if (label.equals(title)) {
                 tv.setOnClickListener(v -> { if (inLib) playSong(artist, title); });
-            } else if (label.startsWith(artist) && !TextUtils.isEmpty(artist)) {
+            } else if (!TextUtils.isEmpty(artist) && label.startsWith(artist)) {
                 tv.setOnClickListener(v -> openArtistByName(artist));
             }
         }
@@ -569,6 +586,18 @@ public final class NdlbDiscoverFragment extends Fragment {
             act.setAlpha(0.4f);
             act.setEnabled(false);
         }
+        java.util.List<TextView> texts = new java.util.ArrayList<>();
+        collectText(r, texts);
+        for (final TextView tv : texts) {
+            String label = tv.getText() == null ? "" : tv.getText().toString();
+            if (label.equals(title) && !TextUtils.isEmpty(title)) {
+                tv.setOnClickListener(v -> {
+                    if (isFetched(artist, title)) playSong(artist, title);
+                });
+            } else if (!TextUtils.isEmpty(artist) && label.startsWith(artist)) {
+                tv.setOnClickListener(v -> openArtistByName(artist));
+            }
+        }
         return r;
     }
 
@@ -576,6 +605,7 @@ public final class NdlbDiscoverFragment extends Fragment {
 
     private TextView actionText(String label) {
         TextView t = new TextView(ctx);
+        t.setTag("action");
         t.setText(label);
         t.setTextSize(14f);
         t.setTypeface(t.getTypeface(), Typeface.BOLD);
@@ -717,6 +747,9 @@ public final class NdlbDiscoverFragment extends Fragment {
     }
 
     private void showArtist(NdlbArtistHit hit) {
+        // A keystroke that is still debouncing would fire after this page opens and clear it.
+        if (typeSearch != null) MAIN.removeCallbacks(typeSearch);
+        pendingTypeFetch = "";
         final String mbid = hit.getMbid();
         final String name = hit.getName() == null ? "" : hit.getName();
         if (TextUtils.isEmpty(mbid)) return;
@@ -726,7 +759,7 @@ public final class NdlbDiscoverFragment extends Fragment {
         // Each block renders the moment its own call answers: a slow or hung /mixes (yt-dlp) must
         // not hold the albums and top songs hostage for a 150 s read timeout (cassandra, 2026-12-19).
         EXECUTOR.execute(() -> {
-            final NdlbOutcome<NdlbArtistInfo> artOut = NdlbApi.INSTANCE.artistInfo(ctx, mbid);
+            final NdlbOutcome<NdlbArtistInfo> artOut = NdlbApi.INSTANCE.artistInfo(ctx, mbid, false);
             MAIN.post(() -> {
                 if (destroyed) return;
                 renderAlbums(mbid, name, artOut);
@@ -835,11 +868,10 @@ public final class NdlbDiscoverFragment extends Fragment {
                     act.setAlpha(0.4f);
                     act.setEnabled(false);
                 }
-                // The song NAME and the ARTIST are tap targets too (owner, twice).
-                for (int i = 0; i < r.getChildCount(); i++) {
-                    View child = r.getChildAt(i);
-                    if (!(child instanceof TextView) || child == act) continue;
-                    final TextView tv = (TextView) child;
+                // The song NAME and the ALBUM are tap targets too (owner, twice).
+                java.util.List<TextView> texts = new java.util.ArrayList<>();
+                collectText(r, texts);
+                for (final TextView tv : texts) {
                     final CharSequence label = tv.getText();
                     if (TextUtils.isEmpty(label)) continue;
                     if (label.toString().equals(s.getAlbum())) {
