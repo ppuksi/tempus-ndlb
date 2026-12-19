@@ -455,6 +455,35 @@ public final class NdlbDiscoverFragment extends Fragment {
         });
     }
 
+    /** The Artists section: name, type · country · disambiguation, face, tap opens the artist. */
+    private boolean renderArtists(java.util.List<NdlbArtistHit> artists) {
+        header(getString(R.string.ndlb_discover_artists));
+        for (NdlbArtistHit a : artists) {
+            StringBuilder sub = new StringBuilder();
+            if (!TextUtils.isEmpty(a.getType())) sub.append(a.getType());
+            if (!TextUtils.isEmpty(a.getCountry())) sub.append(sub.length() > 0 ? " · " : "").append(a.getCountry());
+            if (!TextUtils.isEmpty(a.getDisambiguation())) sub.append(sub.length() > 0 ? " · " : "").append(a.getDisambiguation());
+            LinearLayout r = row(a.getName(), sub.toString(), null);
+            r.addView(thumb(NdlbApi.INSTANCE.artistImageUrl(ctx, a.getMbid() == null ? "" : a.getMbid()), 52), 0);
+            r.setOnClickListener(v -> showArtist(a));
+            content.addView(r);
+        }
+        return true;
+    }
+
+    private static String normText(@Nullable String s) {
+        if (s == null) return "";
+        String t = java.text.Normalizer.normalize(s.trim().toLowerCase(), java.text.Normalizer.Form.NFD);
+        return t.replaceAll("\\p{M}", "");
+    }
+
+    /** True when the query text and this artist name share the words (both directions, lenient). */
+    private static boolean nameMatches(String nq, @Nullable String artist) {
+        String a = normText(artist);
+        if (nq.isEmpty() || a.isEmpty()) return false;
+        return a.contains(nq) || nq.contains(a) || a.startsWith(nq) || nq.startsWith(a);
+    }
+
     /** A search-result track: title/artist/album, Preview, Fetch (or Play when it is in the library). */
     private LinearLayout trackRow(final NdlbChartItem it) {
         final String artist = it.getArtist() == null ? "" : it.getArtist();
@@ -639,33 +668,37 @@ public final class NdlbDiscoverFragment extends Fragment {
                 NdlbSearchResult res = ok(out);
                 NdlbTrackSearch hits = ok(tracks);
 
-                // Tracks first: a song title is what people type, and a title search is the point
-                // of this box ("Discovery doesn't allow title search", owner 2026-12-19).
+                // Order matters: "cosmic gate" used to put 12 Deezer rows ("Cosmic Dancer" by T.
+                // Rex, "Cosmic Dance" by Us3 …) on screen and push the artist the owner actually
+                // typed below the fold. So: an ARTIST whose name the query matches goes first, and
+                // the track list is sorted so rows whose artist matches the query come first
+                // (owner, 2026-12-19: "it lists james franco first").
+                boolean artistMatchesQuery = false;
+                java.util.List<NdlbArtistHit> artists = new java.util.ArrayList<>();
+                if (res != null && res.getArtists() != null) artists.addAll(res.getArtists());
+                java.util.List<NdlbChartItem> items = new java.util.ArrayList<>();
+                if (hits != null && hits.getItems() != null) items.addAll(hits.getItems());
+                final String nq = normText(q);
+                if (!artists.isEmpty() && normText(artists.get(0).getName()).contains(nq)) artistMatchesQuery = true;
+                java.util.Collections.sort(items, (a, b) -> Boolean.compare(
+                        !nameMatches(nq, a.getArtist()), !nameMatches(nq, b.getArtist())));
+
                 boolean any = false;
-                if (hits != null && hits.getItems() != null && !hits.getItems().isEmpty()) {
+                if (!artists.isEmpty() && artistMatchesQuery) {
+                    any = renderArtists(artists);
+                }
+                if (!items.isEmpty()) {
                     header(getString(R.string.ndlb_discover_tracks));
                     int n = 0;
-                    for (NdlbChartItem it : hits.getItems()) {
+                    for (NdlbChartItem it : items) {
                         n++;
                         content.addView(trackRow(it));
                         if (n >= 12) break;
                     }
                     any = true;
                 }
-                if (res != null && res.getArtists() != null && !res.getArtists().isEmpty()) {
-                    header(getString(R.string.ndlb_discover_artists));
-                    for (NdlbArtistHit a : res.getArtists()) {
-                        StringBuilder sub = new StringBuilder();
-                        if (!TextUtils.isEmpty(a.getType())) sub.append(a.getType());
-                        if (!TextUtils.isEmpty(a.getCountry())) sub.append(sub.length() > 0 ? " · " : "").append(a.getCountry());
-                        if (!TextUtils.isEmpty(a.getDisambiguation())) sub.append(sub.length() > 0 ? " · " : "").append(a.getDisambiguation());
-                        LinearLayout r = row(a.getName(), sub.toString(), null);
-                        r.addView(thumb(NdlbApi.INSTANCE.artistImageUrl(ctx,
-                                a.getMbid() == null ? "" : a.getMbid()), 52), 0);
-                        r.setOnClickListener(v -> showArtist(a));
-                        content.addView(r);
-                    }
-                    any = true;
+                if (!artists.isEmpty() && !artistMatchesQuery) {
+                    any = renderArtists(artists);
                 }
                 if (!any) {
                     // MusicBrainz answers 502 when it is rate-limiting. Say so in words, with a
@@ -710,12 +743,12 @@ public final class NdlbDiscoverFragment extends Fragment {
             });
         });
         EXECUTOR.execute(() -> {
-            final NdlbOutcome<NdlbMixes> mixOut = NdlbApi.INSTANCE.mixes(ctx, name, 8);
+            final NdlbOutcome<NdlbMixes> mixOut = NdlbApi.INSTANCE.mixes(ctx, name, MIX_PAGE);
             MAIN.post(() -> {
                 if (destroyed) return;
                 NdlbMixes mixes = ok(mixOut);
                 if (mixes != null && mixes.getItems() != null && !mixes.getItems().isEmpty()) {
-                    renderMixes(mixes.getItems());
+                    renderMixes(name, mixes.getItems());
                 }
             });
         });
@@ -977,7 +1010,10 @@ public final class NdlbDiscoverFragment extends Fragment {
 
     /* ---------- mixes (browse only: the mixlane has search, no fetch route yet) ---------- */
 
-    private void renderMixes(List<NdlbMixItem> items) {
+    private static final int MIX_PAGE = 8;   // first page
+    private static final int MIX_MORE = 25;  // mixlane caps at 25
+
+    private void renderMixes(final String artistName, final List<NdlbMixItem> items) {
         header(getString(R.string.ndlb_mixes));
         // Popular first: the mixlane answers in YouTube relevance order; views are the honest
         // proxy for "best / most popular set" (owner ask, 2026-12-19).
@@ -993,10 +1029,177 @@ public final class NdlbDiscoverFragment extends Fragment {
             if (m.getViews() != null) {
                 sub.append(sub.length() > 0 ? " · " : "").append(compactViews(m.getViews())).append(" views");
             }
-            LinearLayout r = row(m.getTitle(), sub.toString(), null);
+            final LinearLayout r = row(m.getTitle(), sub.toString(), null);
             r.addView(thumb(m.getThumbnail(), 48), 0);
+            final String vid = m.getId() == null ? "" : m.getId();
+            if (!TextUtils.isEmpty(vid)) {
+                // Tap = expand: real upload DATE, views, channel, description + Download. The
+                // list payload has no date at all (yt-dlp flat search), so it is fetched per mix.
+                r.setOnClickListener(v -> toggleMix(r, vid, m));
+            }
             content.addView(r);
         }
+        if (items.size() >= MIX_PAGE) {
+            TextView more = actionText(getString(R.string.ndlb_show_more_mixes));
+            more.setTextSize(13f);
+            more.setOnClickListener(v -> loadMoreMixes(artistName, more));
+            content.addView(more);
+        }
+    }
+
+    private void loadMoreMixes(final String artistName, final TextView more) {
+        more.setEnabled(false);
+        more.setText(getString(R.string.ndlb_discover_searching));
+        EXECUTOR.execute(() -> {
+            final NdlbOutcome<NdlbMixes> out = NdlbApi.INSTANCE.mixes(ctx, artistName, MIX_MORE);
+            MAIN.post(() -> {
+                if (destroyed) return;
+                NdlbMixes mixes = ok(out);
+                if (mixes == null || mixes.getItems() == null || mixes.getItems().isEmpty()) {
+                    more.setText(getString(R.string.ndlb_discover_no_hits));
+                    return;
+                }
+                content.removeAllViews();
+                renderMixes(artistName, mixes.getItems());
+            });
+        });
+    }
+
+    /** Expand or collapse the detail block under a mix row (meta fetched once, then cached). */
+    private void toggleMix(final LinearLayout r, final String vid, final NdlbMixItem m) {
+        Object tag = r.getTag(R.id.ndlb_player_remixes);
+        if (tag instanceof View && ((View) tag).getParent() != null) {
+            content.removeView((View) tag);
+            r.setTag(R.id.ndlb_player_remixes, null);
+            return;
+        }
+        final LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(4), dp(16), dp(10));
+        TextView line = actionText(getString(R.string.ndlb_discover_searching));
+        line.setTextSize(12f);
+        box.addView(line);
+        r.setTag(R.id.ndlb_player_remixes, box);
+        content.addView(box, content.indexOfChild(r) + 1);
+        NdlbMixMeta cached = MIX_META.get(vid);
+        if (cached != null) {
+            fillMix(box, line, vid, cached, m);
+            return;
+        }
+        EXECUTOR.execute(() -> {
+            final NdlbOutcome<NdlbMixMeta> out = NdlbApi.INSTANCE.mixMeta(ctx, vid);
+            MAIN.post(() -> {
+                if (destroyed) return;
+                NdlbMixMeta meta = ok(out);
+                if (meta == null) {
+                    line.setText(getString(R.string.ndlb_mix_meta_unavailable));
+                    line.setOnClickListener(v -> {
+                        box.removeAllViews();
+                        r.setTag(R.id.ndlb_player_remixes, null);
+                        toggleMix(r, vid, m);
+                    });
+                    return;
+                }
+                MIX_META.put(vid, meta);
+                fillMix(box, line, vid, meta, m);
+            });
+        });
+    }
+
+    private static final java.util.Map<String, NdlbMixMeta> MIX_META = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Date, views, channel, description, and the Download action. */
+    private void fillMix(final LinearLayout box, final TextView line, final String vid,
+                         final NdlbMixMeta meta, final NdlbMixItem m) {
+        String date = prettyDate(meta.getUploadDate());
+        StringBuilder head = new StringBuilder();
+        if (!TextUtils.isEmpty(date)) head.append(date);
+        if (meta.getViews() != null && meta.getViews() > 0) {
+            head.append(head.length() > 0 ? " · " : "").append(compactViews(meta.getViews())).append(" views");
+        }
+        if (!TextUtils.isEmpty(meta.getChannel())) {
+            head.append(head.length() > 0 ? " · " : "").append(meta.getChannel());
+        }
+        line.setText(head.toString());
+        line.setTextSize(13f);
+        line.setOnClickListener(null);
+        if (!TextUtils.isEmpty(meta.getDescription())) {
+            TextView desc = actionText(meta.getDescription());
+            desc.setTextSize(11f);
+            desc.setClickable(false);
+            box.addView(desc);
+        }
+        final TextView dl = actionText(getString(R.string.ndlb_mix_download));
+        dl.setTextSize(13f);
+        dl.setOnClickListener(v -> fetchMix(vid, dl));
+        box.addView(dl);
+    }
+
+    private static String prettyDate(@Nullable String iso) {
+        if (iso == null || iso.length() < 10) return "";
+        // ISO yyyy-MM-dd -> d.M.yyyy, the order the mixes folder already uses
+        try {
+            String[] p = iso.substring(0, 10).split("-");
+            return Integer.parseInt(p[2]) + "." + Integer.parseInt(p[1]) + "." + p[0];
+        } catch (Exception e) {
+            return iso;
+        }
+    }
+
+    /** POST /mix-fetch then poll /mix-job until it lands (or fails). */
+    private void fetchMix(final String vid, final TextView button) {
+        button.setEnabled(false);
+        button.setText(getString(R.string.ndlb_mix_downloading));
+        EXECUTOR.execute(() -> {
+            final NdlbOutcome<NdlbMixJob> out = NdlbApi.INSTANCE.mixFetch(ctx, vid);
+            MAIN.post(() -> {
+                if (destroyed) return;
+                NdlbMixJob job = ok(out);
+                if (job == null) {
+                    button.setEnabled(true);
+                    button.setText(getString(R.string.ndlb_mix_download));
+                    toast(failure(out));
+                    return;
+                }
+                if ("done".equals(job.getStatus())) {
+                    button.setText(getString(R.string.ndlb_mix_in_library));
+                    toast(getString(R.string.ndlb_mix_landed));
+                    return;
+                }
+                if ("error".equals(job.getStatus())) {
+                    button.setEnabled(true);
+                    button.setText(getString(R.string.ndlb_mix_download));
+                    toast(job.getError() == null ? getString(R.string.ndlb_discover_no_hits) : job.getError());
+                    return;
+                }
+                pollMix(vid, button, 0);
+            });
+        });
+    }
+
+    private void pollMix(final String vid, final TextView button, final int attempt) {
+        if (attempt >= 100) {   // 100 x 3 s: a 2 h set can take minutes
+            button.setEnabled(true);
+            button.setText(getString(R.string.ndlb_mix_download));
+            return;
+        }
+        MAIN.postDelayed(() -> EXECUTOR.execute(() -> {
+            final NdlbOutcome<NdlbMixJob> out = NdlbApi.INSTANCE.mixJob(ctx, vid);
+            MAIN.post(() -> {
+                if (destroyed) return;
+                NdlbMixJob job = ok(out);
+                if (job != null && "done".equals(job.getStatus())) {
+                    button.setText(getString(R.string.ndlb_mix_in_library));
+                    toast(getString(R.string.ndlb_mix_landed));
+                } else if (job != null && "error".equals(job.getStatus())) {
+                    button.setEnabled(true);
+                    button.setText(getString(R.string.ndlb_mix_download));
+                    toast(job.getError() == null ? getString(R.string.ndlb_discover_no_hits) : job.getError());
+                } else {
+                    pollMix(vid, button, attempt + 1);
+                }
+            });
+        }), 3000);
     }
 
     /** Basename of what the lane actually landed (a wrong variant must be visible, not silent). */
