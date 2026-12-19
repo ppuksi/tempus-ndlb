@@ -863,20 +863,35 @@ public final class NdlbDiscoverFragment extends Fragment {
             content.addView(note);
         } else if (info.getDiscography() != null) {
             final List<NdlbDiscoAlbum> albums = info.getDiscography();
+            if (albums.isEmpty()) {
+                content.addView(actionText(getString(R.string.ndlb_discover_no_hits)));
+                header("");
+            }
             LinearLayout head = canPost()
                     ? row(getString(R.string.ndlb_discover_albums), "", getString(R.string.ndlb_request_all))
                     : row(getString(R.string.ndlb_discover_albums), "", null);
             TextView all = actionOf(head);
             if (all != null && canPost()) all.setOnClickListener(v -> requestAll(mbid, all));
             content.addView(head);
+            if (info.getDiscographySource() != null && !"musicbrainz".equalsIgnoreCase(info.getDiscographySource())) {
+                TextView src = actionText(getString(R.string.ndlb_discography_from, info.getDiscographySource()));
+                src.setTextSize(11f);
+                src.setAlpha(0.6f);
+                src.setClickable(false);
+                content.addView(src);
+            }
             int shown = 0;
             for (NdlbDiscoAlbum a : albums) {
-                if (TextUtils.isEmpty(a.getMbid())) continue;
+                // Rows from the Deezer fallback carry no MusicBrainz release-group id, so they
+                // cannot be Requested. Show them anyway (a read-only album list beats an empty
+                // page) and say where the list came from.
+                boolean requestable = !TextUtils.isEmpty(a.getMbid());
                 boolean owned = Boolean.TRUE.equals(a.getOwned());
                 LinearLayout r = row(a.getTitle(), a.getYear() == null ? "" : a.getYear(),
-                        owned ? getString(R.string.ndlb_in_library) : getString(R.string.ndlb_request));
+                        owned ? getString(R.string.ndlb_in_library)
+                              : (requestable ? getString(R.string.ndlb_request) : null));
                 TextView act = actionOf(r);
-                if (act != null && !owned && canPost()) {
+                if (act != null && !owned && requestable && canPost()) {
                     act.setOnClickListener(v -> requestAlbum(a.getMbid(), act));
                 } else if (act != null && !owned) {
                     act.setAlpha(0.4f);

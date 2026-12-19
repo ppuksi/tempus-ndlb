@@ -594,7 +594,9 @@ public final class NdlbSection {
     private void renderDiscoAlbums(List<NdlbDiscoAlbum> albums, final String mbid) {
         List<NdlbDiscoAlbum> listed = new ArrayList<>();
         for (NdlbDiscoAlbum a : albums) {
-            if (a.getMbid() != null && !a.getMbid().isEmpty()) listed.add(a);
+            // keep rows without an mbid too: the Deezer fallback list has no release-group ids,
+            // and an unrequestable row still tells the owner what exists
+            listed.add(a);
         }
         if (listed.isEmpty()) return;
         // Header row: "Discover albums" + "Request all" (POST /request-artist -> the dead code
