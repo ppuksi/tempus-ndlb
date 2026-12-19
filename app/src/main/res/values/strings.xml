@@ -1021,6 +1021,12 @@
     <string name="ndlb_search_unavailable">MusicBrainz is not answering — tap to retry</string>
     <string name="ndlb_discover_artists">Artists</string>
     <string name="ndlb_discover_tracks">Tracks</string>
+    <string name="ndlb_show_more_mixes">Show more mixes</string>
+    <string name="ndlb_mix_download">Download this set</string>
+    <string name="ndlb_mix_downloading">Downloading the set…</string>
+    <string name="ndlb_mix_in_library">In library</string>
+    <string name="ndlb_mix_landed">Set landed in the mixes folder — Navidrome picks it up in a minute</string>
+    <string name="ndlb_mix_meta_unavailable">Details unavailable, tap to retry</string>
     <string name="ndlb_discover_all_owned">Everything here is already in the library</string>
     <string name="ndlb_charts_all">Top</string>
     <string name="ndlb_charts_loading">Loading chart…</string>

@@ -240,4 +240,31 @@ object NdlbApi {
         val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.Failed("bad base URL")
         return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbTrackSearch::class.java)
     }
+
+    /** `GET /mix-meta?id=` — a mix's date, views, channel, description. */
+    fun mixMeta(context: Context, id: String): NdlbOutcome<NdlbMixMeta> {
+        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.Failed("bridge not configured")
+        val url = "$base/mix-meta?id=" + java.net.URLEncoder.encode(id.trim(), "UTF-8")
+        val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.Failed("bad base URL")
+        return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbMixMeta::class.java)
+    }
+
+    /** `POST /mix-fetch` — download that mix into the Navidrome mixes folder. */
+    fun mixFetch(context: Context, id: String): NdlbOutcome<NdlbMixJob> {
+        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.Failed("bridge not configured")
+        val token = NdlbSettings.token(context)
+        if (token.isNullOrEmpty()) return NdlbOutcome.Failed("bridge token missing")
+        val parsed = "$base/mix-fetch".toHttpUrlOrNull() ?: return NdlbOutcome.Failed("bad base URL")
+        val body = gson.toJson(mapOf("id" to id.trim())).toRequestBody(JSON.toMediaType())
+        return execute(Request.Builder().url(parsed).header("Accept", JSON)
+            .header("X-NDLB-Token", token).post(body).build(), NdlbMixJob::class.java)
+    }
+
+    /** `GET /mix-job?id=` — download state. */
+    fun mixJob(context: Context, id: String): NdlbOutcome<NdlbMixJob> {
+        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.Failed("bridge not configured")
+        val url = "$base/mix-job?id=" + java.net.URLEncoder.encode(id.trim(), "UTF-8")
+        val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.Failed("bad base URL")
+        return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbMixJob::class.java)
+    }
 }

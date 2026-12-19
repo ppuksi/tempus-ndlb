@@ -270,3 +270,23 @@ data class NdlbTrackSearch(
     val items: List<NdlbChartItem>? = null,
     val count: Int? = null,
 )
+
+/** `GET /mix-meta?id=` — one DJ set's real metadata (the search payload has no upload date). */
+data class NdlbMixMeta(
+    val id: String? = null,
+    val title: String? = null,
+    val channel: String? = null,
+    val uploadDate: String? = null,
+    val durationSec: Long? = null,
+    val views: Long? = null,
+    val thumbnail: String? = null,
+    val description: String? = null,
+)
+
+/** `GET /mix-job?id=` — state of a mix download. */
+data class NdlbMixJob(
+    val id: String? = null,
+    val status: String? = null,
+    val path: String? = null,
+    val error: String? = null,
+)
