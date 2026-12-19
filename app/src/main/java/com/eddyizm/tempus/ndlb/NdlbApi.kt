@@ -232,4 +232,12 @@ object NdlbApi {
         val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.Failed("bad base URL")
         return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbPreview::class.java)
     }
+
+    /** `GET /search-tracks?q=` — title search (Deezer), with ownership flags. */
+    fun searchTracks(context: Context, q: String, limit: Int = 20): NdlbOutcome<NdlbTrackSearch> {
+        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.Failed("bridge not configured")
+        val url = "$base/search-tracks?q=" + java.net.URLEncoder.encode(q.trim(), "UTF-8") + "&limit=$limit"
+        val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.Failed("bad base URL")
+        return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbTrackSearch::class.java)
+    }
 }

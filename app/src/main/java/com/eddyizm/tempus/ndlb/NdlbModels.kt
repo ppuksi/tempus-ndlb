@@ -178,6 +178,7 @@ data class NdlbSearchResult(
 
 /** One row of `GET /charts?genre=<key>` (Deezer chart / Top-100 playlist). */
 data class NdlbChartItem(
+    val owned: Boolean? = null,
     val title: String? = null,
     val artist: String? = null,
     val album: String? = null,
@@ -261,4 +262,11 @@ data class NdlbReleaseGroup(
 data class NdlbPreview(
     val deezerId: String? = null,
     val preview: String? = null,
+)
+
+/** `GET /search-tracks?q=` — Deezer track search (title search), same row shape as chart items. */
+data class NdlbTrackSearch(
+    val query: String? = null,
+    val items: List<NdlbChartItem>? = null,
+    val count: Int? = null,
 )
