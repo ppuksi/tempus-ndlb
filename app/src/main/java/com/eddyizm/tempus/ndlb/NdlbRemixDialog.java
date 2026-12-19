@@ -109,7 +109,15 @@ public final class NdlbRemixDialog {
                     t.setTextSize(14f);
                     text.addView(t);
                     TextView a = new TextView(ctx);
-                    a.setText(it.getArtist() == null ? artist : it.getArtist());
+                    StringBuilder sub = new StringBuilder(it.getArtist() == null ? artist : it.getArtist());
+                    if (it.getDurationMs() != null && it.getDurationMs() > 0) {
+                        // The length is the one thing that tells an 8:40 club mix from a 3:00 radio
+                        // edit of the same title (owner, 2026-12-19: "it doesn't look how long is
+                        // the song").
+                        int secs = it.getDurationMs() / 1000;
+                        sub.append(" · ").append(secs / 60).append(":").append(String.format("%02d", secs % 60));
+                    }
+                    a.setText(sub.toString());
                     a.setTextSize(11f);
                     a.setAlpha(0.7f);
                     text.addView(a);
@@ -142,8 +150,10 @@ public final class NdlbRemixDialog {
         act.setText(R.string.ndlb_fetching);
         final String artist = it.getArtist() == null ? "" : it.getArtist();
         final String title = it.getTitle() == null ? "" : it.getTitle();
+        final double wantSec = it.getDurationMs() == null || it.getDurationMs() <= 0
+                ? 0.0 : it.getDurationMs() / 1000.0;
         EXECUTOR.execute(() -> {
-            final NdlbOutcome<NdlbTrackJob> out = NdlbApi.INSTANCE.track(ctx, artist, title);
+            final NdlbOutcome<NdlbTrackJob> out = NdlbApi.INSTANCE.track(ctx, artist, title, wantSec);
             MAIN.post(() -> {
                 NdlbTrackJob job = null;
                 if (out instanceof NdlbOutcome.Ok) job = ((NdlbOutcome.Ok<NdlbTrackJob>) out).getValue();

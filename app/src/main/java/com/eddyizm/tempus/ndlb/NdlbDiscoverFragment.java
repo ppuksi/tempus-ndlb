@@ -428,7 +428,7 @@ public final class NdlbDiscoverFragment extends Fragment {
      */
     private void loadFrontPage() {
         if (TextUtils.isEmpty(NdlbSettings.INSTANCE.baseUrl(ctx))) return;
-        final String[] genres = {"all", "trance", "house"};
+        final String[] genres = {"all", "trance", "house", "techno", "dance", "tech-house"};
         EXECUTOR.execute(() -> {
             final java.util.LinkedHashMap<String, NdlbChart> loaded = new java.util.LinkedHashMap<>();
             for (String g : genres) {
@@ -523,7 +523,7 @@ public final class NdlbDiscoverFragment extends Fragment {
         } else if (inLib) {
             bindPlayable(r, act, artist, title);
         } else if (canPost()) {
-            act.setOnClickListener(v -> fetchTrack(artist, title, act, r));
+            act.setOnClickListener(v -> fetchTrack(artist, title, act, r, secsOf(it.getDurationMs())));
         } else {
             act.setAlpha(0.4f);
             act.setEnabled(false);
@@ -629,6 +629,28 @@ public final class NdlbDiscoverFragment extends Fragment {
         // completes into start() with no Stop control left on screen (cassandra N1, 2026-12-19).
         stopPreview();
         content.removeAllViews();
+    }
+
+    private static double secsOf(@Nullable Integer ms) {
+        return ms == null || ms <= 0 ? 0.0 : ms / 1000.0;
+    }
+
+    /** A landed-track notice that PLAYS the track when tapped (a Toast can't be tapped).
+
+     * Owner, 2026-12-19: "The popup info on the bottom of screen is not clickable so it would
+     * start playing the fetched media."
+     */
+    private void toastPlayable(String msg, final Runnable play) {
+        try {
+            View anchor = getView();
+            if (anchor == null) { toast(msg); return; }
+            com.google.android.material.snackbar.Snackbar sb =
+                    com.google.android.material.snackbar.Snackbar.make(anchor, msg, 6000);
+            sb.setAction(getString(R.string.ndlb_play), v -> { if (play != null) play.run(); });
+            sb.show();
+        } catch (Throwable t) {
+            toast(msg);
+        }
     }
 
     private void toast(String msg) {
@@ -863,7 +885,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                 if (owned) {
                     bindPlayable(r, act, name, st);
                 } else if (canPost()) {
-                    act.setOnClickListener(v -> fetchTrack(name, st, act, r));
+                    act.setOnClickListener(v -> fetchTrack(name, st, act, r, secsOf(s.getDurationMs())));
                 } else {
                     act.setAlpha(0.4f);
                     act.setEnabled(false);
@@ -1261,15 +1283,20 @@ public final class NdlbDiscoverFragment extends Fragment {
     }
 
     private void fetchTrack(final String artist, final String title, final TextView action) {
-        fetchTrack(artist, title, action, null);
+        fetchTrack(artist, title, action, null, 0.0);
     }
 
     private void fetchTrack(final String artist, final String title, final TextView action,
                             @Nullable final LinearLayout row) {
+        fetchTrack(artist, title, action, row, 0.0);
+    }
+
+    private void fetchTrack(final String artist, final String title, final TextView action,
+                            @Nullable final LinearLayout row, final double wantSec) {
         action.setEnabled(false);
         action.setText(getString(R.string.ndlb_fetching));
         EXECUTOR.execute(() -> {
-            final NdlbOutcome<NdlbTrackJob> out = NdlbApi.INSTANCE.track(ctx, artist, title);
+            final NdlbOutcome<NdlbTrackJob> out = NdlbApi.INSTANCE.track(ctx, artist, title, wantSec);
             MAIN.post(() -> {
                 if (destroyed) return;
                 NdlbTrackJob job = ok(out);
@@ -1281,7 +1308,8 @@ public final class NdlbDiscoverFragment extends Fragment {
                         action.setTextColor(accent());
                         action.setOnClickListener(v -> playSong(artist, title));
                     }
-                    toast(getString(R.string.ndlb_fetched_as, landedName(job, title)));
+                    toastPlayable(getString(R.string.ndlb_fetched_as, landedName(job, title)),
+                            () -> playSong(artist, title));
                     return;
                 }
                 if (job != null && job.getId() != null && !job.isTerminal()) {
@@ -1324,7 +1352,9 @@ public final class NdlbDiscoverFragment extends Fragment {
                     markFetched(a, t);
                     if (row != null) bindPlayable(row, action, a, t);
                     else bindPlayable(new LinearLayout(ctx), action, a, t);
-                    toast(getString(R.string.ndlb_fetched_as, landedName(job, "done")));
+                    toastPlayable(getString(R.string.ndlb_fetched_as, landedName(job, "done")),
+                            () -> playSong(job.getArtist() == null ? "" : job.getArtist(),
+                                    job.getTitle() == null ? "" : job.getTitle()));
                 } else if (job.isTerminal()) {
                     action.setEnabled(true);
                     action.setText(getString(R.string.ndlb_fetch));
