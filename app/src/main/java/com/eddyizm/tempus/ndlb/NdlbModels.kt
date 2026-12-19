@@ -111,6 +111,8 @@ data class NdlbDiscoAlbum(
 /** `GET /artist?mbid=` — MusicBrainz/Wikipedia/Deezer detail + discography. */
 data class NdlbArtistInfo(
     val artist: NdlbArtistRef? = null,
+    val discographySource: String? = null,   // "musicbrainz" | "deezer" (lumi's fallback)
+    val partial: Boolean? = null,
     val discography: List<NdlbDiscoAlbum>? = null,
     val owned: Boolean? = null,
     val artistId: String? = null,
