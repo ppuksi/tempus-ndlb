@@ -161,12 +161,17 @@ object NdlbApi {
     }
 
     /** Single-song Fetch: hands the pair to the Soulseek tracklane (202 -> job id, then poll). */
-    fun track(context: Context, artist: String, title: String): NdlbOutcome<NdlbTrackJob> {
+    @JvmOverloads
+    fun track(context: Context, artist: String, title: String,
+              durationSec: Double = 0.0): NdlbOutcome<NdlbTrackJob> {
         val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.Failed("bridge not configured")
         val token = NdlbSettings.token(context) ?: return NdlbOutcome.Failed("bridge token not set")
         val url = "$base/track".toHttpUrlOrNull() ?: return NdlbOutcome.Failed("bad base URL")
-        val body = gson.toJson(mapOf("artist" to artist.trim(), "title" to title.trim()))
-            .toRequestBody(JSON.toMediaType())
+        // durationSec is the length of the row on screen: without it a 3:30 original can be
+        // returned for an 8:40 remix that shares the title (owner, 2026-12-19).
+        val payload = mutableMapOf<String, Any>("artist" to artist.trim(), "title" to title.trim())
+        if (durationSec > 0.0) payload["duration"] = durationSec
+        val body = gson.toJson(payload).toRequestBody(JSON.toMediaType())
         return execute(Request.Builder().url(url).header("Accept", JSON).header(TOKEN_HEADER, token)
             .post(body).build(), NdlbTrackJob::class.java)
     }
