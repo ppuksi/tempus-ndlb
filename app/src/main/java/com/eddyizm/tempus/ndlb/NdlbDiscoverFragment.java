@@ -816,6 +816,18 @@ public final class NdlbDiscoverFragment extends Fragment {
             });
         });
         EXECUTOR.execute(() -> {
+            // Library mixes: the sets already tagged in Navidrome (vera, 2026-12-19 — a mix is an
+            // album under the DJ once ALBUMARTIST is the DJ and the genre says DJ Mix).
+            final NdlbOutcome<NdlbLibMixes> libOut = NdlbApi.INSTANCE.libMixes(ctx, name, 10);
+            MAIN.post(() -> {
+                if (destroyed) return;
+                NdlbLibMixes lm = ok(libOut);
+                if (lm != null && lm.getItems() != null && !lm.getItems().isEmpty()) {
+                    renderLibMixes(name, lm.getItems());
+                }
+            });
+        });
+        EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbMixes> mixOut = NdlbApi.INSTANCE.mixes(ctx, name, MIX_PAGE);
             MAIN.post(() -> {
                 if (destroyed) return;
@@ -1122,6 +1134,25 @@ public final class NdlbDiscoverFragment extends Fragment {
             more.setTextSize(13f);
             more.setOnClickListener(v -> loadMoreMixes(artistName, more));
             content.addView(more);
+        }
+    }
+
+    /** DJ sets already in the library: name, year, length; a tap plays the set. */
+    private void renderLibMixes(final String artistName, List<NdlbLibMix> items) {
+        header(getString(R.string.ndlb_lib_mixes));
+        for (final NdlbLibMix m : items) {
+            StringBuilder sub = new StringBuilder();
+            if (m.getYear() != null && m.getYear() > 0) sub.append(m.getYear());
+            if (m.getDurationSec() != null && m.getDurationSec() > 0) {
+                long secs = m.getDurationSec();
+                sub.append(sub.length() > 0 ? " · " : "").append(secs / 3600).append("h")
+                        .append(String.format("%02d", (secs % 3600) / 60));
+            }
+            sub.append(sub.length() > 0 ? " · " : "").append(getString(R.string.ndlb_in_library));
+            final String nm = m.getName() == null ? "" : m.getName();
+            LinearLayout r = row(nm, sub.toString(), null);
+            r.setOnClickListener(v -> playSong(artistName, nm));
+            content.addView(r);
         }
     }
 

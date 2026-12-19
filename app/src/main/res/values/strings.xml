@@ -1036,6 +1036,7 @@
     <string name="ndlb_discover_artists">Artists</string>
     <string name="ndlb_discover_tracks">Tracks</string>
     <string name="ndlb_show_more_mixes">Show more mixes</string>
+    <string name="ndlb_lib_mixes">Mixes in your library</string>
     <string name="ndlb_mix_download">Download this set</string>
     <string name="ndlb_mix_downloading">Downloading the set…</string>
     <string name="ndlb_mix_in_library">In library</string>
