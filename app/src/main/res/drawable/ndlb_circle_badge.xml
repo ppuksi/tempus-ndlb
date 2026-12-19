@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ndlb: small circular badge for the Remixes chip on the player screen (owner, 2026-12-19:
+     "No need that to be remixes text. Simple R styled similar style as that I next to it.") -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <solid android:color="@android:color/transparent" />
+    <stroke
+        android:width="1dp"
+        android:color="?attr/colorOnSurface" />
+</shape>

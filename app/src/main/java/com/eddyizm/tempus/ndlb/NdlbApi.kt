@@ -133,9 +133,11 @@ object NdlbApi {
         return execute(Request.Builder().url(url).header("Accept", JSON).get().build(), NdlbDiscover::class.java)
     }
 
-    fun artistInfo(context: Context, mbid: String): NdlbOutcome<NdlbArtistInfo> {
+    @JvmOverloads
+    fun artistInfo(context: Context, mbid: String, refresh: Boolean = false): NdlbOutcome<NdlbArtistInfo> {
         val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.Failed("bridge not configured")
-        val url = "$base/artist?mbid=" + java.net.URLEncoder.encode(mbid.trim(), "UTF-8")
+        val url = "$base/artist?mbid=" + java.net.URLEncoder.encode(mbid.trim(), "UTF-8") +
+            if (refresh) "&refresh=1" else ""
         val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.Failed("bad base URL")
         return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbArtistInfo::class.java)
     }

@@ -334,23 +334,48 @@ public final class NdlbSection {
         lastData = data;
         lastIncludeAlbums = includeAlbums;
         final String name = data.getArtist() == null ? "" : data.getArtist();
-        String mbid = data.getArtistMbid();
-        if (mbid != null && !mbid.isEmpty()) {
-            fetchExtras(mbid, name, includeAlbums);
-            return;
-        }
+        final String tagMbid = data.getArtistMbid();
         EXECUTOR.execute(() -> {
-            NdlbDiscover d = okValue(NdlbApi.INSTANCE.discover(context, artistId));
-            final String resolved = (d != null && d.getArtist() != null) ? d.getArtist().getMbid() : null;
+            // The Navidrome MBID cannot be trusted: Armin van Buuren's tag points at
+            // 89ad4ac3-…, the Various-Artists entity, so /artist answered 300 compilation
+            // release-groups ("16 Nederlandse toppers", 1971) instead of his own discography.
+            // Resolve by NAME first (MusicBrainz artist search), fall back to the tag, then to
+            // /discover.
+            String resolved = resolveMbidByName(name);
+            if (resolved == null || resolved.isEmpty()) resolved = tagMbid;
+            if (resolved == null || resolved.isEmpty()) {
+                NdlbDiscover d = okValue(NdlbApi.INSTANCE.discover(context, artistId));
+                resolved = (d != null && d.getArtist() != null) ? d.getArtist().getMbid() : null;
+            }
+            final String mbid = resolved == null ? "" : resolved;
             MAIN.post(() -> {
                 if (destroyed) return;
-                // A Navidrome artist with no MusicBrainz tag resolves to mbid=null. Top songs still
-                // work by name alone (the bridge accepts an empty mbid), so only the album
-                // discography needs the id.
-                boolean haveMbid = resolved != null && !resolved.isEmpty();
-                fetchExtras(haveMbid ? resolved : "", name, haveMbid && includeAlbums);
+                boolean haveMbid = !mbid.isEmpty();
+                fetchExtras(haveMbid ? mbid : "", name, haveMbid && includeAlbums);
             });
         });
+    }
+
+    /** MusicBrainz artist search: the best hit whose name matches, else the top hit. */
+    @Nullable
+    private String resolveMbidByName(String name) {
+        if (TextUtils.isEmpty(name)) return null;
+        try {
+            NdlbSearchResult r = okValue(NdlbApi.INSTANCE.searchArtists(context, name, 5));
+            if (r == null || r.getArtists() == null || r.getArtists().isEmpty()) return null;
+            String wanted = name.trim().toLowerCase();
+            for (NdlbArtistHit h : r.getArtists()) {
+                if (h.getName() != null && h.getName().trim().toLowerCase().equals(wanted)
+                        && !TextUtils.isEmpty(h.getMbid())) {
+                    return h.getMbid();
+                }
+            }
+            NdlbArtistHit top = r.getArtists().get(0);
+            return TextUtils.isEmpty(top.getMbid()) ? null : top.getMbid();
+        } catch (Exception e) {
+            Log.w(TAG, "resolveMbidByName failed: " + e.getClass().getSimpleName());
+            return null;
+        }
     }
 
     private void fetchExtras(final String mbid, final String name, final boolean includeAlbums) {
@@ -358,9 +383,24 @@ public final class NdlbSection {
             final NdlbTopSongs top = okValue(NdlbApi.INSTANCE.topSongs(context, mbid, name, 10));
             final boolean wantAlbums = includeAlbums;
             final boolean haveMbid = !mbid.isEmpty();
-            final NdlbOutcome<NdlbArtistInfo> infoOutcome =
+            NdlbOutcome<NdlbArtistInfo> infoOutcome =
                     (wantAlbums && haveMbid) ? NdlbApi.INSTANCE.artistInfo(context, mbid) : null;
-            final NdlbArtistInfo info = okValue(infoOutcome);
+            NdlbArtistInfo info = okValue(infoOutcome);
+            // MusicBrainz answers 200 with discographyError=true and a partial (or empty) list when
+            // it is struggling. That answer is CACHED by the bridge, so a plain retry re-reads the
+            // same nothing: ask again with refresh=1 (owner, 2026-12-19: "not showing any missing
+            // albums" — the page was rendering a cached 503 answer).
+            if (wantAlbums && haveMbid && info == null) {
+                infoOutcome = NdlbApi.INSTANCE.artistInfo(context, mbid, true);
+                info = okValue(infoOutcome);
+            } else if (wantAlbums && haveMbid && info != null
+                    && Boolean.TRUE.equals(info.getDiscographyError())
+                    && (info.getDiscography() == null || info.getDiscography().isEmpty())) {
+                infoOutcome = NdlbApi.INSTANCE.artistInfo(context, mbid, true);
+                NdlbArtistInfo again = okValue(infoOutcome);
+                if (again != null) info = again;
+            }
+            final NdlbArtistInfo infoFinal = info;
             MAIN.post(() -> {
                 if (destroyed) return;
                 // The contract (DISCOVER-CONTRACT.md) says a 502 or a partial discography must read
@@ -368,13 +408,13 @@ public final class NdlbSection {
                 if (wantAlbums) {
                     if (!haveMbid) {
                         renderExtrasNotice(context.getString(R.string.ndlb_discover_no_mbid), false);
-                    } else if (info == null) {
+                    } else if (infoFinal == null) {
                         renderExtrasNotice(context.getString(R.string.ndlb_discover_unavailable), true);
                     } else {
-                        if (Boolean.TRUE.equals(info.getDiscographyError())) {
+                        if (Boolean.TRUE.equals(infoFinal.getDiscographyError())) {
                             renderExtrasNotice(context.getString(R.string.ndlb_discover_partial), true);
                         }
-                        if (info.getDiscography() != null) renderDiscoAlbums(info.getDiscography(), mbid);
+                        if (infoFinal.getDiscography() != null) renderDiscoAlbums(infoFinal.getDiscography(), mbid);
                     }
                 }
                 if (top != null && top.getSongs() != null) renderTopSongs(top.getSongs());
