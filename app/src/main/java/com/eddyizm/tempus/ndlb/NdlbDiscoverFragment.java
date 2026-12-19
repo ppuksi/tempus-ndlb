@@ -455,6 +455,65 @@ public final class NdlbDiscoverFragment extends Fragment {
         });
     }
 
+    /** A search-result track: title/artist/album, Preview, Fetch (or Play when it is in the library). */
+    private LinearLayout trackRow(final NdlbChartItem it) {
+        final String artist = it.getArtist() == null ? "" : it.getArtist();
+        final String title = it.getTitle() == null ? "" : it.getTitle();
+        String sub = artist + (it.getAlbum() == null || it.getAlbum().isEmpty() ? "" : " · " + it.getAlbum());
+        LinearLayout r = row(title, sub, null);
+        r.addView(thumb(it.getCover(), 48), 0);
+        if (!TextUtils.isEmpty(it.getPreview()) || !TextUtils.isEmpty(it.getDeezerId())) {
+            TextView pv = actionText(getString(R.string.ndlb_preview));
+            pv.setTextSize(12f);
+            pv.setOnClickListener(v -> previewChartItem(it, pv));
+            r.addView(pv);
+        }
+        TextView act = actionText(getString(R.string.ndlb_fetch));
+        r.addView(act);
+        boolean inLib = Boolean.TRUE.equals(it.getOwned()) || isFetched(artist, title);
+        if (TextUtils.isEmpty(artist) || TextUtils.isEmpty(title)) {
+            act.setVisibility(View.GONE);
+        } else if (inLib) {
+            bindPlayable(r, act, artist, title);
+        } else if (canPost()) {
+            act.setOnClickListener(v -> fetchTrack(artist, title, act, r));
+        } else {
+            act.setAlpha(0.4f);
+            act.setEnabled(false);
+        }
+        // The artist name on a hit row opens that artist (resolve by name: /search), the title
+        // plays when it is in the library — "not clickable" was the oldest complaint.
+        for (int i = 0; i < r.getChildCount(); i++) {
+            View child = r.getChildAt(i);
+            if (!(child instanceof TextView) || child == act || "action".equals(child.getTag())) continue;
+            TextView tv = (TextView) child;
+            String label = tv.getText() == null ? "" : tv.getText().toString();
+            if (label.equals(title)) {
+                tv.setOnClickListener(v -> { if (inLib) playSong(artist, title); });
+            } else if (label.startsWith(artist) && !TextUtils.isEmpty(artist)) {
+                tv.setOnClickListener(v -> openArtistByName(artist));
+            }
+        }
+        return r;
+    }
+
+    /** Look an artist up by name (MB artist search) and open the first real hit. */
+    private void openArtistByName(final String artistName) {
+        if (TextUtils.isEmpty(artistName)) return;
+        EXECUTOR.execute(() -> {
+            final NdlbOutcome<NdlbSearchResult> out = NdlbApi.INSTANCE.searchArtists(ctx, artistName, 5);
+            MAIN.post(() -> {
+                if (destroyed) return;
+                NdlbSearchResult r = ok(out);
+                if (r == null || r.getArtists() == null || r.getArtists().isEmpty()) {
+                    toast(getString(R.string.ndlb_discover_no_hits));
+                    return;
+                }
+                showArtist(r.getArtists().get(0));
+            });
+        });
+    }
+
     /** One chart row: rank + title + artist, cover thumb, Preview, Fetch. */
     private LinearLayout chartRow(int rank, final NdlbChartItem it) {
         String sub = (it.getArtist() == null ? "" : it.getArtist()) +
@@ -572,26 +631,53 @@ public final class NdlbDiscoverFragment extends Fragment {
         }
         EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbSearchResult> out = NdlbApi.INSTANCE.searchArtists(ctx, q, 8);
+            final NdlbOutcome<NdlbTrackSearch> tracks = NdlbApi.INSTANCE.searchTracks(ctx, q, 12);
             MAIN.post(() -> {
                 if (destroyed) return;
-                if (auto && !TextUtils.isEmpty(pendingTypeFetch)) return; // a newer keystroke won
+                if (auto && !q.equals(pendingTypeFetch)) return; // a newer keystroke won
                 clear();
                 NdlbSearchResult res = ok(out);
-                if (res == null || res.getArtists() == null || res.getArtists().isEmpty()) {
-                    header(failure(out).isEmpty() ? getString(R.string.ndlb_discover_no_hits) : failure(out));
-                    return;
+                NdlbTrackSearch hits = ok(tracks);
+
+                // Tracks first: a song title is what people type, and a title search is the point
+                // of this box ("Discovery doesn't allow title search", owner 2026-12-19).
+                boolean any = false;
+                if (hits != null && hits.getItems() != null && !hits.getItems().isEmpty()) {
+                    header(getString(R.string.ndlb_discover_tracks));
+                    int n = 0;
+                    for (NdlbChartItem it : hits.getItems()) {
+                        n++;
+                        content.addView(trackRow(it));
+                        if (n >= 12) break;
+                    }
+                    any = true;
                 }
-                header(getString(R.string.ndlb_discover_artists));
-                for (NdlbArtistHit a : res.getArtists()) {
-                    StringBuilder sub = new StringBuilder();
-                    if (!TextUtils.isEmpty(a.getType())) sub.append(a.getType());
-                    if (!TextUtils.isEmpty(a.getCountry())) sub.append(sub.length() > 0 ? " · " : "").append(a.getCountry());
-                    if (!TextUtils.isEmpty(a.getDisambiguation())) sub.append(sub.length() > 0 ? " · " : "").append(a.getDisambiguation());
-                    LinearLayout r = row(a.getName(), sub.toString(), null);
-                    r.addView(thumb(NdlbApi.INSTANCE.artistImageUrl(ctx,
-                            a.getMbid() == null ? "" : a.getMbid()), 52), 0);
-                    r.setOnClickListener(v -> showArtist(a));
-                    content.addView(r);
+                if (res != null && res.getArtists() != null && !res.getArtists().isEmpty()) {
+                    header(getString(R.string.ndlb_discover_artists));
+                    for (NdlbArtistHit a : res.getArtists()) {
+                        StringBuilder sub = new StringBuilder();
+                        if (!TextUtils.isEmpty(a.getType())) sub.append(a.getType());
+                        if (!TextUtils.isEmpty(a.getCountry())) sub.append(sub.length() > 0 ? " · " : "").append(a.getCountry());
+                        if (!TextUtils.isEmpty(a.getDisambiguation())) sub.append(sub.length() > 0 ? " · " : "").append(a.getDisambiguation());
+                        LinearLayout r = row(a.getName(), sub.toString(), null);
+                        r.addView(thumb(NdlbApi.INSTANCE.artistImageUrl(ctx,
+                                a.getMbid() == null ? "" : a.getMbid()), 52), 0);
+                        r.setOnClickListener(v -> showArtist(a));
+                        content.addView(r);
+                    }
+                    any = true;
+                }
+                if (!any) {
+                    // MusicBrainz answers 502 when it is rate-limiting. Say so in words, with a
+                    // tap-to-retry, instead of printing "HTTP 502" (owner, 2026-12-19).
+                    if (res == null && !failure(out).isEmpty()) {
+                        TextView again = actionText(getString(R.string.ndlb_search_unavailable));
+                        again.setTextSize(13f);
+                        again.setOnClickListener(v -> runSearch(q, false));
+                        content.addView(again);
+                    } else {
+                        header(getString(R.string.ndlb_discover_no_hits));
+                    }
                 }
             });
         });
@@ -617,6 +703,9 @@ public final class NdlbDiscoverFragment extends Fragment {
             final NdlbOutcome<NdlbTopSongs> topOut = NdlbApi.INSTANCE.topSongs(ctx, mbid, name, 10);
             MAIN.post(() -> {
                 if (destroyed) return;
+                if (ok(topOut) == null) {
+                    android.util.Log.w(TAG, "top songs failed: " + failure(topOut));
+                }
                 renderSongs(name, topOut);
             });
         });
@@ -690,7 +779,14 @@ public final class NdlbDiscoverFragment extends Fragment {
 
     private void renderSongs(final String name, NdlbOutcome<NdlbTopSongs> topOut) {
         NdlbTopSongs top = ok(topOut);
-        if (top != null && top.getSongs() != null && !top.getSongs().isEmpty()) {
+        if (top == null) {
+            // Say it instead of rendering nothing (the read failed / the bridge answered an error).
+            TextView note = actionText(getString(R.string.ndlb_top_songs) + ": " + failure(topOut));
+            note.setTextSize(13f);
+            content.addView(note);
+            return;
+        }
+        if (top.getSongs() != null && !top.getSongs().isEmpty()) {
             header(getString(R.string.ndlb_top_songs));
             for (final NdlbTopSong s : top.getSongs()) {
                 final String st = s.getTitle() == null ? "" : s.getTitle();
