@@ -341,11 +341,14 @@ public final class NdlbSection {
             // release-groups ("16 Nederlandse toppers", 1971) instead of his own discography.
             // Resolve by NAME first (MusicBrainz artist search), fall back to the tag, then to
             // /discover.
+            // One retry, because MusicBrainz 502s intermittently. If the NAME search still fails we
+            // deliberately do NOT fall back to the Navidrome tag: Armin's tag is the Various-Artists
+            // entity, and "300 compilation release-groups" is exactly what this fix removed
+            // (cassandra, 2026-12-19). With no mbid the page shows top songs by name and a
+            // tap-to-retry notice instead of a wrong discography.
             String resolved = resolveMbidByName(name);
-            if (resolved == null || resolved.isEmpty()) resolved = tagMbid;
             if (resolved == null || resolved.isEmpty()) {
-                NdlbDiscover d = okValue(NdlbApi.INSTANCE.discover(context, artistId));
-                resolved = (d != null && d.getArtist() != null) ? d.getArtist().getMbid() : null;
+                resolved = resolveMbidByName(name);
             }
             final String mbid = resolved == null ? "" : resolved;
             MAIN.post(() -> {
