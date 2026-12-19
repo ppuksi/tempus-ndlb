@@ -290,3 +290,19 @@ data class NdlbMixJob(
     val path: String? = null,
     val error: String? = null,
 )
+
+/** `GET /lib-mixes?artist=` — DJ sets already in the Navidrome library for this artist. */
+data class NdlbLibMix(
+    val albumId: String? = null,
+    val name: String? = null,
+    val year: Int? = null,
+    val songCount: Int? = null,
+    val durationSec: Long? = null,
+    val cover: String? = null,
+)
+
+data class NdlbLibMixes(
+    val artist: String? = null,
+    val items: List<NdlbLibMix>? = null,
+    val count: Int? = null,
+)

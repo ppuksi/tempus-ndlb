@@ -272,4 +272,13 @@ object NdlbApi {
         val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.Failed("bad base URL")
         return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbMixJob::class.java)
     }
+
+    /** `GET /lib-mixes?artist=` — the DJ sets already in the library for this artist. */
+    fun libMixes(context: Context, artist: String, limit: Int = 10): NdlbOutcome<NdlbLibMixes> {
+        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.Failed("bridge not configured")
+        val url = "$base/lib-mixes?artist=" + java.net.URLEncoder.encode(artist.trim(), "UTF-8") +
+            "&limit=$limit"
+        val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.Failed("bad base URL")
+        return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbLibMixes::class.java)
+    }
 }
