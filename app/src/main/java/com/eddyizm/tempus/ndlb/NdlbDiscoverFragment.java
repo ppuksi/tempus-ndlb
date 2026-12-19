@@ -555,7 +555,14 @@ public final class NdlbDiscoverFragment extends Fragment {
                     toast(getString(R.string.ndlb_discover_no_hits));
                     return;
                 }
-                showArtist(r.getArtists().get(0));
+                // MusicBrainz returns near-hits first too, so take the artist whose name really is
+                // the one tapped; only fall back to the top hit when nothing matches exactly.
+                final String want = normText(artistName);
+                NdlbArtistHit best = null;
+                for (NdlbArtistHit h : r.getArtists()) {
+                    if (normText(h.getName()).equals(want)) { best = h; break; }
+                }
+                showArtist(best != null ? best : r.getArtists().get(0));
             });
         });
     }
@@ -581,22 +588,25 @@ public final class NdlbDiscoverFragment extends Fragment {
         } else if (isFetched(artist, title)) {
             bindPlayable(r, act, artist, title);
         } else if (canPost()) {
-            act.setOnClickListener(v -> fetchTrack(artist, title, act, r));
+            act.setOnClickListener(v -> fetchTrack(artist, title, act, r, secsOf(it.getDurationMs())));
         } else {
             act.setAlpha(0.4f);
             act.setEnabled(false);
         }
+        // Position, not label text: chartRow prints the title as "N. Title", so the old
+        // `label.equals(title)` match could never fire (cassandra, audit of ndlb.21).
         java.util.List<TextView> texts = new java.util.ArrayList<>();
         collectText(r, texts);
-        for (final TextView tv : texts) {
-            String label = tv.getText() == null ? "" : tv.getText().toString();
-            if (label.equals(title) && !TextUtils.isEmpty(title)) {
-                tv.setOnClickListener(v -> {
-                    if (isFetched(artist, title)) playSong(artist, title);
-                });
-            } else if (!TextUtils.isEmpty(artist) && label.startsWith(artist)) {
-                tv.setOnClickListener(v -> openArtistByName(artist));
-            }
+        if (!texts.isEmpty()) {
+            final TextView titleView = texts.get(0);
+            titleView.setOnClickListener(v -> {
+                if (isFetched(artist, title)) playSong(artist, title);
+                else if (canPost()) fetchTrack(artist, title, act, r, secsOf(it.getDurationMs()));
+            });
+        }
+        if (texts.size() > 1 && !TextUtils.isEmpty(artist)) {
+            final TextView subView = texts.get(1);
+            subView.setOnClickListener(v -> openArtistByName(artist));
         }
         return r;
     }
@@ -781,7 +791,9 @@ public final class NdlbDiscoverFragment extends Fragment {
         // Each block renders the moment its own call answers: a slow or hung /mixes (yt-dlp) must
         // not hold the albums and top songs hostage for a 150 s read timeout (cassandra, 2026-12-19).
         EXECUTOR.execute(() -> {
-            final NdlbOutcome<NdlbArtistInfo> artOut = NdlbApi.INSTANCE.artistInfo(ctx, mbid, false);
+            // refresh=true: the bridge caches a MusicBrainz answer for 5 minutes, so a tap on the
+            // "partial" notice with false re-reads the same partial answer (cassandra, .21 audit).
+            final NdlbOutcome<NdlbArtistInfo> artOut = NdlbApi.INSTANCE.artistInfo(ctx, mbid, true);
             MAIN.post(() -> {
                 if (destroyed) return;
                 renderAlbums(mbid, name, artOut);
@@ -893,17 +905,16 @@ public final class NdlbDiscoverFragment extends Fragment {
                 // The song NAME and the ALBUM are tap targets too (owner, twice).
                 java.util.List<TextView> texts = new java.util.ArrayList<>();
                 collectText(r, texts);
-                for (final TextView tv : texts) {
-                    final CharSequence label = tv.getText();
-                    if (TextUtils.isEmpty(label)) continue;
-                    if (label.toString().equals(s.getAlbum())) {
-                        tv.setOnClickListener(v -> { if (lastArtist != null) showArtist(lastArtist); });
-                    } else {
-                        tv.setOnClickListener(v -> {
-                            if (isFetched(name, st) || Boolean.TRUE.equals(s.getOwned())) playSong(name, st);
-                            else if (canPost()) fetchTrack(name, st, act, r);
-                        });
-                    }
+                if (!texts.isEmpty()) {
+                    final TextView titleView = texts.get(0);
+                    titleView.setOnClickListener(v -> {
+                        if (isFetched(name, st) || Boolean.TRUE.equals(s.getOwned())) playSong(name, st);
+                        else if (canPost()) fetchTrack(name, st, act, r, secsOf(s.getDurationMs()));
+                    });
+                }
+                if (texts.size() > 1) {
+                    final TextView albumView = texts.get(1);
+                    albumView.setOnClickListener(v -> { if (lastArtist != null) showArtist(lastArtist); });
                 }
                 content.addView(r);
             }
@@ -1047,7 +1058,8 @@ public final class NdlbDiscoverFragment extends Fragment {
                             act.setTextColor(accent());
                             act.setOnClickListener(v -> playSong(artistName, tt));
                         } else if (canPost()) {
-                            act.setOnClickListener(v -> fetchTrack(artistName, tt, act));
+                            act.setOnClickListener(v -> fetchTrack(artistName, tt, act, null,
+                                    secsOf(t.getLengthMs())));
                         } else {
                             act.setAlpha(0.4f);
                             act.setEnabled(false);

@@ -354,7 +354,11 @@ public final class NdlbSection {
             MAIN.post(() -> {
                 if (destroyed) return;
                 boolean haveMbid = !mbid.isEmpty();
-                fetchExtras(haveMbid ? mbid : "", name, haveMbid && includeAlbums);
+                // includeAlbums stays true even without an mbid: fetchExtras needs wantAlbums to
+                // be true to reach the "no mbid" notice. Gating it on haveMbid made that notice
+                // dead code and left a failed MusicBrainz lookup rendering top songs silently
+                // (cassandra, audit of ndlb.21).
+                fetchExtras(haveMbid ? mbid : "", name, includeAlbums);
             });
         });
     }
@@ -410,7 +414,7 @@ public final class NdlbSection {
                 // as a retryable state, never as "no albums". Cassandra's MAJOR finding, 2026-12-19.
                 if (wantAlbums) {
                     if (!haveMbid) {
-                        renderExtrasNotice(context.getString(R.string.ndlb_discover_no_mbid), false);
+                        renderExtrasNotice(context.getString(R.string.ndlb_discover_no_mbid), true);
                     } else if (infoFinal == null) {
                         renderExtrasNotice(context.getString(R.string.ndlb_discover_unavailable), true);
                     } else {
