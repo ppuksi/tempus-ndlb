@@ -7,7 +7,9 @@ import android.graphics.Typeface;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.Editable;
 import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -60,6 +62,7 @@ public final class NdlbDiscoverFragment extends Fragment {
     private LinearLayout content;
     private EditText query;
     private volatile boolean destroyed;
+    private Runnable typeSearch;
     private MediaPlayer preview;
     private String previewUrl;
     private NdlbArtistHit lastArtist;
@@ -96,6 +99,29 @@ public final class NdlbDiscoverFragment extends Fragment {
         });
         searchRow.addView(go);
         root.addView(searchRow);
+        // The box answers while you type (owner: "shitty search on discover" — it only ran on
+        // submit, so the page sat empty with a keyboard open). 400 ms debounce, min 3 chars.
+        query.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable e) {
+                final String q = e == null ? "" : e.toString().trim();
+                if (typeSearch != null) MAIN.removeCallbacks(typeSearch);
+                if (q.length() < 3) return;
+                pendingTypeFetch = q;
+                typeSearch = () -> {
+                    if (!destroyed && isAdded()) runSearch(q, true);
+                };
+                MAIN.postDelayed(typeSearch, 400);
+            }
+        });
 
         // Genre chips: one row, horizontally scrollable.
         HorizontalScrollView chipScroll = new HorizontalScrollView(ctx);
@@ -116,6 +142,7 @@ public final class NdlbDiscoverFragment extends Fragment {
         content = new LinearLayout(ctx);
         content.setOrientation(LinearLayout.VERTICAL);
         root.addView(content);
+        loadFrontPage();
         return scroll;
     }
 
@@ -395,6 +422,68 @@ public final class NdlbDiscoverFragment extends Fragment {
         });
     }
 
+    /**
+     * The Discover landing page: top 5 of a couple of charts, with a "See all" that opens the full
+     * chart. The page used to be a black rectangle until you typed something (owner, 2026-12-19).
+     */
+    private void loadFrontPage() {
+        if (TextUtils.isEmpty(NdlbSettings.INSTANCE.baseUrl(ctx))) return;
+        final String[] genres = {"all", "trance", "house"};
+        EXECUTOR.execute(() -> {
+            final java.util.LinkedHashMap<String, NdlbChart> loaded = new java.util.LinkedHashMap<>();
+            for (String g : genres) {
+                NdlbChart c = ok(NdlbApi.INSTANCE.charts(ctx, g, 5));
+                if (c != null && c.getItems() != null && !c.getItems().isEmpty()) loaded.put(g, c);
+            }
+            MAIN.post(() -> {
+                if (destroyed || loaded.isEmpty() || content.getChildCount() > 0) return;
+                for (java.util.Map.Entry<String, NdlbChart> e : loaded.entrySet()) {
+                    final String genre = e.getKey();
+                    NdlbChart c = e.getValue();
+                    LinearLayout head = row(c.getLabel() == null ? genre : c.getLabel(), "",
+                            getString(R.string.ndlb_see_all));
+                    TextView all = actionOf(head);
+                    if (all != null) all.setOnClickListener(v -> loadChart(genre));
+                    content.addView(head);
+                    int rank = 0;
+                    for (NdlbChartItem it : c.getItems()) {
+                        rank++;
+                        content.addView(chartRow(rank, it));
+                    }
+                }
+            });
+        });
+    }
+
+    /** One chart row: rank + title + artist, cover thumb, Preview, Fetch. */
+    private LinearLayout chartRow(int rank, final NdlbChartItem it) {
+        String sub = (it.getArtist() == null ? "" : it.getArtist()) +
+                (it.getAlbum() == null || it.getAlbum().isEmpty() ? "" : " · " + it.getAlbum());
+        LinearLayout r = row(rank + ". " + (it.getTitle() == null ? "" : it.getTitle()), sub, null);
+        r.addView(thumb(it.getCover(), 48), 0);
+        if (!TextUtils.isEmpty(it.getPreview()) || !TextUtils.isEmpty(it.getDeezerId())) {
+            TextView pv = actionText(getString(R.string.ndlb_preview));
+            pv.setTextSize(12f);
+            pv.setOnClickListener(v -> previewChartItem(it, pv));
+            r.addView(pv);
+        }
+        TextView act = actionText(getString(R.string.ndlb_fetch));
+        r.addView(act);
+        final String artist = it.getArtist() == null ? "" : it.getArtist();
+        final String title = it.getTitle() == null ? "" : it.getTitle();
+        if (TextUtils.isEmpty(artist) || TextUtils.isEmpty(title)) {
+            act.setVisibility(View.GONE);
+        } else if (isFetched(artist, title)) {
+            bindPlayable(r, act, artist, title);
+        } else if (canPost()) {
+            act.setOnClickListener(v -> fetchTrack(artist, title, act, r));
+        } else {
+            act.setAlpha(0.4f);
+            act.setEnabled(false);
+        }
+        return r;
+    }
+
     /* ---------- search -> artist detail ---------- */
 
     private TextView actionText(String label) {
@@ -470,14 +559,22 @@ public final class NdlbDiscoverFragment extends Fragment {
     }
 
     private void runSearch() {
-        final String q = query.getText().toString().trim();
+        runSearch(query.getText().toString().trim(), false);
+    }
+
+    private String pendingTypeFetch = "";
+
+    private void runSearch(final String q, final boolean auto) {
         if (q.isEmpty()) return;
-        clear();
-        header(getString(R.string.ndlb_discover_searching));
+        if (!auto) {
+            clear();
+            header(getString(R.string.ndlb_discover_searching));
+        }
         EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbSearchResult> out = NdlbApi.INSTANCE.searchArtists(ctx, q, 8);
             MAIN.post(() -> {
                 if (destroyed) return;
+                if (auto && !TextUtils.isEmpty(pendingTypeFetch)) return; // a newer keystroke won
                 clear();
                 NdlbSearchResult res = ok(out);
                 if (res == null || res.getArtists() == null || res.getArtists().isEmpty()) {
@@ -596,21 +693,35 @@ public final class NdlbDiscoverFragment extends Fragment {
         if (top != null && top.getSongs() != null && !top.getSongs().isEmpty()) {
             header(getString(R.string.ndlb_top_songs));
             for (final NdlbTopSong s : top.getSongs()) {
-                LinearLayout r = row(s.getTitle(), s.getAlbum(), null);
+                final String st = s.getTitle() == null ? "" : s.getTitle();
+                LinearLayout r = row(st, s.getAlbum(), null);
                 TextView act = actionText(getString(R.string.ndlb_fetch));
                 r.addView(act);
-                final boolean owned = Boolean.TRUE.equals(s.getOwned()) || isFetched(name, s.getTitle());
+                final boolean owned = Boolean.TRUE.equals(s.getOwned()) || isFetched(name, st);
                 if (owned) {
-                    act.setText(getString(R.string.ndlb_play));
-                    act.setTextColor(accent());
-                    act.setOnClickListener(v -> playSong(name, s.getTitle()));
+                    bindPlayable(r, act, name, st);
                 } else if (canPost()) {
-                    act.setOnClickListener(v -> fetchTrack(name, s.getTitle(), act));
+                    act.setOnClickListener(v -> fetchTrack(name, st, act, r));
                 } else {
                     act.setAlpha(0.4f);
                     act.setEnabled(false);
                 }
-                if (owned) r.setOnClickListener(v -> playSong(name, s.getTitle()));
+                // The song NAME and the ARTIST are tap targets too (owner, twice).
+                for (int i = 0; i < r.getChildCount(); i++) {
+                    View child = r.getChildAt(i);
+                    if (!(child instanceof TextView) || child == act) continue;
+                    final TextView tv = (TextView) child;
+                    final CharSequence label = tv.getText();
+                    if (TextUtils.isEmpty(label)) continue;
+                    if (label.toString().equals(s.getAlbum())) {
+                        tv.setOnClickListener(v -> { if (lastArtist != null) showArtist(lastArtist); });
+                    } else {
+                        tv.setOnClickListener(v -> {
+                            if (isFetched(name, st) || Boolean.TRUE.equals(s.getOwned())) playSong(name, st);
+                            else if (canPost()) fetchTrack(name, st, act, r);
+                        });
+                    }
+                }
                 content.addView(r);
             }
         }
@@ -683,30 +794,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                 int rank = 0;
                 for (NdlbChartItem it : chart.getItems()) {
                     rank++;
-                    String sub = (it.getArtist() == null ? "" : it.getArtist()) +
-                            (it.getAlbum() == null || it.getAlbum().isEmpty() ? "" : " · " + it.getAlbum());
-                    LinearLayout r = row(rank + ". " + (it.getTitle() == null ? "" : it.getTitle()), sub, null);
-                    r.addView(thumb(it.getCover(), 48), 0);
-                    if (!TextUtils.isEmpty(it.getPreview()) || !TextUtils.isEmpty(it.getDeezerId())) {
-                        TextView pv = actionText(getString(R.string.ndlb_preview));
-                        pv.setTextSize(12f);
-                        pv.setOnClickListener(v -> previewChartItem(it, pv));
-                        r.addView(pv);
-                    }
-                    TextView act = actionText(getString(R.string.ndlb_fetch));
-                    r.addView(act);
-                    final String artist = it.getArtist() == null ? "" : it.getArtist();
-                    final String title = it.getTitle() == null ? "" : it.getTitle();
-                    if (ismptyChartArtist(artist)) {
-                        // the bridge 400s on an empty artist; do not offer a button that cannot work
-                        act.setVisibility(View.GONE);
-                    } else if (canPost()) {
-                        act.setOnClickListener(v -> fetchTrack(artist, title, act));
-                    } else {
-                        act.setAlpha(0.4f);
-                        act.setEnabled(false);
-                    }
-                    content.addView(r);
+                    content.addView(chartRow(rank, it));
                 }
             });
         });
@@ -832,7 +920,21 @@ public final class NdlbDiscoverFragment extends Fragment {
 
     /* ---------- single-track Fetch (POST /track -> poll) ---------- */
 
+    /** Make a row + its action Play: the action, the title and the row itself all play it. */
+    private void bindPlayable(final LinearLayout r, final TextView act, final String artist, final String title) {
+        act.setText(getString(R.string.ndlb_play));
+        act.setTextColor(accent());
+        act.setEnabled(true);
+        act.setOnClickListener(v -> playSong(artist, title));
+        r.setOnClickListener(v -> playSong(artist, title));
+    }
+
     private void fetchTrack(final String artist, final String title, final TextView action) {
+        fetchTrack(artist, title, action, null);
+    }
+
+    private void fetchTrack(final String artist, final String title, final TextView action,
+                            @Nullable final LinearLayout row) {
         action.setEnabled(false);
         action.setText(getString(R.string.ndlb_fetching));
         EXECUTOR.execute(() -> {
@@ -842,14 +944,17 @@ public final class NdlbDiscoverFragment extends Fragment {
                 NdlbTrackJob job = ok(out);
                 if (job != null && (Boolean.TRUE.equals(job.getAlready()) || "done".equals(job.getStatus()))) {
                     markFetched(artist, title);
-                    action.setText(getString(R.string.ndlb_play));
-                    action.setTextColor(accent());
-                    action.setOnClickListener(v -> playSong(artist, title));
+                    if (row != null) bindPlayable(row, action, artist, title);
+                    else {
+                        action.setText(getString(R.string.ndlb_play));
+                        action.setTextColor(accent());
+                        action.setOnClickListener(v -> playSong(artist, title));
+                    }
                     toast(getString(R.string.ndlb_fetched_as, landedName(job, title)));
                     return;
                 }
                 if (job != null && job.getId() != null && !job.isTerminal()) {
-                    poll(job.getId(), action, 0);
+                    poll(job.getId(), action, 0, row);
                     return;
                 }
                 action.setEnabled(true);
@@ -859,7 +964,8 @@ public final class NdlbDiscoverFragment extends Fragment {
         });
     }
 
-    private void poll(final String jobId, final TextView action, final int attempt) {
+    private void poll(final String jobId, final TextView action, final int attempt,
+                      @Nullable final LinearLayout row) {
         if (destroyed || attempt >= 40) {
             if (!destroyed) {
                 action.setEnabled(true);
@@ -878,15 +984,15 @@ public final class NdlbDiscoverFragment extends Fragment {
                         action.setText(getString(R.string.ndlb_fetch));
                         return;
                     }
-                    poll(jobId, action, attempt + 1);
+                    poll(jobId, action, attempt + 1, row);
                     return;
                 }
                 if ("done".equals(job.getStatus())) {
-                    markFetched(job.getArtist() == null ? "" : job.getArtist(), job.getTitle());
-                    action.setText(getString(R.string.ndlb_play));
-                    action.setTextColor(accent());
-                    action.setOnClickListener(v -> playSong(job.getArtist() == null ? "" : job.getArtist(),
-                            job.getTitle() == null ? "" : job.getTitle()));
+                    String a = job.getArtist() == null ? "" : job.getArtist();
+                    String t = job.getTitle() == null ? "" : job.getTitle();
+                    markFetched(a, t);
+                    if (row != null) bindPlayable(row, action, a, t);
+                    else bindPlayable(new LinearLayout(ctx), action, a, t);
                     toast(getString(R.string.ndlb_fetched_as, landedName(job, "done")));
                 } else if (job.isTerminal()) {
                     action.setEnabled(true);
@@ -897,7 +1003,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                     String st = job.getStatus() == null ? "" : job.getStatus();
                     action.setText(st.isEmpty() ? getString(R.string.ndlb_fetching)
                             : (st.substring(0, 1).toUpperCase() + st.substring(1) + "…"));
-                    poll(jobId, action, attempt + 1);
+                    poll(jobId, action, attempt + 1, row);
                 }
             });
         }), 2500);

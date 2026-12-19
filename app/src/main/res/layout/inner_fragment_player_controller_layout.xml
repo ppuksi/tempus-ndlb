@@ -64,17 +64,20 @@
                 app:layout_constraintEnd_toStartOf="@id/ndlb_player_remixes"
                 app:layout_constraintHorizontal_chainStyle="packed"/>
 
-            <!-- ndlb: remix variants of the playing track (owner's spot, 2026-12-19) -->
+            <!-- ndlb: remix variants of the playing track — a round "R" badge, the same family
+                 as the (i) button next to it (owner, 2026-12-19) -->
             <TextView
                 android:id="@+id/ndlb_player_remixes"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/ndlb_remixes"
-                android:textSize="@dimen/_12sdp"
-                android:paddingStart="@dimen/_8sdp"
-                android:paddingEnd="@dimen/_4sdp"
+                android:layout_width="@dimen/_20sdp"
+                android:layout_height="@dimen/_20sdp"
+                android:layout_marginStart="@dimen/_8sdp"
+                android:text="@string/ndlb_remixes_badge"
+                android:textSize="@dimen/_10sdp"
+                android:gravity="center"
+                android:background="@drawable/ndlb_circle_badge"
                 android:clickable="true"
                 android:focusable="true"
+                android:contentDescription="@string/ndlb_remixes"
                 app:layout_constraintTop_toTopOf="@id/player_media_bitrate"
                 app:layout_constraintBottom_toBottomOf="@id/player_media_bitrate"
                 app:layout_constraintStart_toEndOf="@id/player_media_bitrate"
