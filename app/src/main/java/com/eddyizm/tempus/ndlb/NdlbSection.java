@@ -794,7 +794,12 @@ public final class NdlbSection {
         action.setEnabled(false);
         action.setText(context.getString(R.string.ndlb_fetching));
         EXECUTOR.execute(() -> {
-            final NdlbOutcome<NdlbTrackJob> outcome = NdlbApi.INSTANCE.track(context, artistNameOf(), title);
+            // the fourth Fetch site (cassandra, .22 audit): top songs on the artist page carry
+            // durationMs too, and without it a variant request can land as the plain original
+            final double wantSec = song.getDurationMs() == null || song.getDurationMs() <= 0
+                    ? 0.0 : song.getDurationMs() / 1000.0;
+            final NdlbOutcome<NdlbTrackJob> outcome =
+                    NdlbApi.INSTANCE.track(context, artistNameOf(), title, wantSec);
             MAIN.post(() -> {
                 if (destroyed) return;
                 NdlbTrackJob job = okValue(outcome);
