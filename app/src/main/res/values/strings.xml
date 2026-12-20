@@ -1098,6 +1098,12 @@
     <string name="ndlb_gigs_sold_out">sold out</string>
     <string name="ndlb_link_failed">No app can open that link</string>
     <string name="ndlb_djsets_title">DJ sets</string>
+    <string name="ndlb_tab_discover">Discover</string>
+    <string name="ndlb_tab_toplists">Top Lists</string>
+    <string name="ndlb_tab_djsets">DJ Sets</string>
+    <string name="ndlb_tab_gigs">Gigs &amp; Festivals</string>
+    <string name="ndlb_downloads_title">Fetched with the bridge (%1$d)</string>
+    <string name="ndlb_downloads_none">Nothing fetched yet — tap Fetch on a Discover row or download a DJ set, and it lands here.</string>
     <string name="ndlb_djsets_hint">Search DJ sets (name or artist)…</string>
     <string name="ndlb_djsets_shows">Weekly shows</string>
     <string name="ndlb_djsets_library">In your library</string>

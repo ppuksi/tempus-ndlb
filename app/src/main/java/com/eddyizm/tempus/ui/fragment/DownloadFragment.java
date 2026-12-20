@@ -80,6 +80,9 @@ public class DownloadFragment extends Fragment implements ClickCallback {
 
         initAppBar();
         initDownloadedView();
+        // The bridge's fetched tracks: upstream's list only knows the app's own offline downloads,
+        // so without this section the tab was empty after a dozen fetches had landed.
+        com.eddyizm.tempus.ndlb.NdlbDownloads.attach(requireContext(), bind.ndlbDownloadsContainer);
     }
 
     @Override

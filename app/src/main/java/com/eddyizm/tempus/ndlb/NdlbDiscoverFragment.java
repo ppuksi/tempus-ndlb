@@ -72,12 +72,6 @@ public final class NdlbDiscoverFragment extends Fragment {
             r.run();
         });
     }
-    private static final String[] GENRES = {
-            "all", "trance", "dance", "house", "tech-house", "techno", "electro", "hardstyle",
-            "drum-and-bass", "dubstep", "hardcore", "pop", "rock", "rap", "rnb", "alternative",
-            "jazz", "metal", "soul", "blues", "folk", "reggae", "classical", "latin",
-            "spotify-global", "spotify-finland"
-    };
 
     private Context ctx;
     private LinearLayout content;
@@ -91,12 +85,40 @@ public final class NdlbDiscoverFragment extends Fragment {
 
     /* ---------- page chrome + Gigs page state (the gigs service lives on CT 130) ---------- */
 
-    /** Which screen of the Discover tab is showing: "discover" (default) or "gigs". */
+    /** Which screen of the Discover tab is showing: discover / toplists / djsets / gigs. */
     private String page = "discover";
     private ScrollView scrollView;
     private View searchRowView;
-    private View chipScrollView;
+    private LinearLayout tabBar;
     private androidx.activity.OnBackPressedCallback backCb;
+
+    /** Top Lists page: the source group (Deezer, EDM Top 100, Beatport…) and the chart inside it. */
+    private static final String[] TL_GROUPS = {"deezer", "edm", "hardstyle", "beatport", "traxsource", "spotify"};
+    private static final String[] TL_GROUP_LABELS = {"Deezer", "EDM Top 100", "Hardstyle.com", "Beatport", "Traxsource", "Spotify"};
+    private static final String[][] TL_KEYS = {
+            {"all", "pop", "rap", "rock", "dance", "electro", "rnb", "alternative"},
+            {"hardstyle", "trance", "techno", "tech-house", "house", "drum-and-bass", "dubstep", "hardcore"},
+            {"hardstyle-com", "hardcore-com"},
+            {"beatport-top", "beatport-releases-top", "beatport-hype", "beatport-hard-dance",
+                    "beatport-hard-techno", "beatport-trance", "beatport-techno", "beatport-tech-house",
+                    "beatport-house", "beatport-drum-bass", "beatport-dubstep", "beatport-psy-trance",
+                    "beatport-melodic"},
+            {"traxsource-top", "traxsource-preorders"},
+            {"spotify-global", "spotify-global-weekly", "spotify-finland", "spotify-finland-weekly"},
+    };
+    private static final String[][] TL_LABELS = {
+            {"Global Top", "Pop", "Rap / Hip-Hop", "Rock", "Dance", "Electro", "R&B", "Alternative"},
+            {"Hardstyle", "Trance", "Techno", "Tech House", "House", "Drum & Bass", "Dubstep", "Hardcore"},
+            {"Hardstyle Top 100", "Hardcore Top 100"},
+            {"Beatport Top 100", "Top 100 Releases", "Hype Top 100", "Hard Dance / Hardcore",
+                    "Hard Techno", "Trance", "Techno", "Tech House", "House", "Drum & Bass", "Dubstep",
+                    "Psy-Trance", "Melodic House & Techno"},
+            {"Traxsource Top 100", "Pre-orders"},
+            {"Spotify Global", "Global Weekly", "Spotify Finland", "Finland Weekly"},
+    };
+    private String toplistsGroup = "deezer";
+    private String toplistsChart = "all";
+    private LinearLayout tlBody;
 
     private static final String[] GIG_WHEN = {"week", "month", "3m", "all"};
     private static final String[] GIG_WHERE = {"nearby", "fi", "nordics", "travel"};
@@ -154,6 +176,7 @@ public final class NdlbDiscoverFragment extends Fragment {
             return true;
         });
         searchRow.addView(go);
+        root.addView(buildTabBar());
         root.addView(searchRow);
         searchRowView = searchRow;
         // The box answers while you type (owner: "shitty search on discover" — it only ran on
@@ -180,23 +203,6 @@ public final class NdlbDiscoverFragment extends Fragment {
             }
         });
 
-        // Genre chips: one row, horizontally scrollable.
-        HorizontalScrollView chipScroll = new HorizontalScrollView(ctx);
-        LinearLayout chips = new LinearLayout(ctx);
-        chips.setOrientation(LinearLayout.HORIZONTAL);
-        for (String g : GENRES) {
-            TextView chip = new TextView(ctx);
-            chip.setText(g.equals("all") ? getString(R.string.ndlb_charts_all) : g);
-            chip.setTextSize(13f);
-            chip.setPadding(dp(10), dp(6), dp(10), dp(6));
-            chip.setTextColor(accent());
-            chip.setOnClickListener(v -> loadChart(g));
-            chips.addView(chip);
-        }
-        chipScroll.addView(chips);
-        root.addView(chipScroll);
-        chipScrollView = chipScroll;
-
         content = new LinearLayout(ctx);
         content.setOrientation(LinearLayout.VERTICAL);
         root.addView(content);
@@ -204,10 +210,60 @@ public final class NdlbDiscoverFragment extends Fragment {
             renderGigs();
         } else if ("djsets".equals(page)) {
             renderDjSets();
+        } else if ("toplists".equals(page)) {
+            renderTopLists();
         } else {
             loadFrontPage();
         }
         return scroll;
+    }
+
+    /**
+     * The tab bar of the Discover tab: Discover | Top Lists | DJ Sets | Gigs & Festivals.
+     * The genre chips row and the in-page "‹ Discover" back links were what made the old layout
+     * crowded; each screen now has one fixed way in and the tabs are the way back.
+     */
+    private HorizontalScrollView buildTabBar() {
+        HorizontalScrollView hs = new HorizontalScrollView(ctx);
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        String[] keys = {"discover", "toplists", "djsets", "gigs"};
+        String[] labels = {
+                getString(R.string.ndlb_tab_discover),
+                getString(R.string.ndlb_tab_toplists),
+                getString(R.string.ndlb_tab_djsets),
+                getString(R.string.ndlb_tab_gigs),
+        };
+        for (int i = 0; i < keys.length; i++) {
+            final String key = keys[i];
+            TextView t = new TextView(ctx);
+            t.setText(labels[i]);
+            t.setTextSize(15f);
+            t.setPadding(dp(12), dp(8), dp(12), dp(8));
+            t.setTag(key);
+            t.setTextColor(accent());
+            t.setOnClickListener(v -> {
+                if (!key.equals(page)) openPage(key);
+            });
+            row.addView(t);
+        }
+        hs.addView(row);
+        tabBar = row;
+        styleTabs();
+        return hs;
+    }
+
+    private void styleTabs() {
+        if (tabBar == null) return;
+        for (int i = 0; i < tabBar.getChildCount(); i++) {
+            View v = tabBar.getChildAt(i);
+            if (v instanceof TextView) {
+                boolean on = page.equals(v.getTag());
+                TextView tv = (TextView) v;
+                tv.setTypeface(tv.getTypeface(), on ? Typeface.BOLD : Typeface.NORMAL);
+                tv.setAlpha(on ? 1f : 0.65f);
+            }
+        }
     }
 
     @Override
@@ -508,7 +564,7 @@ public final class NdlbDiscoverFragment extends Fragment {
      */
     private void loadFrontPage() {
         if (TextUtils.isEmpty(NdlbSettings.INSTANCE.baseUrl(ctx))) return;
-        final String[] genres = {"all", "trance", "house", "techno", "dance", "tech-house"};
+        final String[] genres = {"all", "trance"};
         final int gen = pageGen;
         EXECUTOR.execute(() -> {
             final java.util.LinkedHashMap<String, NdlbChart> loaded = new java.util.LinkedHashMap<>();
@@ -555,7 +611,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                     LinearLayout head = row(c.getLabel() == null ? genre : c.getLabel(), "",
                             getString(R.string.ndlb_see_all));
                     TextView all = actionOf(head);
-                    if (all != null) all.setOnClickListener(v -> loadChart(genre));
+                    if (all != null) all.setOnClickListener(v -> openTopChart(genre));
                     content.addView(head);
                     int rank = 0;
                     for (NdlbChartItem it : c.getItems()) {
@@ -1231,40 +1287,6 @@ public final class NdlbDiscoverFragment extends Fragment {
 
     /* ---------- charts ---------- */
 
-    private void loadChart(final String genre) {
-        clear();
-        header(getString(R.string.ndlb_charts_loading));
-        final int gen = pageGen;
-        EXECUTOR.execute(() -> {
-            final NdlbOutcome<NdlbChart> out = NdlbApi.INSTANCE.charts(ctx, genre, 50);
-            onPage(gen, () -> {
-                if (destroyed) return;
-                clear();
-                NdlbChart chart = ok(out);
-                if (chart == null || chart.getItems() == null || chart.getItems().isEmpty()) {
-                    String why = NdlbUi.describe(out);
-                    if (chart == null && !why.isEmpty()) {
-                        // A failed chart read is retryable; never print the transport error as the
-                        // result text.
-                        TextView again = actionText(getString(R.string.ndlb_section_unavailable, genre, why));
-                        again.setTextSize(13f);
-                        again.setOnClickListener(v -> loadChart(genre));
-                        content.addView(again);
-                    } else {
-                        header(getString(R.string.ndlb_discover_no_hits));
-                    }
-                    return;
-                }
-                header(chart.getLabel() == null ? genre : chart.getLabel());
-                int rank = 0;
-                for (NdlbChartItem it : chart.getItems()) {
-                    rank++;
-                    content.addView(chartRow(rank, it));
-                }
-            });
-        });
-    }
-
     /** 6.5: album detail from `GET /release-group?mbid=` — cover, facts, Request, per-track Fetch. */
     private void showAlbum(final String albMbid, @Nullable final String title, final String artistName) {
         if (TextUtils.isEmpty(albMbid)) return;
@@ -1715,10 +1737,7 @@ public final class NdlbDiscoverFragment extends Fragment {
         clear();
         page = "djsets";
         refreshChrome();
-        LinearLayout head = row(getString(R.string.ndlb_djsets_title), "", getString(R.string.ndlb_gigs_back));
-        TextView back = actionOf(head);
-        if (back != null) back.setOnClickListener(v -> openPage("discover"));
-        content.addView(head);
+        content.addView(row(getString(R.string.ndlb_djsets_title), "", null));
 
         LinearLayout searchRow = new LinearLayout(ctx);
         searchRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -1882,7 +1901,7 @@ public final class NdlbDiscoverFragment extends Fragment {
 
     /* ---------- Gigs & Festivals (gigs service, CT 130) ---------- */
 
-    /** Switch the Discover tab between its pages ("discover" / "gigs" / "djsets") and redraw. */
+    /** Switch the Discover tab between its pages (discover / toplists / djsets / gigs) and redraw. */
     private void openPage(final String which) {
         page = which;
         refreshChrome();
@@ -1892,6 +1911,8 @@ public final class NdlbDiscoverFragment extends Fragment {
             renderGigs();
         } else if ("djsets".equals(which)) {
             renderDjSets();
+        } else if ("toplists".equals(which)) {
+            renderTopLists();
         } else {
             stopPreview();
             clear();
@@ -1899,12 +1920,103 @@ public final class NdlbDiscoverFragment extends Fragment {
         }
     }
 
-    /** The search field and the genre chips belong to the Discover landing page only. */
+    /** The search field belongs to the Discover landing page only; the tabs are always there. */
     private void refreshChrome() {
         int vis = "discover".equals(page) ? View.VISIBLE : View.GONE;
         if (searchRowView != null) searchRowView.setVisibility(vis);
-        if (chipScrollView != null) chipScrollView.setVisibility(vis);
+        styleTabs();
         if (backCb != null) backCb.setEnabled(!"discover".equals(page));
+    }
+
+    /* ---------- Top Lists page (every chart source the bridge carries) ---------- */
+
+    /** Group index that owns a chart key; -1 when unknown. */
+    private static int groupOfChart(final String key) {
+        for (int g = 0; g < TL_KEYS.length; g++) {
+            for (String k : TL_KEYS[g]) if (k.equals(key)) return g;
+        }
+        return -1;
+    }
+
+    /** Open the Top Lists page on a given chart (the landing page's "See all" lands here). */
+    private void openTopChart(final String key) {
+        int g = groupOfChart(key);
+        if (g >= 0) {
+            toplistsGroup = TL_GROUPS[g];
+            toplistsChart = key;
+        }
+        openPage("toplists");
+    }
+
+    private void renderTopLists() {
+        stopPreview();
+        clear();
+        page = "toplists";
+        refreshChrome();
+        content.addView(chipRow(TL_GROUPS, TL_GROUP_LABELS, toplistsGroup, k -> {
+            toplistsGroup = k;
+            int gi = 0;
+            for (int i = 0; i < TL_GROUPS.length; i++) if (TL_GROUPS[i].equals(k)) gi = i;
+            toplistsChart = TL_KEYS[gi][0];
+            renderTopLists();
+        }));
+        int gi = 0;
+        for (int i = 0; i < TL_GROUPS.length; i++) if (TL_GROUPS[i].equals(toplistsGroup)) gi = i;
+        final String[] keys = TL_KEYS[gi];
+        final String[] labels = TL_LABELS[gi];
+        boolean known = false;
+        for (String k : keys) if (k.equals(toplistsChart)) known = true;
+        if (!known) toplistsChart = keys[0];
+        content.addView(chipRow(keys, labels, toplistsChart, k -> {
+            toplistsChart = k;
+            renderTopLists();
+        }));
+        tlBody = new LinearLayout(ctx);
+        tlBody.setOrientation(LinearLayout.VERTICAL);
+        content.addView(tlBody);
+        TextView loading = new TextView(ctx);
+        loading.setText(getString(R.string.ndlb_charts_loading));
+        loading.setAlpha(0.6f);
+        loading.setTextSize(13f);
+        tlBody.addView(loading);
+        if (scrollView != null) scrollView.scrollTo(0, 0);
+        final String genre = toplistsChart;
+        final int gen = pageGen;
+        EXECUTOR.execute(() -> {
+            final NdlbOutcome<NdlbChart> out = NdlbApi.INSTANCE.charts(ctx, genre, 100);
+            onPage(gen, () -> {
+                if (destroyed || tlBody == null) return;
+                tlBody.removeAllViews();
+                NdlbChart chart = ok(out);
+                if (chart == null || chart.getItems() == null || chart.getItems().isEmpty()) {
+                    String why = NdlbUi.describe(out);
+                    if (chart == null && !why.isEmpty()) {
+                        // A chart that failed for a reason is never printed as "no hits".
+                        TextView again = actionText(getString(R.string.ndlb_section_unavailable, genre, why));
+                        again.setTextSize(13f);
+                        again.setOnClickListener(v -> renderTopLists());
+                        tlBody.addView(again);
+                    } else {
+                        TextView none = new TextView(ctx);
+                        none.setText(getString(R.string.ndlb_discover_no_hits));
+                        none.setAlpha(0.7f);
+                        tlBody.addView(none);
+                    }
+                    return;
+                }
+                TextView h = new TextView(ctx);
+                h.setText(chart.getLabel() == null ? genre : chart.getLabel());
+                h.setTextSize(16f);
+                h.setTypeface(h.getTypeface(), Typeface.BOLD);
+                h.setPadding(0, dp(12), 0, dp(4));
+                tlBody.addView(h);
+                int rank = 0;
+                for (NdlbChartItem it : chart.getItems()) {
+                    rank++;
+                    tlBody.addView(chartRow(rank, it));
+                }
+            });
+        });
     }
 
     /** One horizontally scrolling chip row; the picked key is bold accent, the rest muted. */
@@ -1935,10 +2047,8 @@ public final class NdlbDiscoverFragment extends Fragment {
         clear();
         page = "gigs";
         refreshChrome();
-        LinearLayout head = row(getString(R.string.ndlb_gigs_title), "", getString(R.string.ndlb_gigs_back));
-        TextView back = actionOf(head);
-        if (back != null) back.setOnClickListener(v -> openPage("discover"));
-        content.addView(head);
+        // The tab strip above is the way back now; the page keeps its title only.
+        content.addView(row(getString(R.string.ndlb_gigs_title), "", null));
         content.addView(chipRow(GIG_WHEN, new String[]{
                 getString(R.string.ndlb_gigs_when_week),
                 getString(R.string.ndlb_gigs_when_month),

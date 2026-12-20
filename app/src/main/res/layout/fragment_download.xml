@@ -12,6 +12,15 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content" />
 
+    <!-- Tracks fetched through the bridge (the Discover rows write them into ndlb_fetched);
+         upstream's own offline downloads are drawn below this section. -->
+    <LinearLayout
+        android:id="@+id/ndlb_downloads_container"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingHorizontal="16dp" />
+
     <ProgressBar
         android:id="@+id/loading_progress_bar"
         style="@style/Widget.AppCompat.ProgressBar.Horizontal"
