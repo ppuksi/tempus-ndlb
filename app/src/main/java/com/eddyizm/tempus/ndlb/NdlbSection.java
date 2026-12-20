@@ -60,7 +60,7 @@ public final class NdlbSection {
     private static final ExecutorService EXECUTOR = Executors.newFixedThreadPool(4);
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     /** Bumped by every render; an extras reply for an older render must not append again. */
-    private int pageGen;
+    private volatile int pageGen;
 
     private void onPage(final int gen, final Runnable r) {
         MAIN.post(() -> {
@@ -113,6 +113,8 @@ public final class NdlbSection {
     /** Call from the fragment's onDestroyView: late replies are dropped instead of touching views. */
     public void detach() {
         destroyed = true;
+        pageGen++;
+        NdlbApi.cancelPageReads();
     }
 
     /**
@@ -161,6 +163,8 @@ public final class NdlbSection {
         // every render is a new page generation: an extras reply started by the previous render
         // must not append to this one (double Top songs after two quick Requests)
         pageGen++;
+        // and reads that were for the previous render are aborted, not left to time out
+        NdlbApi.cancelPageReads();
         if (data != null && data.getArtist() != null) artistName = data.getArtist();
         if (data == null) {
             sector.setVisibility(View.GONE);
@@ -411,6 +415,7 @@ public final class NdlbSection {
         final int gen = pageGen;
         EXECUTOR.execute(() -> {
             final NdlbTopSongs top = okValue(NdlbApi.INSTANCE.topSongs(context, mbid, name, 10));
+            if (gen != pageGen) return;   // cancelled by a re-render: do not fire the next read
             final boolean wantAlbums = includeAlbums;
             final boolean haveMbid = !mbid.isEmpty();
             NdlbOutcome<NdlbArtistInfo> infoOutcome =

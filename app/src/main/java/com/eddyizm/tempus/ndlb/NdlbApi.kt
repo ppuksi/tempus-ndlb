@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.google.gson.Gson
 import com.google.gson.JsonParseException
+import okhttp3.Call
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -126,7 +127,7 @@ object NdlbApi {
             .header(TOKEN_HEADER, token)
             .post(body)
             .build()
-        return execute(request, NdlbRequestResult::class.java)
+        return execute(request, NdlbRequestResult::class.java, pageScoped = false)
     }
 
     fun requestDiscography(context: Context, artistId: String): NdlbOutcome<NdlbDiscographyResult> {
@@ -140,13 +141,17 @@ object NdlbApi {
             .header(TOKEN_HEADER, token)
             .post(body)
             .build()
-        return execute(request, NdlbDiscographyResult::class.java)
+        return execute(request, NdlbDiscographyResult::class.java, pageScoped = false)
     }
 
-    private fun <T> execute(request: Request, type: Class<T>): NdlbOutcome<T> {
+    private fun <T> execute(request: Request, type: Class<T>, pageScoped: Boolean = true): NdlbOutcome<T> {
         val path = request.url.encodedPath
+        val call = client.newCall(request)
+        // Only page-scoped GETs join this set (see cancelPageReads): POSTs and job polls must
+        // finish whatever the screen does.
+        if (pageScoped) pageReads.add(call)
         return try {
-            client.newCall(request).execute().use { response ->
+            call.execute().use { response ->
                 val text = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     // A refused POST (403) and the bridge's own 400/502 bodies are JSON; an HTML
@@ -164,8 +169,39 @@ object NdlbApi {
                 }
             }
         } catch (e: IOException) {
-            Log.d(TAG, "network error for $path: ${e.javaClass.simpleName}")
-            NdlbOutcome.Failed(e.javaClass.simpleName)
+            if (call.isCanceled()) {
+                // The page moved on and cancelPageReads() aborted this read: the reply is
+                // dropped by the caller's generation check, so the message never reaches a user.
+                Log.d(TAG, "cancelled (page moved on): $path")
+                NdlbOutcome.local("superseded")
+            } else {
+                Log.d(TAG, "network error for $path: ${e.javaClass.simpleName}")
+                NdlbOutcome.Failed(e.javaClass.simpleName)
+            }
+        } finally {
+            pageReads.remove(call)
+        }
+    }
+
+    /**
+     * Reads that belong to a screen. When the screen moves on (clear() / render() / onDestroyView)
+     * the page calls this, so a GET that is still hanging (a dead bridge, a 200 s /mixes yt-dlp
+     * call) does not hold a pool thread and does not queue the next page behind itself
+     * (cassandra, 2026-12-20 — `NdlbApi.execute` blocked for up to 200 s). POSTs and job polls
+     * are NOT in the set: a Request or a Fetch that was sent must finish even if the page is gone.
+     */
+    private val pageReads: MutableSet<Call> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    @JvmStatic
+    fun cancelPageReads() {
+        val it = pageReads.iterator()
+        while (it.hasNext()) {
+            val c = it.next()
+            it.remove()
+            try {
+                c.cancel()
+            } catch (ignored: java.lang.Exception) {
+            }
         }
     }
 
@@ -215,7 +251,7 @@ object NdlbApi {
         val url = "$base/request-artist".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
         val body = gson.toJson(mapOf("mbid" to mbid.trim())).toRequestBody(JSON.toMediaType())
         return execute(Request.Builder().url(url).header("Accept", JSON).header(TOKEN_HEADER, token)
-            .post(body).build(), NdlbArtistRequestResult::class.java)
+            .post(body).build(), NdlbArtistRequestResult::class.java, pageScoped = false)
     }
 
     /** Single-song Fetch: hands the pair to the Soulseek tracklane (202 -> job id, then poll). */
@@ -231,14 +267,14 @@ object NdlbApi {
         if (durationSec > 0.0) payload["duration"] = durationSec
         val body = gson.toJson(payload).toRequestBody(JSON.toMediaType())
         return execute(Request.Builder().url(url).header("Accept", JSON).header(TOKEN_HEADER, token)
-            .post(body).build(), NdlbTrackJob::class.java)
+            .post(body).build(), NdlbTrackJob::class.java, pageScoped = false)
     }
 
     fun trackJob(context: Context, id: String): NdlbOutcome<NdlbTrackJob> {
         val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
         val url = "$base/track/" + java.net.URLEncoder.encode(id.trim(), "UTF-8")
         val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
-        return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbTrackJob::class.java)
+        return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbTrackJob::class.java, pageScoped = false)
     }
 
     /* ---------- Discover tab endpoints (charts / search / remixes / mixes) ---------- */
@@ -320,7 +356,7 @@ object NdlbApi {
         val parsed = "$base/mix-fetch".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
         val body = gson.toJson(mapOf("id" to id.trim())).toRequestBody(JSON.toMediaType())
         return execute(Request.Builder().url(parsed).header("Accept", JSON)
-            .header("X-NDLB-Token", token).post(body).build(), NdlbMixJob::class.java)
+            .header("X-NDLB-Token", token).post(body).build(), NdlbMixJob::class.java, pageScoped = false)
     }
 
     /** `GET /mix-job?id=` — download state. */
@@ -328,7 +364,7 @@ object NdlbApi {
         val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
         val url = "$base/mix-job?id=" + java.net.URLEncoder.encode(id.trim(), "UTF-8")
         val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
-        return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbMixJob::class.java)
+        return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbMixJob::class.java, pageScoped = false)
     }
 
     /** `GET /lib-mixes?artist=` — the DJ sets already in the library for this artist. */

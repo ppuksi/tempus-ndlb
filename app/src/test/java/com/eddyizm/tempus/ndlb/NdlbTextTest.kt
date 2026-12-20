@@ -47,6 +47,16 @@ class NdlbTextTest {
     }
 
     @Test
+    fun baseTitleLeavesALeadingBracketAlone() {
+        // Documented rule (cassandra, 2026-12-20): only a bracket AFTER the first character is a
+        // remix qualifier. A title that starts with one keeps its text, so the base is never "" —
+        // and an empty base would match every remix title.
+        assertEquals("(intro) foo", NdlbText.baseTitle("(Intro) Foo"))
+        assertEquals("fire wire", NdlbText.baseTitle("Fire Wire (Club Mix)"))
+        assertEquals("fire wire", NdlbText.baseTitle("Fire Wire [Extended]"))
+    }
+
+    @Test
     fun fetchKeyIgnoresPaddingAndCaseOnBothScreens() {
         assertEquals(NdlbText.fetchKey("Cosmic Gate", "Fire Wire"), NdlbText.fetchKey(" cosmic gate ", "FIRE WIRE"))
         assertEquals("cosmic gate|fire wire", NdlbText.fetchKey("Cosmic Gate", "Fire Wire"))
