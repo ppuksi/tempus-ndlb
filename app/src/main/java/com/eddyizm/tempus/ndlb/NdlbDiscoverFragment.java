@@ -1488,10 +1488,11 @@ public final class NdlbDiscoverFragment extends Fragment {
 
     private void poll(final String jobId, final TextView action, final int attempt,
                       @Nullable final LinearLayout row) {
-        if (destroyed || attempt >= 40) {
+        if (destroyed || attempt >= 120) {   // 120 x 2.5 s = 5 min (a Fetch took 90 s on the emulator)
             if (!destroyed) {
                 action.setEnabled(true);
                 action.setText(getString(R.string.ndlb_fetch));
+                toast(getString(R.string.ndlb_fetch_slow));
             }
             return;
         }

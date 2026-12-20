@@ -87,7 +87,7 @@ public final class NdlbSection {
     /** Last /missing answer + whether albums were requested, so a retry can re-run loadExtras. */
     private NdlbMissing lastData;
     private boolean lastIncludeAlbums;
-    private static final int POLL_MAX = 40;
+    private static final int POLL_MAX = 120;   // 120 x 2.5 s = 5 min: one Fetch took 90 s on the emulator, a slower Soulseek search outlasts 100 s
 
     private static final class CacheEntry {
         final long at;
@@ -843,7 +843,9 @@ public final class NdlbSection {
             if (!destroyed) {
                 action.setEnabled(true);
                 action.setText(context.getString(R.string.ndlb_fetch));
-                toast(context.getString(R.string.ndlb_request_failed, "timed out"));
+                // The POST succeeded: the job is still running server-side, so do not claim the
+                // download failed just because the poll ran out.
+                toast(context.getString(R.string.ndlb_fetch_slow));
             }
             return;
         }
