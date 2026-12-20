@@ -767,10 +767,11 @@ public final class NdlbDiscoverFragment extends Fragment {
         if (!TextUtils.isEmpty(it.getPreview()) || !TextUtils.isEmpty(it.getDeezerId())) {
             TextView pv = actionText(getString(R.string.ndlb_preview));
             pv.setTextSize(12f);
+            pv.setTextColor(NEUTRAL_INK);  // "that gray play button" (owner) beside the golden ▶
             pv.setOnClickListener(v -> previewChartItem(it, pv));
             r.addView(pv);
         }
-        TextView act = actionText(getString(R.string.ndlb_fetch));
+        TextView act = dlAction();
         r.addView(act);
         boolean inLib = Boolean.TRUE.equals(it.getOwned()) || isFetched(artist, title);
         if (TextUtils.isEmpty(artist) || TextUtils.isEmpty(title)) {
@@ -835,10 +836,11 @@ public final class NdlbDiscoverFragment extends Fragment {
         if (!TextUtils.isEmpty(it.getPreview()) || !TextUtils.isEmpty(it.getDeezerId())) {
             TextView pv = actionText(getString(R.string.ndlb_preview));
             pv.setTextSize(12f);
+            pv.setTextColor(NEUTRAL_INK);  // "that gray play button" (owner) beside the golden ▶
             pv.setOnClickListener(v -> previewChartItem(it, pv));
             r.addView(pv);
         }
-        TextView act = actionText(getString(R.string.ndlb_fetch));
+        TextView act = dlAction();
         r.addView(act);
         final String artist = it.getArtist() == null ? "" : it.getArtist();
         final String title = it.getTitle() == null ? "" : it.getTitle();
@@ -885,6 +887,87 @@ public final class NdlbDiscoverFragment extends Fragment {
         t.setTextColor(accent());
         t.setPadding(dp(10), dp(6), dp(6), dp(6));
         return t;
+    }
+
+    private static final int GOLD_TOP = 0xFFF6D365;
+    private static final int GOLD_BOT = 0xFFD99A1E;
+    private static final int GOLD_INK = 0xFF241A00;
+    /** Neutral grey for the Preview text and the download icon (the golden play is the accent). */
+    private static final int NEUTRAL_INK = 0xFF9AA0A6;
+
+    /** Round golden play button background — the desktop library play button's gradient. */
+    private android.graphics.drawable.GradientDrawable goldBg() {
+        android.graphics.drawable.GradientDrawable g =
+                new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[]{GOLD_TOP, GOLD_BOT});
+        g.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        g.setStroke(dp(1), GOLD_BOT);
+        int s = dp(28);
+        g.setSize(s, s);
+        return g;
+    }
+
+    /** Paint an action TextView as the golden round ▶ (owner, 2026-12-20: "golden play button").
+     *  The triangle is the app's own ic_play vector tinted dark — the "▶" character renders as a
+     *  colour emoji on Android (blue square) and sat on the gold circle like a sticker. */
+    private void paintGoldPlay(final TextView act) {
+        act.setBackground(goldBg());
+        act.setAlpha(1f);
+        act.setText("");
+        act.setGravity(Gravity.CENTER);
+        android.graphics.drawable.Drawable d = ctx.getDrawable(R.drawable.ic_play);
+        if (d != null) {
+            int s = dp(14);
+            d = d.mutate();
+            d.setTint(GOLD_INK);
+            d.setBounds(0, 0, s, s);
+        }
+        act.setCompoundDrawablesWithIntrinsicBounds(null, null, null, null);
+        act.setCompoundDrawables(d, null, null, null);  // plain setCompoundDrawables honours the bounds
+        act.setMinWidth(dp(32));
+        act.setMinHeight(dp(32));
+        act.setPadding(dp(9), dp(4), dp(9), dp(4));
+        act.setContentDescription(getString(R.string.ndlb_play));
+    }
+
+    /** The Fetch action as a small download icon instead of the word (owner, 2026-12-20: "instead
+     *  of saying fetch there is small dl icon there which turns to golden play button then").
+     *  paintGoldPlay() swaps it for the golden ▶ once the track is in the library. */
+    private TextView dlAction() {
+        TextView t = actionText("");
+        t.setPadding(dp(12), dp(6), dp(4), dp(6));
+        t.setContentDescription(getString(R.string.ndlb_fetch));
+        t.setCompoundDrawables(dlDrawable(), null, null, null);
+        return t;
+    }
+
+    /** ic_download in neutral grey, 22dp. */
+    private android.graphics.drawable.Drawable dlDrawable() {
+        android.graphics.drawable.Drawable d = ctx.getDrawable(R.drawable.ic_download);
+        if (d != null) {
+            int s = dp(22);
+            d = d.mutate();
+            d.setTint(NEUTRAL_INK);
+            d.setBounds(0, 0, s, s);
+        }
+        return d;
+    }
+
+    /** In flight: the icon stays, a "…" beside it, dimmed. */
+    private void markFetching(final TextView act) {
+        act.setEnabled(false);
+        act.setAlpha(0.5f);
+        act.setText("…");
+    }
+
+    /** Back to the download icon (fetch failed, timed out or the job vanished). */
+    private void resetFetchAction(final TextView act) {
+        act.setEnabled(true);
+        act.setAlpha(1f);
+        act.setText("");
+        act.setBackground(null);
+        act.setCompoundDrawables(dlDrawable(), null, null, null);
     }
 
     private TextView header(String text) {
@@ -1245,7 +1328,7 @@ public final class NdlbDiscoverFragment extends Fragment {
             for (final NdlbTopSong s : top.getSongs()) {
                 final String st = s.getTitle() == null ? "" : s.getTitle();
                 LinearLayout r = row(st, s.getAlbum(), null);
-                TextView act = actionText(getString(R.string.ndlb_fetch));
+                TextView act = dlAction();
                 r.addView(act);
                 final boolean owned = Boolean.TRUE.equals(s.getOwned()) || isFetched(name, st);
                 if (owned) {
@@ -1383,11 +1466,10 @@ public final class NdlbDiscoverFragment extends Fragment {
                                 : String.format("%d:%02d", t.getLengthMs() / 60000, (t.getLengthMs() / 1000) % 60);
                         LinearLayout r = row(num + (t.getTitle() == null ? "" : t.getTitle()), len, null);
                         final String tt = t.getTitle() == null ? "" : t.getTitle();
-                        TextView act = actionText(getString(R.string.ndlb_fetch));
+                        TextView act = dlAction();
                         r.addView(act);
                         if (Boolean.TRUE.equals(t.getOwned()) || isFetched(artistName, tt)) {
-                            act.setText(getString(R.string.ndlb_play));
-                            act.setTextColor(accent());
+                            paintGoldPlay(act);
                             act.setOnClickListener(v -> playSong(artistName, tt));
                         } else if (canPost()) {
                             act.setOnClickListener(v -> fetchTrack(artistName, tt, act, null,
@@ -1903,8 +1985,7 @@ public final class NdlbDiscoverFragment extends Fragment {
 
     /** Make a row + its action Play: the action, the title and the row itself all play it. */
     private void bindPlayable(final LinearLayout r, final TextView act, final String artist, final String title) {
-        act.setText(getString(R.string.ndlb_play));
-        act.setTextColor(accent());
+        paintGoldPlay(act);  // golden ▶ in place of the download icon
         act.setEnabled(true);
         act.setOnClickListener(v -> playSong(artist, title));
         r.setOnClickListener(v -> playSong(artist, title));
@@ -1921,8 +2002,7 @@ public final class NdlbDiscoverFragment extends Fragment {
 
     private void fetchTrack(final String artist, final String title, final TextView action,
                             @Nullable final LinearLayout row, final double wantSec) {
-        action.setEnabled(false);
-        action.setText(getString(R.string.ndlb_fetching));
+        markFetching(action);
         final int gen = pageGen;
         EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbTrackJob> out = NdlbApi.INSTANCE.track(ctx, artist, title, wantSec);
@@ -1933,8 +2013,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                     markFetched(artist, title);
                     if (row != null) bindPlayable(row, action, artist, title);
                     else {
-                        action.setText(getString(R.string.ndlb_play));
-                        action.setTextColor(accent());
+                        paintGoldPlay(action);
                         action.setOnClickListener(v -> playSong(artist, title));
                     }
                     toastPlayable(getString(R.string.ndlb_fetched_as, landedName(job, title)),
@@ -1945,8 +2024,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                     poll(job.getId(), action, 0, row);
                     return;
                 }
-                action.setEnabled(true);
-                action.setText(getString(R.string.ndlb_fetch));
+                resetFetchAction(action);
                 toast(getString(R.string.ndlb_request_failed, NdlbUi.describe(out)));
             });
         });
@@ -1956,8 +2034,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                       @Nullable final LinearLayout row) {
         if (destroyed || attempt >= 120) {   // 120 x 2.5 s = 5 min (a Fetch took 90 s on the emulator)
             if (!destroyed) {
-                action.setEnabled(true);
-                action.setText(getString(R.string.ndlb_fetch));
+                resetFetchAction(action);
                 toast(getString(R.string.ndlb_fetch_slow));
             }
             return;
@@ -1971,8 +2048,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                 NdlbTrackJob job = ok(out);
                 if (job == null) {
                     if (NdlbOutcome.isNotFound(out)) {
-                        action.setEnabled(true);
-                        action.setText(getString(R.string.ndlb_fetch));
+                        resetFetchAction(action);
                         return;
                     }
                     poll(jobId, action, attempt + 1, row);
@@ -1988,13 +2064,12 @@ public final class NdlbDiscoverFragment extends Fragment {
                             () -> playSong(job.getArtist() == null ? "" : job.getArtist(),
                                     job.getTitle() == null ? "" : job.getTitle()));
                 } else if (job.isTerminal()) {
-                    action.setEnabled(true);
-                    action.setText(getString(R.string.ndlb_fetch));
+                    resetFetchAction(action);
                     toast(getString(R.string.ndlb_request_failed,
                             job.getError() != null ? job.getError() : String.valueOf(job.getStatus())));
                 } else {
                     String st = job.getStatus() == null ? "" : job.getStatus();
-                    action.setText(st.isEmpty() ? getString(R.string.ndlb_fetching)
+                    action.setText(st.isEmpty() ? "…"
                             : (st.substring(0, 1).toUpperCase() + st.substring(1) + "…"));
                     poll(jobId, action, attempt + 1, row);
                 }
