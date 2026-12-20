@@ -83,7 +83,7 @@ public final class NdlbDiscoverFragment extends Fragment {
     private NdlbArtistHit lastArtist;
     private TextView previewNow;
 
-    /* ---------- page chrome + Gigs page state (the gigs service lives on CT 130) ---------- */
+    /* ---------- page chrome + Gigs page state (the gigs service has its own base URL) ---------- */
 
     /** Which screen of the Discover tab is showing: discover / toplists / djsets / gigs. */
     private String page = "discover";
@@ -598,7 +598,7 @@ public final class NdlbDiscoverFragment extends Fragment {
      * chart in Top Lists, then the rails (gigs, DJ sets, New & fresh, Just added).
      *
      * Second pass: the charts draw first and the rails are fetched in a second task. The gigs
-     * service is another host (CT 130); a missing one costs a full connectTimeout and made the whole
+     * service is another host; a missing one costs a full connectTimeout and made the whole
      * landing blank until it gave up (cassandra D2, 2026-12-20).
      */
     private void loadFrontPage() {
@@ -2382,7 +2382,7 @@ public final class NdlbDiscoverFragment extends Fragment {
         });
     }
 
-    /* ---------- Gigs & Festivals (gigs service, CT 130) ---------- */
+    /* ---------- Gigs & Festivals (gigs service) ---------- */
 
     /** Switch the Discover tab between its pages (discover / toplists / djsets / gigs) and redraw. */
     private void openPage(final String which) {

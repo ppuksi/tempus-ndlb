@@ -349,7 +349,7 @@ data class NdlbLibMixes(
     val count: Int? = null,
 )
 
-/* ---------- Gigs & Festivals (the gigs service on CT 130, its own base URL) ---------- */
+/* ---------- Gigs & Festivals (the gigs service, its own base URL) ---------- */
 
 data class NdlbGigVenue(
     val name: String? = null,
