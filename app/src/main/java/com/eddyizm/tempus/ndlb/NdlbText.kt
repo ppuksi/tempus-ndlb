@@ -32,6 +32,15 @@ object NdlbText {
     }
 
     /**
+     * The key a landed Fetch is remembered under in the prefs set, shared by the artist section
+     * and the Discover tab (the two used to compute it differently: `"a | t"` vs `"a|t"` when a
+     * credit had padding, so a track fetched on one screen showed Fetch on the other).
+     */
+    @JvmStatic
+    fun fetchKey(artist: String?, title: String?): String =
+        (artist ?: "").trim().lowercase() + "|" + (title ?: "").trim().lowercase()
+
+    /**
      * The artist hit whose name is EXACTLY this name (case/accent folded), or null.
      *
      * Never "the top hit": MusicBrainz answers near-hits first, and a wrong artist here means a

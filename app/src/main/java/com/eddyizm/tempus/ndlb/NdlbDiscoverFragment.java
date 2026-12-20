@@ -57,6 +57,21 @@ public final class NdlbDiscoverFragment extends Fragment {
      */
     private static final ExecutorService EXECUTOR = Executors.newFixedThreadPool(4);
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    /** Bumped by every page change; a reply that belongs to an older page must not draw on it. */
+    private int pageGen;
+
+    /**
+     * A main-thread continuation that only runs while the page it was started for is still the
+     * current one. Without it a slow reply (a yt-dlp mix search, a MusicBrainz album) appended its
+     * rows to whatever page the user had moved on to — on the emulator the Trance chart ended up
+     * with the Blueprint album tracklist glued under row 50.
+     */
+    private void onPage(final int gen, final Runnable r) {
+        MAIN.post(() -> {
+            if (destroyed || gen != pageGen) return;
+            r.run();
+        });
+    }
     private static final String[] GENRES = {
             "all", "trance", "dance", "house", "tech-house", "techno", "electro", "hardstyle",
             "drum-and-bass", "dubstep", "hardcore", "pop", "rock", "rap", "rnb", "alternative",
@@ -276,9 +291,10 @@ public final class NdlbDiscoverFragment extends Fragment {
             return;
         }
         action.setText(getString(R.string.ndlb_discover_searching));
+        final int gen = pageGen;
         EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbPreview> out = NdlbApi.INSTANCE.freshPreview(ctx, deezerId);
-            MAIN.post(() -> {
+            onPage(gen, () -> {
                 if (destroyed) return;
                 NdlbPreview pv = ok(out);
                 String url = pv != null && !TextUtils.isEmpty(pv.getPreview()) ? pv.getPreview() : embedded;
@@ -337,14 +353,14 @@ public final class NdlbDiscoverFragment extends Fragment {
         if (TextUtils.isEmpty(title)) return false;
         java.util.Set<String> set = ctx.getSharedPreferences(PREF_FETCHED, Context.MODE_PRIVATE)
                 .getStringSet("keys", null);
-        return set != null && set.contains((artist + "|" + title).trim().toLowerCase());
+        return set != null && set.contains(NdlbText.fetchKey(artist, title));
     }
 
     private void markFetched(String artist, String title) {
         if (TextUtils.isEmpty(title)) return;
         android.content.SharedPreferences prefs = ctx.getSharedPreferences(PREF_FETCHED, Context.MODE_PRIVATE);
         java.util.Set<String> set = new java.util.HashSet<>(prefs.getStringSet("keys", new java.util.HashSet<>()));
-        set.add((artist + "|" + title).trim().toLowerCase());
+        set.add(NdlbText.fetchKey(artist, title));
         prefs.edit().putStringSet("keys", new java.util.HashSet<>(set)).apply();
     }
 
@@ -396,6 +412,7 @@ public final class NdlbDiscoverFragment extends Fragment {
     private void playSong(final String artist, final String title) {
         if (TextUtils.isEmpty(title)) return;
         stopPreview();   // one audio feed at a time, in both directions
+        final int gen = pageGen;
         EXECUTOR.execute(() -> {
             com.eddyizm.tempus.subsonic.models.Child found = null;
             // A freshly fetched file takes a moment for Navidrome to index, so the first search
@@ -413,7 +430,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                 found = searchOwnSong(artist, title);
             }
             final com.eddyizm.tempus.subsonic.models.Child song = found;
-            MAIN.post(() -> {
+            onPage(gen, () -> {
                 if (destroyed) return;
                 if (song == null) {
                     toast(getString(R.string.ndlb_play_not_found, title));
@@ -438,6 +455,7 @@ public final class NdlbDiscoverFragment extends Fragment {
     private void loadFrontPage() {
         if (TextUtils.isEmpty(NdlbSettings.INSTANCE.baseUrl(ctx))) return;
         final String[] genres = {"all", "trance", "house", "techno", "dance", "tech-house"};
+        final int gen = pageGen;
         EXECUTOR.execute(() -> {
             final java.util.LinkedHashMap<String, NdlbChart> loaded = new java.util.LinkedHashMap<>();
             final java.util.concurrent.atomic.AtomicReference<String> why =
@@ -451,7 +469,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                     why.set(NdlbUi.describe(out));
                 }
             }
-            MAIN.post(() -> {
+            onPage(gen, () -> {
                 if (destroyed || content.getChildCount() > 0) return;
                 if (loaded.isEmpty()) {
                     // Every chart call failed (bridge down, no route to it): say so with a
@@ -564,9 +582,10 @@ public final class NdlbDiscoverFragment extends Fragment {
     /** Look an artist up by name (MB artist search) and open the first real hit. */
     private void openArtistByName(final String artistName) {
         if (TextUtils.isEmpty(artistName)) return;
+        final int gen = pageGen;
         EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbSearchResult> out = NdlbApi.INSTANCE.searchArtists(ctx, artistName, 5);
-            MAIN.post(() -> {
+            onPage(gen, () -> {
                 if (destroyed) return;
                 NdlbSearchResult r = ok(out);
                 if (r == null || r.getArtists() == null || r.getArtists().isEmpty()) {
@@ -650,6 +669,7 @@ public final class NdlbDiscoverFragment extends Fragment {
     }
 
     private void clear() {
+        pageGen++;
         // A page wipe must also kill a preview that is still preparing/playing, or the prepare
         // completes into start() with no Stop control left on screen (cassandra N1, 2026-12-19).
         stopPreview();
@@ -739,10 +759,11 @@ public final class NdlbDiscoverFragment extends Fragment {
             clear();
             header(getString(R.string.ndlb_discover_searching));
         }
+        final int gen = pageGen;
         EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbSearchResult> out = NdlbApi.INSTANCE.searchArtists(ctx, q, 8);
             final NdlbOutcome<NdlbTrackSearch> tracks = NdlbApi.INSTANCE.searchTracks(ctx, q, 12);
-            MAIN.post(() -> {
+            onPage(gen, () -> {
                 if (destroyed) return;
                 if (auto && !q.equals(pendingTypeFetch)) return; // a newer keystroke won
                 clear();
@@ -814,19 +835,20 @@ public final class NdlbDiscoverFragment extends Fragment {
         // not hold the albums and top songs hostage for a 150 s read timeout (cassandra, 2026-12-19).
         final boolean refreshNow = forceArtistRefresh;
         forceArtistRefresh = false;
+        final int gen = pageGen;
         EXECUTOR.execute(() -> {
             // Cache-first on a normal open (the bridge holds the discography for days); only a tap
             // on the partial/unavailable notice forces a refresh, because that cached answer is
             // exactly what we are trying to replace (cassandra, .21 and .22 audits).
             final NdlbOutcome<NdlbArtistInfo> artOut = NdlbApi.INSTANCE.artistInfo(ctx, mbid, refreshNow);
-            MAIN.post(() -> {
+            onPage(gen, () -> {
                 if (destroyed) return;
                 renderAlbums(mbid, name, artOut);
             });
         });
         EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbTopSongs> topOut = NdlbApi.INSTANCE.topSongs(ctx, mbid, name, 10);
-            MAIN.post(() -> {
+            onPage(gen, () -> {
                 if (destroyed) return;
                 if (ok(topOut) == null) {
                     android.util.Log.w(TAG, "top songs failed: " + NdlbUi.describe(topOut));
@@ -838,7 +860,7 @@ public final class NdlbDiscoverFragment extends Fragment {
             // Library mixes: the sets already tagged in Navidrome (vera, 2026-12-19 — a mix is an
             // album under the DJ once ALBUMARTIST is the DJ and the genre says DJ Mix).
             final NdlbOutcome<NdlbLibMixes> libOut = NdlbApi.INSTANCE.libMixes(ctx, name, 10);
-            MAIN.post(() -> {
+            onPage(gen, () -> {
                 if (destroyed) return;
                 NdlbLibMixes lm = ok(libOut);
                 if (lm != null && lm.getItems() != null && !lm.getItems().isEmpty()) {
@@ -848,7 +870,7 @@ public final class NdlbDiscoverFragment extends Fragment {
         });
         EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbMixes> mixOut = NdlbApi.INSTANCE.mixes(ctx, name, MIX_PAGE);
-            MAIN.post(() -> {
+            onPage(gen, () -> {
                 if (destroyed) return;
                 NdlbMixes mixes = ok(mixOut);
                 if (mixes != null && mixes.getItems() != null && !mixes.getItems().isEmpty()) {
@@ -991,9 +1013,10 @@ public final class NdlbDiscoverFragment extends Fragment {
 
     private void requestAlbum(final String albumMbid, final TextView action) {
         action.setEnabled(false);
+        final int gen = pageGen;
         EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbRequestResult> out = NdlbApi.INSTANCE.requestAlbum(ctx, albumMbid);
-            MAIN.post(() -> {
+            onPage(gen, () -> {
                 if (destroyed) return;
                 if (out instanceof NdlbOutcome.Ok) {
                     action.setText(getString(R.string.ndlb_requested));
@@ -1011,9 +1034,10 @@ public final class NdlbDiscoverFragment extends Fragment {
 
     private void requestAll(final String mbid, final TextView action) {
         action.setEnabled(false);
+        final int gen = pageGen;
         EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbArtistRequestResult> out = NdlbApi.INSTANCE.requestArtist(ctx, mbid);
-            MAIN.post(() -> {
+            onPage(gen, () -> {
                 if (destroyed) return;
                 NdlbArtistRequestResult r = ok(out);
                 if (r != null) {
@@ -1042,9 +1066,10 @@ public final class NdlbDiscoverFragment extends Fragment {
     private void loadChart(final String genre) {
         clear();
         header(getString(R.string.ndlb_charts_loading));
+        final int gen = pageGen;
         EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbChart> out = NdlbApi.INSTANCE.charts(ctx, genre, 50);
-            MAIN.post(() -> {
+            onPage(gen, () -> {
                 if (destroyed) return;
                 clear();
                 NdlbChart chart = ok(out);
@@ -1081,9 +1106,10 @@ public final class NdlbDiscoverFragment extends Fragment {
         if (lastArtist != null) back.setOnClickListener(v -> showArtist(lastArtist));
         content.addView(back);
         header(title == null ? "" : title);
+        final int gen = pageGen;
         EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbReleaseGroup> out = NdlbApi.INSTANCE.releaseGroup(ctx, albMbid);
-            MAIN.post(() -> {
+            onPage(gen, () -> {
                 if (destroyed) return;
                 NdlbReleaseGroup rg = ok(out);
                 if (rg == null || rg.getAlbum() == null) {
@@ -1222,9 +1248,10 @@ public final class NdlbDiscoverFragment extends Fragment {
     private void loadMoreMixes(final String artistName, final TextView more) {
         more.setEnabled(false);
         more.setText(getString(R.string.ndlb_discover_searching));
+        final int gen = pageGen;
         EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbMixes> out = NdlbApi.INSTANCE.mixes(ctx, artistName, MIX_MORE);
-            MAIN.post(() -> {
+            onPage(gen, () -> {
                 if (destroyed) return;
                 NdlbMixes mixes = ok(out);
                 if (mixes == null || mixes.getItems() == null || mixes.getItems().isEmpty()) {
@@ -1269,9 +1296,10 @@ public final class NdlbDiscoverFragment extends Fragment {
             fillMix(box, line, vid, cached, m);
             return;
         }
+        final int gen = pageGen;
         EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbMixMeta> out = NdlbApi.INSTANCE.mixMeta(ctx, vid);
-            MAIN.post(() -> {
+            onPage(gen, () -> {
                 if (destroyed) return;
                 NdlbMixMeta meta = ok(out);
                 if (meta == null) {
@@ -1333,9 +1361,10 @@ public final class NdlbDiscoverFragment extends Fragment {
     private void fetchMix(final String vid, final TextView button) {
         button.setEnabled(false);
         button.setText(getString(R.string.ndlb_mix_downloading));
+        final int gen = pageGen;
         EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbMixJob> out = NdlbApi.INSTANCE.mixFetch(ctx, vid);
-            MAIN.post(() -> {
+            onPage(gen, () -> {
                 if (destroyed) return;
                 NdlbMixJob job = ok(out);
                 if (job == null) {
@@ -1366,9 +1395,10 @@ public final class NdlbDiscoverFragment extends Fragment {
             button.setText(getString(R.string.ndlb_mix_download));
             return;
         }
+        final int gen = pageGen;
         MAIN.postDelayed(() -> EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbMixJob> out = NdlbApi.INSTANCE.mixJob(ctx, vid);
-            MAIN.post(() -> {
+            onPage(gen, () -> {
                 if (destroyed) return;
                 NdlbMixJob job = ok(out);
                 if (job != null && "done".equals(job.getStatus())) {
@@ -1424,9 +1454,10 @@ public final class NdlbDiscoverFragment extends Fragment {
                             @Nullable final LinearLayout row, final double wantSec) {
         action.setEnabled(false);
         action.setText(getString(R.string.ndlb_fetching));
+        final int gen = pageGen;
         EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbTrackJob> out = NdlbApi.INSTANCE.track(ctx, artist, title, wantSec);
-            MAIN.post(() -> {
+            onPage(gen, () -> {
                 if (destroyed) return;
                 NdlbTrackJob job = ok(out);
                 if (job != null && (Boolean.TRUE.equals(job.getAlready()) || "done".equals(job.getStatus()))) {
@@ -1461,9 +1492,10 @@ public final class NdlbDiscoverFragment extends Fragment {
             }
             return;
         }
+        final int gen = pageGen;
         MAIN.postDelayed(() -> EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbTrackJob> out = NdlbApi.INSTANCE.trackJob(ctx, jobId);
-            MAIN.post(() -> {
+            onPage(gen, () -> {
                 if (destroyed) return;
                 NdlbTrackJob job = ok(out);
                 if (job == null) {

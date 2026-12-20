@@ -47,6 +47,13 @@ class NdlbTextTest {
     }
 
     @Test
+    fun fetchKeyIgnoresPaddingAndCaseOnBothScreens() {
+        assertEquals(NdlbText.fetchKey("Cosmic Gate", "Fire Wire"), NdlbText.fetchKey(" cosmic gate ", "FIRE WIRE"))
+        assertEquals("cosmic gate|fire wire", NdlbText.fetchKey("Cosmic Gate", "Fire Wire"))
+        assertEquals("|", NdlbText.fetchKey(null, null))
+    }
+
+    @Test
     fun describeNeverShowsATransportClassOrABare5xx() {
         assertEquals("", NdlbUi.describe(NdlbOutcome.Ok("x")))
         assertEquals("bridge not answering", NdlbUi.describe(NdlbOutcome.Failed("SocketTimeoutException", 0)))
