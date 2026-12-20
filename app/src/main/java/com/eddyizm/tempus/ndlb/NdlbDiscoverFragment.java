@@ -653,48 +653,22 @@ public final class NdlbDiscoverFragment extends Fragment {
                 }
                 EXECUTOR.execute(() -> {
                     if (gen != pageGen) return;
-                    final NdlbOutcome<NdlbGigsResponse> gigsOut = NdlbApi.INSTANCE.gigsEvents(
-                            ctx, isoDay(0), isoDay(90), "date", null, null, null, false, 5, 0);
-                    if (gen != pageGen) return;
+                    // Gigs live in their own tab only; the landing keeps DJ sets + New & fresh.
                     final NdlbOutcome<NdlbDjSets> setsOut = NdlbApi.INSTANCE.djSets(ctx, 4);
                     final NdlbOutcome<NdlbLatest> latestOut = NdlbApi.INSTANCE.latest(ctx, 6);
-                    final NdlbOutcome<NdlbRecent> recentOut = NdlbApi.INSTANCE.recent(ctx, 5);
                     onPage(gen, () -> {
                         if (destroyed) return;
-                        renderRails(gigsOut, setsOut, latestOut, recentOut);
+                        renderRails(setsOut, latestOut);
                     });
                 });
             });
         });
     }
 
-    /** The landing page rails, drawn after the charts (see loadFrontPage). */
-    private void renderRails(final NdlbOutcome<NdlbGigsResponse> gigsOut,
-                             final NdlbOutcome<NdlbDjSets> setsOut,
-                             final NdlbOutcome<NdlbLatest> latestOut,
-                             final NdlbOutcome<NdlbRecent> recentOut) {
-        // Gigs & Festivals rail: the gigs service is its own host (CT 130). A dead service
-        // says so; it never reads as "no gigs in your area".
-        final NdlbGigsResponse gigsResp = ok(gigsOut);
-        if (gigsResp != null && gigsResp.getEvents() != null && !gigsResp.getEvents().isEmpty()) {
-            LinearLayout gh = row(getString(R.string.ndlb_gigs_title), "",
-                    getString(R.string.ndlb_see_all));
-            TextView ga = actionOf(gh);
-            if (ga != null) ga.setOnClickListener(v -> openPage("gigs"));
-            content.addView(gh);
-            int shown = 0;
-            for (NdlbGigEvent ge : gigsResp.getEvents()) {
-                if (shown++ >= 5) break;
-                content.addView(gigRow(ge));
-            }
-        } else if (gigsResp == null) {
-            TextView gfail = actionText(getString(R.string.ndlb_section_unavailable,
-                    getString(R.string.ndlb_gigs_title), NdlbUi.describe(gigsOut, "gigs service")));
-            gfail.setTextSize(13f);
-            gfail.setOnClickListener(v -> openPage("gigs"));
-            content.addView(gfail);
-        }
-
+    /** The landing page rails, drawn after the charts (see loadFrontPage): DJ sets + New & fresh.
+     *  Gigs have their own tab; "Just added to your library" moved to the Downloads tab front. */
+    private void renderRails(final NdlbOutcome<NdlbDjSets> setsOut,
+                             final NdlbOutcome<NdlbLatest> latestOut) {
         // DJ sets rail: the library sets (same list the DJ sets page shows in full).
         final NdlbDjSets sets = ok(setsOut);
         if (sets != null && sets.getItems() != null && !sets.getItems().isEmpty()) {
@@ -747,27 +721,6 @@ public final class NdlbDiscoverFragment extends Fragment {
             }
         }
 
-        // Just added: the newest albums in the library (tap opens the artist page).
-        final NdlbRecent recent = ok(recentOut);
-        if (recent != null && recent.getAlbums() != null && !recent.getAlbums().isEmpty()) {
-            content.addView(row(getString(R.string.ndlb_recent_title), "", null));
-            int shown = 0;
-            for (NdlbRecentAlbum ra : recent.getAlbums()) {
-                if (shown++ >= 5) break;
-                StringBuilder sub = new StringBuilder();
-                if (!TextUtils.isEmpty(ra.getArtist())) sub.append(ra.getArtist());
-                if (ra.getSongCount() != null && ra.getSongCount() > 1) {
-                    sub.append(sub.length() > 0 ? " · " : "").append(ra.getSongCount()).append(" tracks");
-                }
-                if (ra.getYear() != null && ra.getYear() > 0) {
-                    sub.append(sub.length() > 0 ? " · " : "").append(ra.getYear());
-                }
-                LinearLayout r = row(nz(ra.getTitle()), sub.toString(), null);
-                final String rartist = nz(ra.getArtist());
-                r.setOnClickListener(v -> openArtistByName(rartist));
-                content.addView(r);
-            }
-        }
     }
 
     /** The Artists section: name, type · country · disambiguation, face, tap opens the artist. */
@@ -960,6 +913,7 @@ public final class NdlbDiscoverFragment extends Fragment {
             typeSearch = null;
         }
         pendingTypeFetch = "";
+        libSetBody = null;
         content.removeAllViews();
     }
 
@@ -2105,7 +2059,7 @@ public final class NdlbDiscoverFragment extends Fragment {
         final int gen = pageGen;
         EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbShows> shOut = NdlbApi.INSTANCE.shows(ctx);
-            final NdlbOutcome<NdlbDjSets> dsOut = NdlbApi.INSTANCE.djSets(ctx, 40);
+            final NdlbOutcome<NdlbDjSets> dsOut = NdlbApi.INSTANCE.djSets(ctx, 200);
             onPage(gen, () -> {
                 if (destroyed) return;
                 renderShowSection(ok(shOut), shOut);
@@ -2161,6 +2115,17 @@ public final class NdlbDiscoverFragment extends Fragment {
         }
     }
 
+    /**
+     * Library mixes section: a small search over /dj-sets (name or artist, live filter) and
+     * LIB_SET_PAGE rows per page with a "Show more mixes" button. /dj-sets answers all the sets
+     * the library holds (47 on 2026-12-20, ~16 KB for limit=200), so the filtering is local.
+     */
+    private static final int LIB_SET_PAGE = 15;
+    private java.util.List<NdlbDjSet> libSetsAll;
+    private String libSetQuery = "";
+    private int libSetPages = 1;
+    private LinearLayout libSetBody;
+
     private void renderLibSetSection(@Nullable NdlbDjSets sets, NdlbOutcome<NdlbDjSets> out) {
         header(getString(R.string.ndlb_djsets_library));
         if (sets == null) {
@@ -2184,9 +2149,66 @@ public final class NdlbDiscoverFragment extends Fragment {
             content.addView(t);
             return;
         }
-        int n = 0;
-        for (NdlbDjSet d : items) {
-            if (n++ >= 40) break;
+        libSetsAll = items;
+        libSetQuery = "";
+        libSetPages = 1;
+        LinearLayout srow = new LinearLayout(ctx);
+        srow.setOrientation(LinearLayout.HORIZONTAL);
+        srow.setGravity(Gravity.CENTER_VERTICAL);
+        final EditText box = new EditText(ctx);
+        box.setHint(getString(R.string.ndlb_libsets_hint));
+        box.setSingleLine(true);
+        box.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        box.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        box.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {
+            }
+
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {
+            }
+
+            @Override public void afterTextChanged(Editable s) {
+                libSetQuery = s == null ? "" : s.toString().trim();
+                libSetPages = 1;
+                fillLibSetBody();
+            }
+        });
+        srow.addView(box);
+        content.addView(srow);
+        libSetBody = new LinearLayout(ctx);
+        libSetBody.setOrientation(LinearLayout.VERTICAL);
+        content.addView(libSetBody);
+        fillLibSetBody();
+    }
+
+    /** Filter the library mixes by the search text; LIB_SET_PAGE rows per page + Show more. */
+    private void fillLibSetBody() {
+        if (libSetBody == null || libSetsAll == null) return;
+        libSetBody.removeAllViews();
+        java.util.List<NdlbDjSet> hits = new java.util.ArrayList<>();
+        String[] tokens = libSetQuery.toLowerCase(java.util.Locale.US).split("\\s+");
+        for (NdlbDjSet d : libSetsAll) {
+            String hay = (nz(d.getName()) + " " + nz(d.getArtist())).toLowerCase(java.util.Locale.US);
+            boolean all = true;
+            for (String tok : tokens) {
+                if (!tok.isEmpty() && !hay.contains(tok)) {
+                    all = false;
+                    break;
+                }
+            }
+            if (all) hits.add(d);
+        }
+        if (hits.isEmpty()) {
+            TextView t = new TextView(ctx);
+            t.setText(getString(R.string.ndlb_libsets_none));
+            t.setTextSize(13f);
+            t.setAlpha(0.7f);
+            libSetBody.addView(t);
+            return;
+        }
+        int limit = Math.min(libSetPages * LIB_SET_PAGE, hits.size());
+        for (int i = 0; i < limit; i++) {
+            NdlbDjSet d = hits.get(i);
             StringBuilder sub = new StringBuilder();
             if (!TextUtils.isEmpty(d.getArtist())) sub.append(d.getArtist());
             if (d.getYear() != null && d.getYear() > 0) sub.append(sub.length() > 0 ? " · " : "").append(d.getYear());
@@ -2203,15 +2225,22 @@ public final class NdlbDiscoverFragment extends Fragment {
             final String artist = nz(d.getArtist());
             final String nm = nz(d.getName());
             r.setOnClickListener(v -> playSong(artist, nm));
-            content.addView(r);
+            libSetBody.addView(r);
         }
-        if (sets.getTotal() != null && sets.getTotal() > items.size()) {
-            TextView t = new TextView(ctx);
-            t.setText(getString(R.string.ndlb_djsets_showing, items.size(), sets.getTotal()));
-            t.setTextSize(12f);
-            t.setAlpha(0.6f);
-            content.addView(t);
+        if (hits.size() > limit) {
+            TextView more = actionText(getString(R.string.ndlb_show_more_mixes));
+            more.setTextSize(14f);
+            more.setOnClickListener(v -> {
+                libSetPages++;
+                fillLibSetBody();
+            });
+            libSetBody.addView(more);
         }
+        TextView note = new TextView(ctx);
+        note.setText(getString(R.string.ndlb_djsets_showing, limit, hits.size()));
+        note.setTextSize(12f);
+        note.setAlpha(0.6f);
+        libSetBody.addView(note);
     }
 
     private void djSetSearch(final String q) {
