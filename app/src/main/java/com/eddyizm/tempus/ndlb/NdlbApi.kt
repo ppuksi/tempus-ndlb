@@ -375,4 +375,82 @@ object NdlbApi {
         val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
         return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbLibMixes::class.java)
     }
+
+    /* ---------- Gigs & Festivals (the gigs service on CT 130, its own base URL) ---------- */
+
+    private fun enc(v: String) = java.net.URLEncoder.encode(v.trim(), "UTF-8")
+
+    /**
+     * `GET /gigs/events` — one page of events. The service caps `limit` at 200 (asked 400 on
+     * 2026-12-20 and got 200), so the page walks the rest with `offset`.
+     */
+    @JvmOverloads
+    fun gigsEvents(
+        context: Context,
+        from: String?,
+        to: String?,
+        sort: String = "date",
+        q: String? = null,
+        country: String? = null,
+        radiusKm: Int? = null,
+        match: Boolean = false,
+        limit: Int = 150,
+        offset: Int = 0,
+    ): NdlbOutcome<NdlbGigsResponse> {
+        val base = NdlbSettings.gigsUrl(context) ?: return NdlbOutcome.local("gigs service not configured")
+        val sb = StringBuilder(base).append("/gigs/events?sort=").append(enc(sort))
+            .append("&limit=").append(limit).append("&offset=").append(offset)
+        if (!from.isNullOrBlank()) sb.append("&from=").append(enc(from))
+        if (!to.isNullOrBlank()) sb.append("&to=").append(enc(to))
+        if (!q.isNullOrBlank()) sb.append("&q=").append(enc(q))
+        if (!country.isNullOrBlank()) sb.append("&country=").append(enc(country))
+        if (radiusKm != null) sb.append("&radiusKm=").append(radiusKm)
+        if (match) sb.append("&match=1")
+        val parsed = sb.toString().toHttpUrlOrNull() ?: return NdlbOutcome.local("bad gigs URL")
+        return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbGigsResponse::class.java)
+    }
+
+    /** `GET /gigs/event?id=` — one event with the full lineup and links. */
+    fun gigEvent(context: Context, id: String): NdlbOutcome<NdlbGigEvent> {
+        val base = NdlbSettings.gigsUrl(context) ?: return NdlbOutcome.local("gigs service not configured")
+        val url = "$base/gigs/event?id=" + enc(id)
+        val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.local("bad gigs URL")
+        return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbGigEvent::class.java)
+    }
+
+    /* ---------- DJ sets, weekly shows, new & fresh, recent (bridge) ---------- */
+
+    /** `GET /dj-sets?limit=` — the DJ sets already in the library. */
+    fun djSets(context: Context, limit: Int = 50): NdlbOutcome<NdlbDjSets> {
+        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
+        val parsed = "$base/dj-sets?limit=$limit".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
+        return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbDjSets::class.java)
+    }
+
+    /** `GET /shows` — weekly shows: the latest episode online + the newest you own. */
+    fun shows(context: Context): NdlbOutcome<NdlbShows> {
+        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
+        val parsed = "$base/shows".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
+        return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbShows::class.java)
+    }
+
+    /** `GET /latest?limit=` — new artists, new albums and fresh feed tracks. */
+    fun latest(context: Context, limit: Int = 10): NdlbOutcome<NdlbLatest> {
+        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
+        val parsed = "$base/latest?limit=$limit".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
+        return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbLatest::class.java)
+    }
+
+    /** `GET /recent?limit=` — the newest albums added to the library. */
+    fun recent(context: Context, limit: Int = 10): NdlbOutcome<NdlbRecent> {
+        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
+        val parsed = "$base/recent?limit=$limit".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
+        return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbRecent::class.java)
+    }
+
+    /** Calendar link (ICS) for an event — the phone's browser/calendar app opens it. */
+    fun gigsIcsUrl(context: Context, id: String): String? {
+        val base = NdlbSettings.gigsUrl(context) ?: return null
+        return "$base/gigs/ics?id=" + enc(id)
+    }
 }
