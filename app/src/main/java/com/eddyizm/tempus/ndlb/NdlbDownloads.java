@@ -51,6 +51,11 @@ public final class NdlbDownloads {
         final LinearLayout box = new LinearLayout(ctx);
         box.setOrientation(LinearLayout.VERTICAL);
         sv.addView(box);
+        // Fill the space the page gives the container and scroll as one page (no 40 % cap: the
+        // owner wants Latest tracks visible, not cut off mid-screen).
+        sv.setFillViewport(true);
+        sv.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         container.addView(sv);
 
         TextView head = new TextView(ctx);
@@ -104,7 +109,6 @@ public final class NdlbDownloads {
             }
         }
         attachRecent(ctx, box);
-        capBox(ctx, sv, box);
     }
 
     /**
@@ -180,9 +184,7 @@ public final class NdlbDownloads {
                     }
                     box.addView(r);
                 }
-                // the box just grew: cap it again so upstream's list keeps its height
-                ViewGroup.LayoutParams lp = ((ViewGroup) box.getParent()).getLayoutParams();
-                if (lp != null) capBox(ctx, (ScrollView) box.getParent(), box);
+                // the box just grew: nothing to cap, the page scrolls as one
             });
         });
     }
@@ -220,20 +222,6 @@ public final class NdlbDownloads {
                     }
                 }
             });
-        });
-    }
-
-    /** Cap the box at 40 % of the screen height when it is taller. */
-    private static void capBox(final Context ctx, final ScrollView sv, final LinearLayout box) {
-        box.post(() -> {
-            int max = Math.round(ctx.getResources().getDisplayMetrics().heightPixels * 0.40f);
-            if (box.getHeight() > max) {
-                ViewGroup.LayoutParams lp = sv.getLayoutParams();
-                if (lp != null) {
-                    lp.height = max;
-                    sv.setLayoutParams(lp);
-                }
-            }
         });
     }
 
