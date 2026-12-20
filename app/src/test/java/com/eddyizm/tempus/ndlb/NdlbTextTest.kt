@@ -1,0 +1,67 @@
+package com.eddyizm.tempus.ndlb
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The shared text helpers and the failure shape (ndlb.26 review round).
+ *
+ * These are the rules that kept regressing when each screen carried its own copy: an artist name
+ * resolved to a near-hit, a bracketed remix collapsed onto its base title, and a transport error
+ * displayed verbatim as the result text.
+ */
+class NdlbTextTest {
+
+    @Test
+    fun baseTitleDropsBracketsButKeepsTheVariantWords() {
+        assertEquals("everlasting", NdlbText.baseTitle("Everlasting (Rising Star Remix)"))
+        assertEquals("for an angel", NdlbText.baseTitle("For An Angel [Original Mix]"))
+        assertEquals("exploration of space", NdlbText.baseTitle("  Exploration Of Space (Mixed) "))
+        assertEquals("", NdlbText.baseTitle(null))
+    }
+
+    @Test
+    fun normFoldsCaseAndAccents() {
+        assertEquals("cosmic gate", NdlbText.norm("  Cosmic GATE "))
+        assertEquals("beyonce", NdlbText.norm("Beyoncé"))
+        assertEquals("", NdlbText.norm(null))
+    }
+
+    @Test
+    fun exactArtistTakesTheExactNameAndNeverANearHit() {
+        val hits = listOf(
+            NdlbArtistHit(name = "Armin", mbid = "aaaa"),
+            NdlbArtistHit(name = "Armin van Buuren", mbid = "477b8c0c"),
+            NdlbArtistHit(name = "Armin van Buuren", mbid = null),
+        )
+        assertEquals("477b8c0c", NdlbText.exactArtist(hits, "armin VAN buuren")?.mbid)
+        // a near-hit is a different artist: no mbid beats a wrong discography
+        assertNull(NdlbText.exactArtist(hits, "Armin van Buren"))
+        // only hits that actually carry an id qualify
+        assertNull(NdlbText.exactArtist(listOf(NdlbArtistHit(name = "X", mbid = null)), "X"))
+        assertNull(NdlbText.exactArtist(null, "X"))
+        assertNull(NdlbText.exactArtist(hits, "  "))
+    }
+
+    @Test
+    fun describeNeverShowsATransportClassOrABare5xx() {
+        assertEquals("", NdlbUi.describe(NdlbOutcome.Ok("x")))
+        assertEquals("bridge not answering", NdlbUi.describe(NdlbOutcome.Failed("SocketTimeoutException", 0)))
+        assertEquals("bridge error 502", NdlbUi.describe(NdlbOutcome.Failed("HTTP 502", 502)))
+        assertEquals("MusicBrainz HTTPError", NdlbUi.describe(NdlbOutcome.Failed("MusicBrainz HTTPError", 502)))
+        assertEquals("HTTP 400", NdlbUi.describe(NdlbOutcome.Failed("HTTP 400", 400)))
+    }
+
+    @Test
+    fun isNotFoundNeedsTheHttpCodeNotAWordInTheMessage() {
+        assertTrue(NdlbOutcome.isNotFound(NdlbOutcome.Failed("no such job", 404)))
+        assertTrue(NdlbOutcome.isNotFound(NdlbOutcome.Failed("HTTP 404", 404)))
+        // a message that merely mentions 404 is not a 404
+        assertFalse(NdlbOutcome.isNotFound(NdlbOutcome.Failed("HTTP 500", 500)))
+        assertFalse(NdlbOutcome.isNotFound(NdlbOutcome.Failed("404-like timeout", 0)))
+        assertFalse(NdlbOutcome.isNotFound(NdlbOutcome.Ok("x")))
+    }
+}

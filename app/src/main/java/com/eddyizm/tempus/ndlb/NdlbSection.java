@@ -29,11 +29,11 @@ import com.eddyizm.tempus.ui.activity.MainActivity;
 import com.eddyizm.tempus.ui.activity.base.BaseActivity;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import retrofit2.Response;
 
 import java.util.concurrent.ExecutorService;
@@ -56,10 +56,11 @@ import java.util.concurrent.Executors;
 public final class NdlbSection {
     private static final String TAG = "NdlbSection";
     private static final long CACHE_TTL_MS = 5 * 60 * 1000L;
-    private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
+    /** A small pool: one hung bridge call (callTimeout is 200 s) must not freeze the whole page. */
+    private static final ExecutorService EXECUTOR = Executors.newFixedThreadPool(4);
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     /** One artist's last answer, in memory only; the bridge is the state of record. */
-    private static final Map<String, CacheEntry> CACHE = new HashMap<>();
+    private static final Map<String, CacheEntry> CACHE = new ConcurrentHashMap<>();
 
     private final Context context;
     private final Context appContext;
@@ -163,6 +164,10 @@ public final class NdlbSection {
         }
 
         rowsLayout.removeAllViews();
+        // The rows layout holds the Discover extras (Top songs, Discover albums) too, so a
+        // re-render after a Request (`load(true)`) wipes them: the extrasStarted guard has to be
+        // reset here or the refresh keeps the Missing albums list and silently loses the rest.
+        extrasStarted = false;
         if (rows.isEmpty()) {
             hintView.setText(hint);
             hintView.setVisibility(View.VISIBLE);
@@ -363,22 +368,19 @@ public final class NdlbSection {
         });
     }
 
-    /** MusicBrainz artist search: the best hit whose name matches, else the top hit. */
+    /**
+     * MusicBrainz artist search: only an EXACT name hit resolves (accent/case folded), never the
+     * top hit — a near-hit is a different artist and would pull its whole discography in
+     * (same rule as the Discover tab, NdlbText.exactArtist).
+     */
     @Nullable
     private String resolveMbidByName(String name) {
         if (TextUtils.isEmpty(name)) return null;
         try {
             NdlbSearchResult r = okValue(NdlbApi.INSTANCE.searchArtists(context, name, 5));
-            if (r == null || r.getArtists() == null || r.getArtists().isEmpty()) return null;
-            String wanted = name.trim().toLowerCase();
-            for (NdlbArtistHit h : r.getArtists()) {
-                if (h.getName() != null && h.getName().trim().toLowerCase().equals(wanted)
-                        && !TextUtils.isEmpty(h.getMbid())) {
-                    return h.getMbid();
-                }
-            }
-            NdlbArtistHit top = r.getArtists().get(0);
-            return TextUtils.isEmpty(top.getMbid()) ? null : top.getMbid();
+            if (r == null) return null;
+            NdlbArtistHit hit = NdlbText.exactArtist(r.getArtists(), name);
+            return hit == null ? null : hit.getMbid();
         } catch (Exception e) {
             Log.w(TAG, "resolveMbidByName failed: " + e.getClass().getSimpleName());
             return null;
@@ -494,24 +496,17 @@ public final class NdlbSection {
     }
 
     /** After a Fetch lands: flip the row to Play and remember it (revisit/restart safe). */
-    private void markRowPlayable(final NdlbTopSong song, final TextView action) {
+    private void markRowPlayable(final NdlbTopSong song, final TextView action,
+                                 @Nullable final TextView titleView) {
         markFetchedLocally(ownerKey(), song.getTitle());
         action.setEnabled(true);
         action.setText(context.getString(R.string.ndlb_play));
         action.setTextColor(accentColor());
         action.setTypeface(action.getTypeface(), Typeface.BOLD);
         action.setOnClickListener(v -> playSong(song));
-    }
-
-    /** "Title (Mix)" -> "title": the part before the first bracket, lowercased. */
-    private static String baseTitle(String raw) {
-        if (raw == null) return "";
-        String t = raw.trim().toLowerCase();
-        int cut = t.indexOf('(');
-        if (cut > 0) t = t.substring(0, cut).trim();
-        cut = t.indexOf('[');
-        if (cut > 0) t = t.substring(0, cut).trim();
-        return t;
+        // the title is a tap target as soon as the row is playable, not only when /top-songs
+        // already flagged it owned (a fresh fetch left the title dead until the page was reopened)
+        if (titleView != null) titleView.setOnClickListener(v -> playSong(song));
     }
 
     /**
@@ -536,7 +531,7 @@ public final class NdlbSection {
                         break;
                     }
                 }
-                found = ownSong(artist, baseTitle(title), title);
+                found = ownSong(artist, NdlbText.baseTitle(title), title);
             }
             final Child song2 = found;
             MAIN.post(() -> {
@@ -578,7 +573,7 @@ public final class NdlbSection {
                             found = c;
                             break;
                         }
-                        if (partial == null && baseTitle(c.getTitle()).equals(wantedBase)) partial = c;
+                        if (partial == null && NdlbText.baseTitle(c.getTitle()).equals(wantedBase)) partial = c;
                     }
                     if (found == null) found = partial;
                 }
@@ -653,7 +648,7 @@ public final class NdlbSection {
                     load(true);
                 } else {
                     action.setEnabled(true);
-                    toast(context.getString(R.string.ndlb_request_failed, failureOf(outcome)));
+                    toast(context.getString(R.string.ndlb_request_failed, NdlbUi.describe(outcome)));
                 }
             });
         });
@@ -718,6 +713,7 @@ public final class NdlbSection {
             MAIN.post(() -> {
                 if (destroyed) return;
                 if (outcome instanceof NdlbOutcome.Ok) {
+                    CACHE.remove(artistId);
                     action.setText(context.getString(R.string.ndlb_requested));
                     action.setTextColor(ContextCompat.getColor(context, android.R.color.darker_gray));
                     NdlbRequestResult r = okValue(outcome);
@@ -725,7 +721,7 @@ public final class NdlbSection {
                     toast(context.getString(R.string.ndlb_request_sent, t == null ? "" : t));
                 } else {
                     action.setEnabled(true);
-                    toast(context.getString(R.string.ndlb_request_failed, failureOf(outcome)));
+                    toast(context.getString(R.string.ndlb_request_failed, NdlbUi.describe(outcome)));
                 }
             });
         });
@@ -779,7 +775,7 @@ public final class NdlbSection {
             action.setText(context.getString(R.string.ndlb_fetch));
             action.setTextColor(accentColor());
             action.setTypeface(action.getTypeface(), Typeface.BOLD);
-            action.setOnClickListener(v -> fetchSong(song, action));
+            action.setOnClickListener(v -> fetchSong(song, action, title));
         } else {
             action.setText(context.getString(R.string.ndlb_fetch));
             action.setAlpha(0.4f);
@@ -790,7 +786,8 @@ public final class NdlbSection {
     }
 
     /** POST /track -> (202 + job id) poll GET /track/<id> to a terminal state. */
-    private void fetchSong(final NdlbTopSong song, final TextView action) {
+    private void fetchSong(final NdlbTopSong song, final TextView action,
+                           @Nullable final TextView titleView) {
         final String title = song.getTitle();
         if (TextUtils.isEmpty(title)) return;
         action.setEnabled(false);
@@ -807,22 +804,22 @@ public final class NdlbSection {
                 NdlbTrackJob job = okValue(outcome);
                 if (job != null && (job.getAlready() != null && job.getAlready()
                         || "done".equals(job.getStatus()))) {
-                    markRowPlayable(song, action);
+                    markRowPlayable(song, action, titleView);
                     return;
                 }
                 if (job != null && job.getId() != null && !job.isTerminal()) {
-                    pollJob(job.getId(), song, action, 0);
+                    pollJob(job.getId(), song, action, titleView, 0);
                     return;
                 }
                 action.setEnabled(true);
                 action.setText(context.getString(R.string.ndlb_fetch));
-                toast(context.getString(R.string.ndlb_request_failed, failureOf(outcome)));
+                toast(context.getString(R.string.ndlb_request_failed, NdlbUi.describe(outcome)));
             });
         });
     }
 
     private void pollJob(final String jobId, final NdlbTopSong song, final TextView action,
-                         final int attempt) {
+                         @Nullable final TextView titleView, final int attempt) {
         if (destroyed || attempt >= POLL_MAX) {
             if (!destroyed) {
                 action.setEnabled(true);
@@ -837,21 +834,20 @@ public final class NdlbSection {
             MAIN.post(() -> {
                 if (destroyed) return;
                 if (job == null) {
-                    String why = failureOf(jobOutcome);
                     // A vanished job (404 "no such job", live-probed by cassandra) must not spin the
                     // button for two minutes: it is terminal, reset now.
-                    if (why.contains("404")) {
+                    if (NdlbOutcome.isNotFound(jobOutcome)) {
                         action.setEnabled(true);
                         action.setText(context.getString(R.string.ndlb_fetch));
                         toast(context.getString(R.string.ndlb_request_failed, "job gone"));
                         return;
                     }
-                    pollJob(jobId, song, action, attempt + 1);
+                    pollJob(jobId, song, action, titleView, attempt + 1);
                     return;
                 }
                 String st = job.getStatus() == null ? "" : job.getStatus();
                 if ("done".equals(st)) {
-                    markRowPlayable(song, action);
+                    markRowPlayable(song, action, titleView);
                 } else if (job.isTerminal()) {
                     action.setEnabled(true);
                     action.setText(context.getString(R.string.ndlb_fetch));
@@ -860,15 +856,10 @@ public final class NdlbSection {
                 } else {
                     action.setText(st.isEmpty() ? context.getString(R.string.ndlb_fetching)
                             : (st.substring(0, 1).toUpperCase() + st.substring(1) + "…"));
-                    pollJob(jobId, song, action, attempt + 1);
+                    pollJob(jobId, song, action, titleView, attempt + 1);
                 }
             });
         }), 2500);
-    }
-
-    @Nullable
-    private static String failureOf(@Nullable NdlbOutcome<?> outcome) {
-        return outcome instanceof NdlbOutcome.Failed ? ((NdlbOutcome.Failed) outcome).getMessage() : "";
     }
 
     private String artistNameOf() {

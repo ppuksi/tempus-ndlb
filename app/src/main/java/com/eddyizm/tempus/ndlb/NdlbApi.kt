@@ -14,7 +14,38 @@ import java.util.concurrent.TimeUnit
 
 sealed class NdlbOutcome<out T> {
     data class Ok<T>(val value: T) : NdlbOutcome<T>()
-    data class Failed(val message: String) : NdlbOutcome<Nothing>()
+
+    /**
+     * `code` is the HTTP status when the bridge answered; 0 means it did not answer at all
+     * (timeout, refused, no route). `message` is the bridge's own `error` text when it sent one,
+     * else "HTTP <code>" — the UI never shows this raw, see [NdlbUi.describe].
+     */
+    data class Failed(val message: String, val code: Int = 0) : NdlbOutcome<Nothing>() {
+        val isTransport: Boolean
+            get() = code == 0
+    }
+
+    companion object {
+        /** A vanished job/row: the bridge answered 404 and retrying the same id is pointless. */
+        @JvmStatic
+        fun isNotFound(outcome: NdlbOutcome<*>?): Boolean = outcome is Failed && outcome.code == 404
+    }
+}
+
+/** What the UI is allowed to show a user for a failed call. */
+object NdlbUi {
+    /**
+     * One screen-friendly line: the bridge's own error text when it carried one, "bridge not
+     * answering" for a transport failure, "bridge error <code>" for an unexplained one. Never a
+     * bare HTTP code or a Java exception class (that reads as a bug in the app to the owner).
+     */
+    @JvmStatic
+    fun describe(outcome: NdlbOutcome<*>?): String {
+        if (outcome !is NdlbOutcome.Failed) return ""
+        if (outcome.isTransport) return "bridge not answering"
+        if (outcome.code >= 500 && outcome.message.startsWith("HTTP ")) return "bridge error " + outcome.code
+        return outcome.message.ifBlank { "bridge error " + outcome.code }
+    }
 }
 
 /**
@@ -109,18 +140,33 @@ object NdlbApi {
                     // A refused POST (403) and the bridge's own 400/502 bodies are JSON; an HTML
                     // body means the bridge was restarting or a pooled connection was poisoned.
                     Log.d(TAG, "HTTP ${response.code} for $path: ${text.take(160)}")
-                    return NdlbOutcome.Failed("HTTP ${response.code}")
+                    return NdlbOutcome.Failed(errorText(text, response.code), response.code)
                 }
                 try {
-                    NdlbOutcome.Ok(gson.fromJson(text, type))
+                    val parsed = gson.fromJson(text, type)
+                        ?: return NdlbOutcome.Failed("empty response", response.code)
+                    NdlbOutcome.Ok(parsed)
                 } catch (e: JsonParseException) {
                     Log.d(TAG, "unparseable JSON for $path: ${text.take(160)}")
-                    NdlbOutcome.Failed("unparseable response")
+                    NdlbOutcome.Failed("unparseable response", response.code)
                 }
             }
         } catch (e: IOException) {
             Log.d(TAG, "network error for $path: ${e.javaClass.simpleName}")
             NdlbOutcome.Failed(e.javaClass.simpleName)
+        }
+    }
+
+    /** The bridge's own `{"error": ...}` text when it sent one, else "HTTP <code>". */
+    private fun errorText(body: String, code: Int): String {
+        if (body.isBlank()) return "HTTP $code"
+        return try {
+            val obj = com.google.gson.JsonParser.parseString(body).asJsonObject
+            val err = obj.get("error")?.takeIf { !it.isJsonNull }?.asString
+                ?: obj.get("message")?.takeIf { !it.isJsonNull }?.asString
+            if (err.isNullOrBlank()) "HTTP $code" else err
+        } catch (e: Exception) {
+            "HTTP $code"
         }
     }
 

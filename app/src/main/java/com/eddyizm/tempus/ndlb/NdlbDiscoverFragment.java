@@ -49,7 +49,13 @@ import java.util.concurrent.Executors;
  */
 public final class NdlbDiscoverFragment extends Fragment {
     private static final String TAG = "NdlbSection";
-    private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
+    /**
+     * A small pool, not one thread: an artist open queues discography + top songs + library mixes +
+     * a yt-dlp mix search with a 200 s callTimeout, and on a single queue the next tap waits behind
+     * the slowest call (the comment "each block renders as it answers" was only true while nothing
+     * was stuck in front of it).
+     */
+    private static final ExecutorService EXECUTOR = Executors.newFixedThreadPool(4);
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final String[] GENRES = {
             "all", "trance", "dance", "house", "tech-house", "techno", "electro", "hardstyle",
@@ -79,7 +85,13 @@ public final class NdlbDiscoverFragment extends Fragment {
         LinearLayout root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(16);
-        root.setPadding(pad, pad, pad, pad);
+        // The peek player bar (136dp) and the bottom nav overlay the bottom of this fragment: with
+        // only a 16dp bottom pad the last row of any list sits behind them and cannot be scrolled
+        // into view — on the device the "Show more mixes" link was literally unreachable.
+        int reserve = pad + getResources().getDimensionPixelSize(R.dimen.bottom_sheet_behavior_peek_height)
+                + dp(56);
+        root.setPadding(pad, pad, pad, reserve);
+        scroll.setClipToPadding(false);
         scroll.addView(root);
 
         LinearLayout searchRow = new LinearLayout(ctx);
@@ -336,25 +348,32 @@ public final class NdlbDiscoverFragment extends Fragment {
         prefs.edit().putStringSet("keys", new java.util.HashSet<>(set)).apply();
     }
 
+    /** True when the query text and this artist name share the words (both directions, lenient). */
+    private static boolean nameMatches(String nq, @Nullable String artist) {
+        String a = NdlbText.norm(artist);
+        if (nq.isEmpty() || a.isEmpty()) return false;
+        return a.contains(nq) || nq.contains(a) || a.startsWith(nq) || nq.startsWith(a);
+    }
+
     /** One Navidrome search for a library copy of (artist, title); null when nothing matches. */
     private com.eddyizm.tempus.subsonic.models.Child searchOwnSong(String artist, String title) {
         try {
             retrofit2.Response<com.eddyizm.tempus.subsonic.base.ApiResponse> r =
                     com.eddyizm.tempus.App.getSubsonicClientInstance(false).getSearchingClient()
-                            .search3((artist + " " + baseTitle(title)).trim(), 10, 0, 0, 0, 0, 0).execute();
+                            .search3((artist + " " + NdlbText.baseTitle(title)).trim(), 10, 0, 0, 0, 0, 0).execute();
             if (r.isSuccessful() && r.body() != null && r.body().getSubsonicResponse() != null
                     && r.body().getSubsonicResponse().getSearchResult3() != null) {
                 java.util.List<com.eddyizm.tempus.subsonic.models.Child> songs =
                         r.body().getSubsonicResponse().getSearchResult3().getSongs();
                 if (songs != null) {
                     String wanted = title.trim().toLowerCase();
-                    String wantedBase = baseTitle(title);
+                    String wantedBase = NdlbText.baseTitle(title);
                     com.eddyizm.tempus.subsonic.models.Child partial = null;
                     for (com.eddyizm.tempus.subsonic.models.Child c : songs) {
                         if (c.getTitle() == null) continue;
                         String t = c.getTitle().trim().toLowerCase();
                         if (t.equals(wanted)) return c;
-                        if (partial == null && baseTitle(c.getTitle()).equals(wantedBase)) partial = c;
+                        if (partial == null && NdlbText.baseTitle(c.getTitle()).equals(wantedBase)) partial = c;
                     }
                     return partial;
                 }
@@ -366,16 +385,6 @@ public final class NdlbDiscoverFragment extends Fragment {
     }
 
     /** "Title (Mix)" -> "title": the part before the first bracket, lowercased. */
-    private static String baseTitle(String raw) {
-        if (raw == null) return "";
-        String t = raw.trim().toLowerCase();
-        int cut = t.indexOf('(');
-        if (cut > 0) t = t.substring(0, cut).trim();
-        cut = t.indexOf('[');
-        if (cut > 0) t = t.substring(0, cut).trim();
-        return t;
-    }
-
     /**
      * Play a landing/owned single through the app's own player.
      *
@@ -471,19 +480,6 @@ public final class NdlbDiscoverFragment extends Fragment {
         return true;
     }
 
-    private static String normText(@Nullable String s) {
-        if (s == null) return "";
-        String t = java.text.Normalizer.normalize(s.trim().toLowerCase(), java.text.Normalizer.Form.NFD);
-        return t.replaceAll("\\p{M}", "");
-    }
-
-    /** True when the query text and this artist name share the words (both directions, lenient). */
-    private static boolean nameMatches(String nq, @Nullable String artist) {
-        String a = normText(artist);
-        if (nq.isEmpty() || a.isEmpty()) return false;
-        return a.contains(nq) || nq.contains(a) || a.startsWith(nq) || nq.startsWith(a);
-    }
-
     /** Every non-action TextView under a row, at any depth.
 
      * The first version of the tap targets walked `row.getChildCount()`, but `row()` nests the title
@@ -556,12 +552,9 @@ public final class NdlbDiscoverFragment extends Fragment {
                     return;
                 }
                 // MusicBrainz returns near-hits first too, so take the artist whose name really is
-                // the one tapped; only fall back to the top hit when nothing matches exactly.
-                final String want = normText(artistName);
-                NdlbArtistHit best = null;
-                for (NdlbArtistHit h : r.getArtists()) {
-                    if (normText(h.getName()).equals(want)) { best = h; break; }
-                }
+                // the one tapped; the top hit stays as the fallback here because the row was one
+                // track's credit string and the user asked to see that artist.
+                NdlbArtistHit best = NdlbText.exactArtist(r.getArtists(), artistName);
                 showArtist(best != null ? best : r.getArtists().get(0));
             });
         });
@@ -638,6 +631,14 @@ public final class NdlbDiscoverFragment extends Fragment {
         // A page wipe must also kill a preview that is still preparing/playing, or the prepare
         // completes into start() with no Stop control left on screen (cassandra N1, 2026-12-19).
         stopPreview();
+        // ...and it must cancel a type-ahead search that is still debouncing: it fires 400 ms
+        // later and its reply calls clear() + draws, wiping a chart or an album that was opened
+        // in the meantime (showArtist did this by hand; the chip tap and the album page did not).
+        if (typeSearch != null) {
+            MAIN.removeCallbacks(typeSearch);
+            typeSearch = null;
+        }
+        pendingTypeFetch = "";
         content.removeAllViews();
     }
 
@@ -665,10 +666,6 @@ public final class NdlbDiscoverFragment extends Fragment {
 
     private void toast(String msg) {
         if (ctx != null) Toast.makeText(ctx.getApplicationContext(), msg, Toast.LENGTH_SHORT).show();
-    }
-
-    private static String failure(@Nullable NdlbOutcome<?> outcome) {
-        return outcome instanceof NdlbOutcome.Failed ? ((NdlbOutcome.Failed) outcome).getMessage() : "";
     }
 
     private LinearLayout row(String title, String sub, @Nullable String right) {
@@ -740,8 +737,8 @@ public final class NdlbDiscoverFragment extends Fragment {
                 if (res != null && res.getArtists() != null) artists.addAll(res.getArtists());
                 java.util.List<NdlbChartItem> items = new java.util.ArrayList<>();
                 if (hits != null && hits.getItems() != null) items.addAll(hits.getItems());
-                final String nq = normText(q);
-                if (!artists.isEmpty() && normText(artists.get(0).getName()).contains(nq)) artistMatchesQuery = true;
+                final String nq = NdlbText.norm(q);
+                if (!artists.isEmpty() && NdlbText.norm(artists.get(0).getName()).contains(nq)) artistMatchesQuery = true;
                 java.util.Collections.sort(items, (a, b) -> Boolean.compare(
                         !nameMatches(nq, a.getArtist()), !nameMatches(nq, b.getArtist())));
 
@@ -765,7 +762,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                 if (!any) {
                     // MusicBrainz answers 502 when it is rate-limiting. Say so in words, with a
                     // tap-to-retry, instead of printing "HTTP 502" (owner, 2026-12-19).
-                    if (res == null && !failure(out).isEmpty()) {
+                    if (res == null && !NdlbUi.describe(out).isEmpty()) {
                         TextView again = actionText(getString(R.string.ndlb_search_unavailable));
                         again.setTextSize(13f);
                         again.setOnClickListener(v -> runSearch(q, false));
@@ -810,7 +807,7 @@ public final class NdlbDiscoverFragment extends Fragment {
             MAIN.post(() -> {
                 if (destroyed) return;
                 if (ok(topOut) == null) {
-                    android.util.Log.w(TAG, "top songs failed: " + failure(topOut));
+                    android.util.Log.w(TAG, "top songs failed: " + NdlbUi.describe(topOut));
                 }
                 renderSongs(name, topOut);
             });
@@ -833,7 +830,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                 if (destroyed) return;
                 NdlbMixes mixes = ok(mixOut);
                 if (mixes != null && mixes.getItems() != null && !mixes.getItems().isEmpty()) {
-                    renderMixes(name, mixes.getItems());
+                    renderMixes(name, mixes.getItems(), MIX_PAGE);
                 }
             });
         });
@@ -853,7 +850,7 @@ public final class NdlbDiscoverFragment extends Fragment {
         }
         if (info == null) {
             // Retryable, per the contract: a 502 from /artist is MusicBrainz, not "no albums".
-            TextView note = actionText(failure(artOut).isEmpty()
+            TextView note = actionText(NdlbUi.describe(artOut).isEmpty()
                     ? getString(R.string.ndlb_discover_partial)
                     : getString(R.string.ndlb_discover_unavailable));
             note.setOnClickListener(v -> {
@@ -901,7 +898,11 @@ public final class NdlbDiscoverFragment extends Fragment {
                     act.setEnabled(false);
                 }
                 r.addView(thumb(a.getCover(), 48), 0);
-                r.setOnClickListener(v -> showAlbum(a.getMbid(), a.getTitle(), name));
+                if (requestable) {
+                    // A Deezer-fallback row has no release-group id: nothing to open, so it is not a
+                    // tap target at all (a dead tap reads as a broken app).
+                    r.setOnClickListener(v -> showAlbum(a.getMbid(), a.getTitle(), name));
+                }
                 content.addView(r);
                 shown++;
             }
@@ -919,9 +920,15 @@ public final class NdlbDiscoverFragment extends Fragment {
     private void renderSongs(final String name, NdlbOutcome<NdlbTopSongs> topOut) {
         NdlbTopSongs top = ok(topOut);
         if (top == null) {
-            // Say it instead of rendering nothing (the read failed / the bridge answered an error).
-            TextView note = actionText(getString(R.string.ndlb_top_songs) + ": " + failure(topOut));
+            // Say it instead of rendering nothing — and make it tap-to-retry: a dead bridge (or
+            // MusicBrainz) is not the same answer as "this artist has no top songs", and the raw
+            // transport text ("HTTP 502", "SocketTimeoutException") never goes on screen.
+            String why = NdlbUi.describe(topOut);
+            TextView note = actionText(getString(R.string.ndlb_section_unavailable,
+                    getString(R.string.ndlb_top_songs),
+                    why.isEmpty() ? getString(R.string.ndlb_discover_no_hits) : why));
             note.setTextSize(13f);
+            note.setOnClickListener(v -> { if (lastArtist != null) showArtist(lastArtist); });
             content.addView(note);
             return;
         }
@@ -974,7 +981,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                             r != null && r.getRequested() != null ? r.getRequested() : ""));
                 } else {
                     action.setEnabled(true);
-                    toast(getString(R.string.ndlb_request_failed, failure(out)));
+                    toast(getString(R.string.ndlb_request_failed, NdlbUi.describe(out)));
                 }
             });
         });
@@ -998,7 +1005,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                     action.setTextColor(ContextCompat.getColor(ctx, android.R.color.darker_gray));
                 } else {
                     action.setEnabled(true);
-                    toast(getString(R.string.ndlb_request_failed, failure(out)));
+                    toast(getString(R.string.ndlb_request_failed, NdlbUi.describe(out)));
                 }
             });
         });
@@ -1020,7 +1027,17 @@ public final class NdlbDiscoverFragment extends Fragment {
                 clear();
                 NdlbChart chart = ok(out);
                 if (chart == null || chart.getItems() == null || chart.getItems().isEmpty()) {
-                    header(failure(out).isEmpty() ? getString(R.string.ndlb_discover_no_hits) : failure(out));
+                    String why = NdlbUi.describe(out);
+                    if (chart == null && !why.isEmpty()) {
+                        // A failed chart read is retryable; never print the transport error as the
+                        // result text.
+                        TextView again = actionText(getString(R.string.ndlb_section_unavailable, genre, why));
+                        again.setTextSize(13f);
+                        again.setOnClickListener(v -> loadChart(genre));
+                        content.addView(again);
+                    } else {
+                        header(getString(R.string.ndlb_discover_no_hits));
+                    }
                     return;
                 }
                 header(chart.getLabel() == null ? genre : chart.getLabel());
@@ -1048,8 +1065,10 @@ public final class NdlbDiscoverFragment extends Fragment {
                 if (destroyed) return;
                 NdlbReleaseGroup rg = ok(out);
                 if (rg == null || rg.getAlbum() == null) {
-                    TextView note = actionText(failure(out).isEmpty()
-                            ? getString(R.string.ndlb_discover_unavailable) : failure(out));
+                    String why = NdlbUi.describe(out);
+                    TextView note = actionText(getString(R.string.ndlb_section_unavailable,
+                            title == null || title.isEmpty() ? getString(R.string.ndlb_tracklist) : title,
+                            why.isEmpty() ? getString(R.string.ndlb_discover_no_hits) : why));
                     note.setOnClickListener(v -> showAlbum(albMbid, title, artistName));
                     content.addView(note);
                     return;
@@ -1117,9 +1136,12 @@ public final class NdlbDiscoverFragment extends Fragment {
 
     private static final int MIX_PAGE = 8;   // first page
     private static final int MIX_MORE = 25;  // mixlane caps at 25
+    /** Tag on every view of the mixes section, so "Show more" can replace just that section. */
+    private static final String MIX_TAG = "ndlb_mixes";
 
-    private void renderMixes(final String artistName, final List<NdlbMixItem> items) {
-        header(getString(R.string.ndlb_mixes));
+    private void renderMixes(final String artistName, final List<NdlbMixItem> items, final int requested) {
+        TextView h = header(getString(R.string.ndlb_mixes));
+        h.setTag(MIX_TAG);
         // Popular first: the mixlane answers in YouTube relevance order; views are the honest
         // proxy for "best / most popular set" (owner ask, 2026-12-19).
         List<NdlbMixItem> sorted = new java.util.ArrayList<>(items);
@@ -1135,6 +1157,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                 sub.append(sub.length() > 0 ? " · " : "").append(compactViews(m.getViews())).append(" views");
             }
             final LinearLayout r = row(m.getTitle(), sub.toString(), null);
+            r.setTag(MIX_TAG);
             r.addView(thumb(m.getThumbnail(), 48), 0);
             final String vid = m.getId() == null ? "" : m.getId();
             if (!TextUtils.isEmpty(vid)) {
@@ -1144,9 +1167,12 @@ public final class NdlbDiscoverFragment extends Fragment {
             }
             content.addView(r);
         }
-        if (items.size() >= MIX_PAGE) {
+        // "Show more" only while the lane can still answer more: the expanded page asks for the
+        // lane's cap (25), so the link must not reappear there.
+        if (items.size() >= requested && requested < MIX_MORE) {
             TextView more = actionText(getString(R.string.ndlb_show_more_mixes));
             more.setTextSize(13f);
+            more.setTag(MIX_TAG);
             more.setOnClickListener(v -> loadMoreMixes(artistName, more));
             content.addView(more);
         }
@@ -1180,11 +1206,21 @@ public final class NdlbDiscoverFragment extends Fragment {
                 if (destroyed) return;
                 NdlbMixes mixes = ok(out);
                 if (mixes == null || mixes.getItems() == null || mixes.getItems().isEmpty()) {
-                    more.setText(getString(R.string.ndlb_discover_no_hits));
+                    String why = NdlbUi.describe(out);
+                    more.setText(why.isEmpty()
+                            ? getString(R.string.ndlb_discover_no_hits)
+                            : getString(R.string.ndlb_section_unavailable,
+                                    getString(R.string.ndlb_mixes), why));
+                    more.setEnabled(true);
                     return;
                 }
-                content.removeAllViews();
-                renderMixes(artistName, mixes.getItems());
+                // Replace ONLY the mixes section. `content.removeAllViews()` here wiped the whole
+                // artist page (discography, top songs, library mixes) and left a mixes-only screen
+                // behind every tap on "Show more mixes".
+                for (int i = content.getChildCount() - 1; i >= 0; i--) {
+                    if (MIX_TAG.equals(content.getChildAt(i).getTag())) content.removeViewAt(i);
+                }
+                renderMixes(artistName, mixes.getItems(), MIX_MORE);
             });
         });
     }
@@ -1198,6 +1234,7 @@ public final class NdlbDiscoverFragment extends Fragment {
             return;
         }
         final LinearLayout box = new LinearLayout(ctx);
+        box.setTag(MIX_TAG);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(16), dp(4), dp(16), dp(10));
         TextView line = actionText(getString(R.string.ndlb_discover_searching));
@@ -1282,7 +1319,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                 if (job == null) {
                     button.setEnabled(true);
                     button.setText(getString(R.string.ndlb_mix_download));
-                    toast(failure(out));
+                    toast(getString(R.string.ndlb_mix_failed, NdlbUi.describe(out)));
                     return;
                 }
                 if ("done".equals(job.getStatus())) {
@@ -1388,7 +1425,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                 }
                 action.setEnabled(true);
                 action.setText(getString(R.string.ndlb_fetch));
-                toast(getString(R.string.ndlb_request_failed, failure(out)));
+                toast(getString(R.string.ndlb_request_failed, NdlbUi.describe(out)));
             });
         });
     }
@@ -1408,7 +1445,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                 if (destroyed) return;
                 NdlbTrackJob job = ok(out);
                 if (job == null) {
-                    if (failure(out).contains("404")) {
+                    if (NdlbOutcome.isNotFound(out)) {
                         action.setEnabled(true);
                         action.setText(getString(R.string.ndlb_fetch));
                         return;
