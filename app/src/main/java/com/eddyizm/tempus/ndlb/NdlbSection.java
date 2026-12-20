@@ -273,22 +273,25 @@ public final class NdlbSection {
         final int gen = pageGen;
         EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbRequestResult> outcome = NdlbApi.INSTANCE.requestAlbum(context, mbid);
+            final boolean sent = outcome instanceof NdlbOutcome.Ok;
+            // The bridge DID record the request: drop the cache entry and refresh the list even if
+            // a second Request already re-rendered the page (gen changed), or the row would keep
+            // offering Request for up to five minutes (cassandra D2).
+            if (sent) CACHE.remove(artistId);
             onPage(gen, () -> {
-                // Invalidate the cache even if the page is gone: the bridge DID record the
-                // request, and a stale 5-minute entry would otherwise survive a reopen.
-                if (outcome instanceof NdlbOutcome.Ok) CACHE.remove(artistId);
                 if (destroyed) return;
                 if (outcome instanceof NdlbOutcome.Ok) {
                     NdlbRequestResult r = ((NdlbOutcome.Ok<NdlbRequestResult>) outcome).getValue();
                     String title = r != null && r.getRequested() != null ? r.getRequested() : album.getTitle();
                     toast(context.getString(R.string.ndlb_request_sent, title == null ? "" : title));
-                    CACHE.remove(artistId);
                     load(true);
                 } else {
-                    String why = outcome instanceof NdlbOutcome.Failed ? ((NdlbOutcome.Failed) outcome).getMessage() : "";
                     action.setEnabled(true);
-                    toast(context.getString(R.string.ndlb_request_failed, why));
+                    toast(context.getString(R.string.ndlb_request_failed, NdlbUi.describe(outcome)));
                 }
+            });
+            if (sent) MAIN.post(() -> {
+                if (!destroyed && gen != pageGen) load(true);
             });
         });
     }
@@ -298,8 +301,9 @@ public final class NdlbSection {
         final int gen = pageGen;
         EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbDiscographyResult> outcome = NdlbApi.INSTANCE.requestDiscography(context, artistId);
+            final boolean sent = outcome instanceof NdlbOutcome.Ok;
+            if (sent) CACHE.remove(artistId);   // see requestOne: converge even across a newer render
             onPage(gen, () -> {
-                if (outcome instanceof NdlbOutcome.Ok) CACHE.remove(artistId);
                 if (destroyed) return;
                 grabAllView.setEnabled(true);
                 if (outcome instanceof NdlbOutcome.Ok) {
@@ -310,12 +314,13 @@ public final class NdlbSection {
                     toast(failed > 0
                             ? context.getString(R.string.ndlb_grab_all_partial, n, failed)
                             : context.getString(R.string.ndlb_grab_all_done, n));
-                    CACHE.remove(artistId);
                     load(true);
                 } else {
-                    String why = outcome instanceof NdlbOutcome.Failed ? ((NdlbOutcome.Failed) outcome).getMessage() : "";
-                    toast(context.getString(R.string.ndlb_request_failed, why));
+                    toast(context.getString(R.string.ndlb_request_failed, NdlbUi.describe(outcome)));
                 }
+            });
+            if (sent) MAIN.post(() -> {
+                if (!destroyed && gen != pageGen) load(true);
             });
         });
     }
@@ -459,9 +464,11 @@ public final class NdlbSection {
             note.setTextColor(accentColor());
             note.setOnClickListener(v -> {
                 if (destroyed) return;
-                rowsLayout.removeView(note);
-                extrasStarted = false;
-                loadExtras(lastData, lastIncludeAlbums);
+                // A full render, not just loadExtras: fetchExtras appends rows and has no
+                // "drop what is already here" step, so a retry that only removed the notice left
+                // Top songs (and Discover albums) duplicated under the old ones on every tap
+                // (cassandra D1).
+                if (lastData != null) render(lastData);
             });
         }
         rowsLayout.addView(note);
@@ -849,11 +856,13 @@ public final class NdlbSection {
             }
             return;
         }
-        final int gen = pageGen;
+        // A poll belongs to a job, not to a page generation: a render() while the Fetch runs
+        // (a Request on another row) must not forget the job — it still lands and still marks
+        // the prefs (cassandra D3).
         MAIN.postDelayed(() -> EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbTrackJob> jobOutcome = NdlbApi.INSTANCE.trackJob(context, jobId);
             final NdlbTrackJob job = okValue(jobOutcome);
-            onPage(gen, () -> {
+            MAIN.post(() -> {
                 if (destroyed) return;
                 if (job == null) {
                     // A vanished job (404 "no such job", live-probed by cassandra) must not spin the
