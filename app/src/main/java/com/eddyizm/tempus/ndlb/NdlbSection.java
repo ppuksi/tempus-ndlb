@@ -59,6 +59,15 @@ public final class NdlbSection {
     /** A small pool: one hung bridge call (callTimeout is 200 s) must not freeze the whole page. */
     private static final ExecutorService EXECUTOR = Executors.newFixedThreadPool(4);
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    /** Bumped by every render; an extras reply for an older render must not append again. */
+    private int pageGen;
+
+    private void onPage(final int gen, final Runnable r) {
+        MAIN.post(() -> {
+            if (destroyed || gen != pageGen) return;
+            r.run();
+        });
+    }
     /** One artist's last answer, in memory only; the bridge is the state of record. */
     private static final Map<String, CacheEntry> CACHE = new ConcurrentHashMap<>();
 
@@ -132,9 +141,10 @@ public final class NdlbSection {
                 return;
             }
         }
+        final int gen = pageGen;
         EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbMissing> outcome = NdlbApi.INSTANCE.missing(context, artistId, refresh);
-            MAIN.post(() -> {
+            onPage(gen, () -> {
                 if (outcome instanceof NdlbOutcome.Ok) {
                     NdlbMissing data = ((NdlbOutcome.Ok<NdlbMissing>) outcome).getValue();
                     if (data != null) CACHE.put(artistId, new CacheEntry(System.currentTimeMillis(), data));
@@ -148,6 +158,9 @@ public final class NdlbSection {
 
     private void render(@Nullable NdlbMissing data) {
         if (destroyed) return;
+        // every render is a new page generation: an extras reply started by the previous render
+        // must not append to this one (double Top songs after two quick Requests)
+        pageGen++;
         if (data != null && data.getArtist() != null) artistName = data.getArtist();
         if (data == null) {
             sector.setVisibility(View.GONE);
@@ -257,9 +270,10 @@ public final class NdlbSection {
         final String mbid = album.getMbid();
         if (TextUtils.isEmpty(mbid)) return;
         action.setEnabled(false);
+        final int gen = pageGen;
         EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbRequestResult> outcome = NdlbApi.INSTANCE.requestAlbum(context, mbid);
-            MAIN.post(() -> {
+            onPage(gen, () -> {
                 // Invalidate the cache even if the page is gone: the bridge DID record the
                 // request, and a stale 5-minute entry would otherwise survive a reopen.
                 if (outcome instanceof NdlbOutcome.Ok) CACHE.remove(artistId);
@@ -281,9 +295,10 @@ public final class NdlbSection {
 
     private void requestAll(int expected) {
         grabAllView.setEnabled(false);
+        final int gen = pageGen;
         EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbDiscographyResult> outcome = NdlbApi.INSTANCE.requestDiscography(context, artistId);
-            MAIN.post(() -> {
+            onPage(gen, () -> {
                 if (outcome instanceof NdlbOutcome.Ok) CACHE.remove(artistId);
                 if (destroyed) return;
                 grabAllView.setEnabled(true);
@@ -340,6 +355,7 @@ public final class NdlbSection {
         lastIncludeAlbums = includeAlbums;
         final String name = data.getArtist() == null ? "" : data.getArtist();
         final String tagMbid = data.getArtistMbid();
+        final int gen = pageGen;
         EXECUTOR.execute(() -> {
             // The Navidrome MBID cannot be trusted: Armin van Buuren's tag points at
             // 89ad4ac3-…, the Various-Artists entity, so /artist answered 300 compilation
@@ -356,7 +372,7 @@ public final class NdlbSection {
                 resolved = resolveMbidByName(name);
             }
             final String mbid = resolved == null ? "" : resolved;
-            MAIN.post(() -> {
+            onPage(gen, () -> {
                 if (destroyed) return;
                 boolean haveMbid = !mbid.isEmpty();
                 // includeAlbums stays true even without an mbid: fetchExtras needs wantAlbums to
@@ -388,6 +404,7 @@ public final class NdlbSection {
     }
 
     private void fetchExtras(final String mbid, final String name, final boolean includeAlbums) {
+        final int gen = pageGen;
         EXECUTOR.execute(() -> {
             final NdlbTopSongs top = okValue(NdlbApi.INSTANCE.topSongs(context, mbid, name, 10));
             final boolean wantAlbums = includeAlbums;
@@ -410,7 +427,7 @@ public final class NdlbSection {
                 if (again != null) info = again;
             }
             final NdlbArtistInfo infoFinal = info;
-            MAIN.post(() -> {
+            onPage(gen, () -> {
                 if (destroyed) return;
                 // The contract (DISCOVER-CONTRACT.md) says a 502 or a partial discography must read
                 // as a retryable state, never as "no albums". Cassandra's MAJOR finding, 2026-12-19.
@@ -470,8 +487,7 @@ public final class NdlbSection {
     private static final String PREF_FETCHED = "ndlb_fetched";
 
     private static String fetchKey(String artist, String title) {
-        return (artist == null ? "" : artist).trim().toLowerCase() + "|" +
-               (title == null ? "" : title).trim().toLowerCase();
+        return NdlbText.fetchKey(artist, title);
     }
 
     /** Artist name, or the artist id when the /missing envelope had no name (no key collisions). */
@@ -518,6 +534,7 @@ public final class NdlbSection {
         final String title = song.getTitle();
         if (TextUtils.isEmpty(title)) return;
         final String artist = artistNameOf();
+        final int gen = pageGen;
         EXECUTOR.execute(() -> {
             Child found = null;
             // Navidrome can take a moment to index a freshly fetched file: retry ~1.6 s before
@@ -534,7 +551,7 @@ public final class NdlbSection {
                 found = ownSong(artist, NdlbText.baseTitle(title), title);
             }
             final Child song2 = found;
-            MAIN.post(() -> {
+            onPage(gen, () -> {
                 if (destroyed) return;
                 if (song2 == null) {
                     toast(context.getString(R.string.ndlb_play_not_found, title));
@@ -628,9 +645,10 @@ public final class NdlbSection {
     /** POST /request-artist — imports the artist into Lidarr and queues its studio albums. */
     private void requestWholeArtist(final String mbid, final TextView action) {
         action.setEnabled(false);
+        final int gen = pageGen;
         EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbArtistRequestResult> outcome = NdlbApi.INSTANCE.requestArtist(context, mbid);
-            MAIN.post(() -> {
+            onPage(gen, () -> {
                 if (destroyed) return;
                 NdlbArtistRequestResult r = okValue(outcome);
                 if (r != null) {
@@ -708,9 +726,10 @@ public final class NdlbSection {
         final String mbid = album.getMbid();
         if (TextUtils.isEmpty(mbid)) return;
         action.setEnabled(false);
+        final int gen = pageGen;
         EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbRequestResult> outcome = NdlbApi.INSTANCE.requestAlbum(context, mbid);
-            MAIN.post(() -> {
+            onPage(gen, () -> {
                 if (destroyed) return;
                 if (outcome instanceof NdlbOutcome.Ok) {
                     CACHE.remove(artistId);
@@ -792,6 +811,7 @@ public final class NdlbSection {
         if (TextUtils.isEmpty(title)) return;
         action.setEnabled(false);
         action.setText(context.getString(R.string.ndlb_fetching));
+        final int gen = pageGen;
         EXECUTOR.execute(() -> {
             // the fourth Fetch site (cassandra, .22 audit): top songs on the artist page carry
             // durationMs too, and without it a variant request can land as the plain original
@@ -799,7 +819,7 @@ public final class NdlbSection {
                     ? 0.0 : song.getDurationMs() / 1000.0;
             final NdlbOutcome<NdlbTrackJob> outcome =
                     NdlbApi.INSTANCE.track(context, artistNameOf(), title, wantSec);
-            MAIN.post(() -> {
+            onPage(gen, () -> {
                 if (destroyed) return;
                 NdlbTrackJob job = okValue(outcome);
                 if (job != null && (job.getAlready() != null && job.getAlready()
@@ -828,10 +848,11 @@ public final class NdlbSection {
             }
             return;
         }
+        final int gen = pageGen;
         MAIN.postDelayed(() -> EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbTrackJob> jobOutcome = NdlbApi.INSTANCE.trackJob(context, jobId);
             final NdlbTrackJob job = okValue(jobOutcome);
-            MAIN.post(() -> {
+            onPage(gen, () -> {
                 if (destroyed) return;
                 if (job == null) {
                     // A vanished job (404 "no such job", live-probed by cassandra) must not spin the
