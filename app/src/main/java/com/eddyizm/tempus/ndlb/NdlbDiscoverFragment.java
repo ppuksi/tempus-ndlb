@@ -613,7 +613,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                 // A cancelled read (the page moved on, cancelPageReads) would otherwise be
                 // followed by the next genre, each hanging until the timeout.
                 if (gen != pageGen) return;
-                NdlbOutcome<NdlbChart> out = NdlbApi.INSTANCE.charts(ctx, g, 5);
+                NdlbOutcome<NdlbChart> out = NdlbApi.INSTANCE.charts(ctx, g, 10);
                 NdlbChart c = ok(out);
                 if (c != null && c.getItems() != null && !c.getItems().isEmpty()) {
                     loaded.put(g, c);
@@ -654,8 +654,8 @@ public final class NdlbDiscoverFragment extends Fragment {
                 EXECUTOR.execute(() -> {
                     if (gen != pageGen) return;
                     // Gigs live in their own tab only; the landing keeps DJ sets + New & fresh.
-                    final NdlbOutcome<NdlbDjSets> setsOut = NdlbApi.INSTANCE.djSets(ctx, 4);
-                    final NdlbOutcome<NdlbLatest> latestOut = NdlbApi.INSTANCE.latest(ctx, 6);
+                    final NdlbOutcome<NdlbDjSets> setsOut = NdlbApi.INSTANCE.djSets(ctx, 12);
+                    final NdlbOutcome<NdlbLatest> latestOut = NdlbApi.INSTANCE.latest(ctx, 18);
                     onPage(gen, () -> {
                         if (destroyed) return;
                         renderRails(setsOut, latestOut);
@@ -679,7 +679,7 @@ public final class NdlbDiscoverFragment extends Fragment {
             content.addView(sh);
             int shown = 0;
             for (NdlbDjSet d : sets.getItems()) {
-                if (shown++ >= 4) break;
+                if (shown++ >= 8) break;
                 StringBuilder sub = new StringBuilder();
                 if (!TextUtils.isEmpty(d.getArtist())) sub.append(d.getArtist());
                 if (d.getYear() != null && d.getYear() > 0) {
@@ -705,7 +705,7 @@ public final class NdlbDiscoverFragment extends Fragment {
             content.addView(row(getString(R.string.ndlb_latest_title), "", null));
             int shown = 0;
             for (final NdlbLatestAlbum al : latest.getAlbums()) {
-                if (shown++ >= 6) break;
+                if (shown++ >= 15) break;
                 StringBuilder sub = new StringBuilder();
                 if (!TextUtils.isEmpty(al.getArtist())) sub.append(al.getArtist());
                 if (!TextUtils.isEmpty(al.getDate())) {
@@ -994,8 +994,8 @@ public final class NdlbDiscoverFragment extends Fragment {
         }
         final int gen = pageGen;
         EXECUTOR.execute(() -> {
-            final NdlbOutcome<NdlbSearchResult> out = NdlbApi.INSTANCE.searchArtists(ctx, q, 8);
-            final NdlbOutcome<NdlbTrackSearch> tracks = NdlbApi.INSTANCE.searchTracks(ctx, q, 12);
+            final NdlbOutcome<NdlbSearchResult> out = NdlbApi.INSTANCE.searchArtists(ctx, q, 10);
+            final NdlbOutcome<NdlbTrackSearch> tracks = NdlbApi.INSTANCE.searchTracks(ctx, q, 20);
             onPage(gen, () -> {
                 if (destroyed) return;
                 if (auto && !q.equals(pendingTypeFetch)) return; // a newer keystroke won
@@ -1028,7 +1028,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                     for (NdlbChartItem it : items) {
                         n++;
                         content.addView(trackRow(it));
-                        if (n >= 12) break;
+                        if (n >= 20) break;
                     }
                     any = true;
                 }
@@ -1080,7 +1080,7 @@ public final class NdlbDiscoverFragment extends Fragment {
             });
         });
         EXECUTOR.execute(() -> {
-            final NdlbOutcome<NdlbTopSongs> topOut = NdlbApi.INSTANCE.topSongs(ctx, mbid, name, 10);
+            final NdlbOutcome<NdlbTopSongs> topOut = NdlbApi.INSTANCE.topSongs(ctx, mbid, name, 20);
             onPage(gen, () -> {
                 if (destroyed) return;
                 if (ok(topOut) == null) {
@@ -1092,7 +1092,7 @@ public final class NdlbDiscoverFragment extends Fragment {
         EXECUTOR.execute(() -> {
             // Library mixes: the sets already tagged in Navidrome (vera, 2026-12-19 — a mix is an
             // album under the DJ once ALBUMARTIST is the DJ and the genre says DJ Mix).
-            final NdlbOutcome<NdlbLibMixes> libOut = NdlbApi.INSTANCE.libMixes(ctx, name, 10);
+            final NdlbOutcome<NdlbLibMixes> libOut = NdlbApi.INSTANCE.libMixes(ctx, name, 15);
             onPage(gen, () -> {
                 if (destroyed) return;
                 NdlbLibMixes lm = ok(libOut);
@@ -1408,7 +1408,7 @@ public final class NdlbDiscoverFragment extends Fragment {
 
     /* ---------- mixes (browse only: the mixlane has search, no fetch route yet) ---------- */
 
-    private static final int MIX_PAGE = 8;   // first page
+    private static final int MIX_PAGE = 12;  // first page
     private static final int MIX_MORE = 25;  // mixlane caps at 25
     /** Tag on every view of the mixes section, so "Show more" can replace just that section. */
     private static final String MIX_TAG = "ndlb_mixes";
