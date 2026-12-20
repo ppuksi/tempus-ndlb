@@ -159,6 +159,7 @@ public final class NdlbDiscoverFragment extends Fragment {
             gigsMatchOnly = savedInstanceState.getBoolean("ndlb_gigs_match", false);
             toplistsGroup = savedInstanceState.getString("ndlb_tl_group", "deezer");
             toplistsChart = savedInstanceState.getString("ndlb_tl_chart", "all");
+            mixSource = savedInstanceState.getString("ndlb_mix_source", mixSource);
         }
         ScrollView scroll = new ScrollView(ctx);
         scrollView = scroll;
@@ -295,6 +296,7 @@ public final class NdlbDiscoverFragment extends Fragment {
         outState.putBoolean("ndlb_gigs_match", gigsMatchOnly);
         outState.putString("ndlb_tl_group", toplistsGroup);
         outState.putString("ndlb_tl_chart", toplistsChart);
+        outState.putString("ndlb_mix_source", mixSource);
     }
 
     @Override
@@ -1149,7 +1151,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                 if (destroyed) return;
                 NdlbMixes mixes = ok(mixOut);
                 if (mixes != null && mixes.getItems() != null && !mixes.getItems().isEmpty()) {
-                    renderMixes(name, mixes.getItems(), MIX_PAGE);
+                    renderMixes(name, mixes.getItems(), MIX_PAGE, mixes.getTotal());
                 }
             });
         });
@@ -1423,23 +1425,53 @@ public final class NdlbDiscoverFragment extends Fragment {
     private static final int MIX_MORE = 25;  // mixlane caps at 25
     /** Tag on every view of the mixes section, so "Show more" can replace just that section. */
     private static final String MIX_TAG = "ndlb_mixes";
+    /**
+     * Mix sources the bridge can search (GET /mix-engines lists the same ids). "mixed" is the
+     * bridge's mixed bag (top N per engine, fused); without `sources` the bridge asks every
+     * engine it has. The pick sticks across pages (contract UPDATE 2026-12-20 ~16:45).
+     */
+    private static final String[] MIX_SOURCES = {"youtube", "mixcloud", "soundcloud", "podcast",
+            "itunes", "hearthis", "nts", "house-mixes", "mixed"};
+    private static final String[] MIX_SOURCE_LABELS = {"YouTube", "Mixcloud", "SoundCloud",
+            "Podcast RSS", "Apple Podcasts", "hearthis.at", "NTS Radio", "House-Mixes", "Mixed bag"};
+    private static String mixSource = "youtube";
 
-    private void renderMixes(final String artistName, final List<NdlbMixItem> items, final int requested) {
+    private static String mixSourceLabel(String id) {
+        if (id == null) return "";
+        for (int i = 0; i < MIX_SOURCES.length; i++) {
+            if (MIX_SOURCES[i].equals(id)) return MIX_SOURCE_LABELS[i];
+        }
+        return id;
+    }
+
+    private void renderMixes(final String artistName, final List<NdlbMixItem> items, final int requested,
+                             @Nullable final Integer total) {
         TextView h = header(getString(R.string.ndlb_mixes));
         h.setTag(MIX_TAG);
         // Popular first: the mixlane answers in YouTube relevance order; views are the honest
-        // proxy for "best / most popular set" (owner ask, 2026-12-19).
+        // proxy for "best / most popular set" (owner ask, 2026-12-19). Stable sort -> rows without
+        // a view count (hearthis/NTS) keep the engine's own relevance order.
         List<NdlbMixItem> sorted = new java.util.ArrayList<>(items);
         java.util.Collections.sort(sorted, (x, y) -> Long.compare(
                 y.getViews() == null ? 0L : y.getViews(), x.getViews() == null ? 0L : x.getViews()));
         for (NdlbMixItem m : sorted) {
-            StringBuilder sub = new StringBuilder(m.getChannel() == null ? "" : m.getChannel());
+            StringBuilder sub = new StringBuilder();
+            String dateLbl = mixRowDate(m);
+            if (!TextUtils.isEmpty(dateLbl)) {
+                sub.append(dateLbl);
+            }
+            if (!TextUtils.isEmpty(m.getChannel())) {
+                sub.append(sub.length() > 0 ? " · " : "").append(m.getChannel());
+            }
             if (m.getDurationSec() != null && m.getDurationSec() > 0) {
                 sub.append(sub.length() > 0 ? " · " : "").append(m.getDurationSec() / 3600).append("h")
                         .append(String.format("%02d", (m.getDurationSec() % 3600) / 60));
             }
             if (m.getViews() != null) {
                 sub.append(sub.length() > 0 ? " · " : "").append(compactViews(m.getViews())).append(" views");
+            }
+            if (!TextUtils.isEmpty(m.getSource()) && !"youtube".equals(m.getSource())) {
+                sub.append(sub.length() > 0 ? " · " : "").append(mixSourceLabel(m.getSource()));
             }
             final LinearLayout r = row(m.getTitle(), sub.toString(), null);
             r.setTag(MIX_TAG);
@@ -1453,8 +1485,10 @@ public final class NdlbDiscoverFragment extends Fragment {
             content.addView(r);
         }
         // "Show more" only while the lane can still answer more: the expanded page asks for the
-        // lane's cap (25), so the link must not reappear there.
-        if (items.size() >= requested && requested < MIX_MORE) {
+        // lane's cap (25), so the link must not reappear there. A `total` from the bridge (mixed
+        // answers, and youtube answers via the musicdb pool) beats the length heuristic.
+        boolean hasMore = total != null ? total > items.size() : items.size() >= requested;
+        if (hasMore && requested < MIX_MORE) {
             TextView more = actionText(getString(R.string.ndlb_show_more_mixes));
             more.setTextSize(13f);
             more.setTag(MIX_TAG);
@@ -1506,7 +1540,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                 for (int i = content.getChildCount() - 1; i >= 0; i--) {
                     if (MIX_TAG.equals(content.getChildAt(i).getTag())) content.removeViewAt(i);
                 }
-                renderMixes(artistName, mixes.getItems(), MIX_MORE);
+                renderMixes(artistName, mixes.getItems(), MIX_MORE, mixes.getTotal());
             });
         });
     }
@@ -1528,6 +1562,12 @@ public final class NdlbDiscoverFragment extends Fragment {
         box.addView(line);
         r.setTag(R.id.ndlb_player_remixes, box);
         content.addView(box, content.indexOfChild(r) + 1);
+        // hearthis.at / NTS / House-Mixes / podcast rows carry their own date, views and links in
+        // the /mixes row, and /mix-meta only knows mixlane ids — no meta call for those.
+        if (mixRowSelfDescribing(m)) {
+            fillMix(box, line, vid, null, m);
+            return;
+        }
         NdlbMixMeta cached = MIX_META.get(vid);
         if (cached != null) {
             fillMix(box, line, vid, cached, m);
@@ -1559,31 +1599,89 @@ public final class NdlbDiscoverFragment extends Fragment {
 
     private static final java.util.Map<String, NdlbMixMeta> MIX_META = new java.util.concurrent.ConcurrentHashMap<>();
 
-    /** Date, views, channel, description, and the Download action. */
+    /**
+     * Rows from the keyless engines already carry what /mix-meta would fetch (uploadDate, views,
+     * channel) or a direct audio link; a YouTube row has neither and needs the meta call.
+     */
+    private static boolean mixRowSelfDescribing(NdlbMixItem m) {
+        return m != null && (!TextUtils.isEmpty(m.getUploadDate()) || !TextUtils.isEmpty(m.getCreated())
+                || !TextUtils.isEmpty(m.getAudioUrl()));
+    }
+
+    /** d.M.yyyy from a row's date fields; '' if none.
+     *  `uploadDate` is ISO on the keyless engines and an RFC-822 pubDate on podcast RSS rows;
+     *  Mixcloud rows carry epoch seconds in `created` instead. */
+    private static String mixRowDate(@Nullable NdlbMixItem m) {
+        if (m == null) return "";
+        final java.text.SimpleDateFormat out = new java.text.SimpleDateFormat("d.M.yyyy", java.util.Locale.US);
+        String raw = m.getUploadDate();
+        if (!TextUtils.isEmpty(raw)) {
+            if (raw.length() >= 10 && raw.charAt(4) == '-' && raw.charAt(7) == '-') {
+                String iso = prettyDate(raw);
+                if (!TextUtils.isEmpty(iso) && iso.contains(".")) return iso;
+            }
+            for (String fmt : new String[]{"EEE, dd MMM yyyy HH:mm:ss Z", "EEE, dd MMM yy HH:mm:ss Z"}) {
+                try {
+                    java.util.Date dt = new java.text.SimpleDateFormat(fmt, java.util.Locale.US).parse(raw);
+                    if (dt != null) return out.format(dt);
+                } catch (Exception ignored) {
+                    // try the next format
+                }
+            }
+        }
+        String c = m.getCreated();
+        if (TextUtils.isEmpty(c)) return "";
+        try {
+            long secs = Long.parseLong(c.trim());
+            return out.format(new java.util.Date(secs * 1000L));
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** Date, views, channel, description, and the Download / Listen actions.
+     *  `meta` is null for rows that carry their own detail (see mixRowSelfDescribing). */
     private void fillMix(final LinearLayout box, final TextView line, final String vid,
-                         final NdlbMixMeta meta, final NdlbMixItem m) {
-        String date = prettyDate(meta.getUploadDate());
+                         @Nullable final NdlbMixMeta meta, final NdlbMixItem m) {
+        String date = meta != null ? prettyDate(meta.getUploadDate()) : mixRowDate(m);
+        Long views = meta != null ? meta.getViews() : m.getViews();
+        String channel = meta != null ? meta.getChannel() : m.getChannel();
         StringBuilder head = new StringBuilder();
         if (!TextUtils.isEmpty(date)) head.append(date);
-        if (meta.getViews() != null && meta.getViews() > 0) {
-            head.append(head.length() > 0 ? " · " : "").append(compactViews(meta.getViews())).append(" views");
+        if (views != null && views > 0) {
+            head.append(head.length() > 0 ? " · " : "").append(compactViews(views)).append(" views");
         }
-        if (!TextUtils.isEmpty(meta.getChannel())) {
-            head.append(head.length() > 0 ? " · " : "").append(meta.getChannel());
+        if (!TextUtils.isEmpty(channel)) {
+            head.append(head.length() > 0 ? " · " : "").append(channel);
         }
         line.setText(head.toString());
         line.setTextSize(13f);
         line.setOnClickListener(null);
-        if (!TextUtils.isEmpty(meta.getDescription())) {
+        if (meta != null && !TextUtils.isEmpty(meta.getDescription())) {
             TextView desc = actionText(meta.getDescription());
             desc.setTextSize(11f);
             desc.setClickable(false);
             box.addView(desc);
         }
-        final TextView dl = actionText(getString(R.string.ndlb_mix_download));
-        dl.setTextSize(13f);
-        dl.setOnClickListener(v -> fetchMix(vid, dl));
-        box.addView(dl);
+        // Listen: a direct audio URL (podcast RSS, Apple Podcasts, the NTS SoundCloud mirror)
+        if (!TextUtils.isEmpty(m.getAudioUrl())) {
+            final TextView listen = actionText(getString(R.string.ndlb_mix_listen));
+            listen.setTextSize(13f);
+            listen.setOnClickListener(v -> openUrl(m.getAudioUrl()));
+            box.addView(listen);
+        }
+        // Download via mixlane: podcast / Apple rows use `pod:` ids that mixlane cannot fetch, so
+        // they only get Listen. Everything else sends its page/stream URL + title (the new engines
+        // have no YouTube id for mixlane to resolve).
+        String src = m.getSource() == null ? "" : m.getSource();
+        if (!"podcast".equals(src) && !"itunes".equals(src)) {
+            final TextView dl = actionText(getString(R.string.ndlb_mix_download));
+            dl.setTextSize(13f);
+            final String dlUrl = !TextUtils.isEmpty(m.getDownloadUrl()) ? m.getDownloadUrl()
+                    : (m.getUrl() == null ? "" : m.getUrl());
+            dl.setOnClickListener(v -> fetchMix(vid, dlUrl, m.getTitle(), m.getChannel(), dl));
+            box.addView(dl);
+        }
     }
 
     private static String prettyDate(@Nullable String iso) {
@@ -1597,13 +1695,16 @@ public final class NdlbDiscoverFragment extends Fragment {
         }
     }
 
-    /** POST /mix-fetch then poll /mix-job until it lands (or fails). */
-    private void fetchMix(final String vid, final TextView button) {
+    /** POST /mix-fetch then poll /mix-job until it lands (or fails).
+     *  `url` + `title` are the row's own source URL and title: the bridge hands them to mixlane
+     *  (needed for hearthis.at / NTS / House-Mixes ids; harmless for a YouTube row). */
+    private void fetchMix(final String vid, final String url, final String title,
+                          final String artist, final TextView button) {
         button.setEnabled(false);
         button.setText(getString(R.string.ndlb_mix_downloading));
         final int gen = pageGen;
         EXECUTOR.execute(() -> {
-            final NdlbOutcome<NdlbMixJob> out = NdlbApi.INSTANCE.mixFetch(ctx, vid);
+            final NdlbOutcome<NdlbMixJob> out = NdlbApi.INSTANCE.mixFetch(ctx, vid, artist, url, title);
             onPage(gen, () -> {
                 if (destroyed) return;
                 NdlbMixJob job = ok(out);
@@ -1785,6 +1886,12 @@ public final class NdlbDiscoverFragment extends Fragment {
         page = "djsets";
         refreshChrome();
         content.addView(row(getString(R.string.ndlb_djsets_title), "", null));
+        // Source chips: the bridge's mix engines (hearthis.at, NTS, House-Mixes, Apple Podcasts,
+        // the mixed bag…) — the DJ-set search asks the picked one.
+        content.addView(chipRow(MIX_SOURCES, MIX_SOURCE_LABELS, mixSource, k -> {
+            mixSource = k;
+            renderDjSets();
+        }));
 
         LinearLayout searchRow = new LinearLayout(ctx);
         searchRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -1853,7 +1960,7 @@ public final class NdlbDiscoverFragment extends Fragment {
             final LinearLayout r = row(nz(s.getLabel()), sub.toString(), null);
             r.setTag(MIX_TAG);
             if (l != null && !TextUtils.isEmpty(l.getId())) {
-                final NdlbMixItem mi = new NdlbMixItem(nz(l.getTitle()), l.getId(), l.getUrl(),
+                final NdlbMixItem mi = NdlbMixItem.of(nz(l.getTitle()), l.getId(), l.getUrl(),
                         l.getDurationSec() == null ? null : l.getDurationSec().intValue(),
                         l.getChannel(), null, l.getViews());
                 final String vid = nz(l.getId());
@@ -1928,17 +2035,36 @@ public final class NdlbDiscoverFragment extends Fragment {
         searching.setAlpha(0.6f);
         content.addView(searching);
         final int gen = pageGen;
+        final String src = mixSource;
         EXECUTOR.execute(() -> {
-            final NdlbOutcome<NdlbMixes> out = NdlbApi.INSTANCE.mixes(ctx, q, MIX_MORE);
+            final NdlbOutcome<NdlbMixes> out = NdlbApi.INSTANCE.mixes(ctx, q, MIX_MORE, src, "", 0);
             onPage(gen, () -> {
                 if (destroyed) return;
                 clear();
-                LinearLayout head = row(getString(R.string.ndlb_djsets_title) + " · " + q, "",
-                        getString(R.string.ndlb_back));
+                String title = getString(R.string.ndlb_djsets_title) + " · " + q
+                        + ("youtube".equals(src) ? "" : " · " + mixSourceLabel(src));
+                LinearLayout head = row(title, "", getString(R.string.ndlb_back));
                 TextView back = actionOf(head);
                 if (back != null) back.setOnClickListener(v -> renderDjSets());
                 content.addView(head);
+                content.addView(chipRow(MIX_SOURCES, MIX_SOURCE_LABELS, src, k -> {
+                    mixSource = k;
+                    djSetSearch(q);
+                }));
                 NdlbMixes mixes = ok(out);
+                if (mixes != null && mixes.getEngines() != null && !mixes.getEngines().isEmpty()) {
+                    // mixed bag: per-engine status (ok / empty / error) so a quiet engine is visible
+                    StringBuilder st = new StringBuilder();
+                    for (java.util.Map.Entry<String, String> en : mixes.getEngines().entrySet()) {
+                        if (st.length() > 0) st.append(" · ");
+                        st.append(mixSourceLabel(en.getKey())).append(" ").append(en.getValue());
+                    }
+                    TextView stv = new TextView(ctx);
+                    stv.setText(st.toString());
+                    stv.setTextSize(11f);
+                    stv.setAlpha(0.6f);
+                    content.addView(stv);
+                }
                 if (mixes == null || mixes.getItems() == null || mixes.getItems().isEmpty()) {
                     String why = NdlbUi.describe(out);
                     TextView t = new TextView(ctx);
@@ -1949,7 +2075,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                     content.addView(t);
                     return;
                 }
-                renderMixes(q, mixes.getItems(), MIX_MORE);
+                renderMixes(q, mixes.getItems(), MIX_MORE, mixes.getTotal());
             });
         });
     }

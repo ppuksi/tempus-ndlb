@@ -304,11 +304,52 @@ object NdlbApi {
         return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbRemixes::class.java)
     }
 
-    fun mixes(context: Context, q: String, limit: Int = 12): NdlbOutcome<NdlbMixes> {
+    /** Pure so it can be unit-tested without a Context. `source=youtube` is the bridge default
+     *  (left out of the URL); `sources`/`perSource` only matter for `source=mixed`. */
+    @JvmStatic
+    @JvmOverloads
+    fun mixesUrl(baseUrl: String, q: String, limit: Int, source: String = "youtube",
+                 sources: String = "", perSource: Int = 0): String {
+        val base = baseUrl.trim().trimEnd('/')
+        var url = "$base/mixes?q=" + java.net.URLEncoder.encode(q.trim(), "UTF-8") + "&limit=$limit"
+        if (!source.isNullOrBlank() && source != "youtube") {
+            url += "&source=" + java.net.URLEncoder.encode(source, "UTF-8")
+        }
+        if (!sources.isNullOrBlank()) {
+            url += "&sources=" + java.net.URLEncoder.encode(sources, "UTF-8")
+        }
+        if (perSource > 0) url += "&perSource=$perSource"
+        return url
+    }
+
+    /** Pure: the POST /mix-fetch body. `url` + `title` are what the new engines need (their ids
+     *  are not YouTube ids); empty fields are left out so the bridge applies its own defaults. */
+    @JvmStatic
+    @JvmOverloads
+    fun mixFetchBody(id: String, artist: String = "", url: String = "",
+                     title: String = ""): Map<String, String> {
+        val out = LinkedHashMap<String, String>()
+        out["id"] = id.trim()
+        if (!artist.isNullOrBlank()) out["artist"] = artist.trim()
+        if (!url.isNullOrBlank()) out["url"] = url.trim()
+        if (!title.isNullOrBlank()) out["title"] = title.trim()
+        return out
+    }
+
+    @JvmOverloads
+    fun mixes(context: Context, q: String, limit: Int = 12, source: String = "youtube",
+              sources: String = "", perSource: Int = 0): NdlbOutcome<NdlbMixes> {
         val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
-        val url = "$base/mixes?q=" + java.net.URLEncoder.encode(q.trim(), "UTF-8") + "&limit=$limit"
-        val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
+        val parsed = mixesUrl(base, q, limit, source, sources, perSource).toHttpUrlOrNull()
+            ?: return NdlbOutcome.local("bad base URL")
         return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbMixes::class.java)
+    }
+
+    /** `GET /mix-engines` — the bridge's own list of mix engines (the source chips mirror it). */
+    fun mixEngines(context: Context): NdlbOutcome<NdlbMixEngines> {
+        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
+        val parsed = "$base/mix-engines".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
+        return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbMixEngines::class.java)
     }
 
     /** `GET /release-group?mbid=` — album detail + tracklist. */
@@ -351,13 +392,17 @@ object NdlbApi {
         return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbMixMeta::class.java)
     }
 
-    /** `POST /mix-fetch` — download that mix into the Navidrome mixes folder. */
-    fun mixFetch(context: Context, id: String): NdlbOutcome<NdlbMixJob> {
+    /** `POST /mix-fetch` — download that mix into the Navidrome mixes folder.
+     *  `url` + `title` are required for hearthis.at / NTS / House-Mixes rows (the bridge hands
+     *  them to mixlane; a YouTube/SoundCloud row works with just the id). */
+    @JvmOverloads
+    fun mixFetch(context: Context, id: String, artist: String = "", url: String = "",
+                 title: String = ""): NdlbOutcome<NdlbMixJob> {
         val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
         val token = NdlbSettings.token(context)
         if (token.isNullOrEmpty()) return NdlbOutcome.local("bridge token missing")
         val parsed = "$base/mix-fetch".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
-        val body = gson.toJson(mapOf("id" to id.trim())).toRequestBody(JSON.toMediaType())
+        val body = gson.toJson(mixFetchBody(id, artist, url, title)).toRequestBody(JSON.toMediaType())
         return execute(Request.Builder().url(parsed).header("Accept", JSON)
             .header("X-NDLB-Token", token).post(body).build(), NdlbMixJob::class.java, pageScoped = false)
     }
