@@ -88,6 +88,66 @@ class NdlbDiscoverTabModelsTest {
         assertEquals("Ritter Butzke and Cosmic Gate", m.items!![0].channel)
     }
 
+    /** Live shape 2026-12-20: /mixes?source=mixed&sources=hearthis,nts,house-mixes (contract
+     *  UPDATE ~16:45) — the additive fields the app now reads. */
+    private val mixedBag = """
+    {"items": [
+       {"id": "nts9a0e9238fe868e5f5", "title": "Green-House", "channel": "NTS Radio",
+        "url": "https://www.nts.live/shows/guests/episodes/green-house-24th-march-2026",
+        "audioUrl": "https://soundcloud.com/user-202286394-991268468/green-house-240326",
+        "uploadDate": "2026-03-24", "tags": ["Minimal", "Ambient"], "source": "nts",
+        "sources": ["nts"], "thumbnail": "https://media2.ntslive.co.uk/resize/800x800/x.jpeg"},
+       {"id": "1981106", "title": "DREAMAUDIO", "channel": "plurtec", "durationSec": 5713,
+        "url": "https://www.house-mixes.com/plurtec/dreamaudio",
+        "downloadUrl": "https://api.house-mixes.com/api/stream/1981106",
+        "uploadDate": "2026-12-19", "views": 3, "tags": ["deep-house"],
+        "source": "house-mixes", "sources": ["house-mixes"],
+        "thumbnail": "https://ik.imagekit.io/housemixes/x.jpg"},
+       {"id": "14807705", "title": "E212 Music Always x uNosii", "channel": "Music Always",
+        "durationSec": 3849, "url": "https://hearthis.at/63musicalways/e212-music-always-x-unosii/",
+        "uploadDate": "2026-12-14", "tags": ["house"], "source": "hearthis", "sources": ["hearthis"]}
+     ],
+     "query": "house", "source": "mixed", "count": 3, "total": 6,
+     "engines": {"hearthis": "ok", "nts": "ok", "house-mixes": "ok"},
+     "asked": ["hearthis", "nts", "house-mixes"], "perSource": 2}
+    """.trimIndent()
+
+    @Test
+    fun parsesTheMixedBagFieldsTheNewEnginesCarry() {
+        val m = gson.fromJson(mixedBag, NdlbMixes::class.java)
+        assertEquals("mixed", m.source)
+        assertEquals(6, m.total)
+        assertEquals("ok", m.engines!!["nts"])
+        assertEquals(listOf("hearthis", "nts", "house-mixes"), m.asked)
+        assertEquals(2, m.perSource)
+        val nts = m.items!![0]
+        assertEquals("nts", nts.source)
+        assertEquals("https://soundcloud.com/user-202286394-991268468/green-house-240326", nts.audioUrl)
+        assertEquals("2026-03-24", nts.uploadDate)
+        assertEquals(listOf("nts"), nts.sources)
+        val hm = m.items!![1]
+        assertEquals("https://api.house-mixes.com/api/stream/1981106", hm.downloadUrl)
+        assertEquals("https://www.house-mixes.com/plurtec/dreamaudio", hm.url)
+        assertEquals(5713, hm.durationSec)
+        // the 600 s filter / relevance guard leave hearthis rows bare of views and audioUrl
+        val hs = m.items!![2]
+        assertEquals(null, hs.audioUrl)
+        assertEquals(null, hs.views)
+        assertEquals("house", hs.tags!![0])
+    }
+
+    @Test
+    fun parsesMixEnginesList() {
+        val e = gson.fromJson(
+            """{"engines": ["youtube", "mixcloud", "soundcloud", "podcast", "itunes",
+                           "hearthis", "nts", "house-mixes"], "perSource": 4,
+                "feeds": [{"id": "ra-podcast", "label": "RA Podcast"}]}""",
+            NdlbMixEngines::class.java)
+        assertEquals(8, e.engines!!.size)
+        assertEquals("house-mixes", e.engines!![7])
+        assertEquals(4, e.perSource)
+    }
+
     @Test
     fun missingFieldsStayNullInsteadOfThrowing() {
         val r = gson.fromJson("""{"query":"x"}""", NdlbSearchResult::class.java)

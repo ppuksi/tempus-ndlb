@@ -138,4 +138,28 @@ class NdlbModelsTest {
         assertEquals("https://pve.tail0fedfd.ts.net:8447/missing?id=4ptAxe9aMeVNxNG8Aft81L&refresh=1",
             NdlbApi.missingUrl("https://pve.tail0fedfd.ts.net:8447", "4ptAxe9aMeVNxNG8Aft81L", true))
     }
+
+    @Test
+    fun mixesUrlOmitsTheDefaultSourceAndAddsTheRest() {
+        // default source youtube -> no source param (the bridge default, same call as before v44)
+        assertEquals("http://b:8687/mixes?q=Cosmic+Gate&limit=8",
+            NdlbApi.mixesUrl("http://b:8687/", "Cosmic Gate", 8))
+        assertEquals("http://b:8687/mixes?q=house&limit=25&source=nts",
+            NdlbApi.mixesUrl("http://b:8687", "house", 25, "nts"))
+        assertEquals("http://b:8687/mixes?q=house&limit=25&source=mixed&sources=hearthis%2Cnts&perSource=2",
+            NdlbApi.mixesUrl("http://b:8687", "house", 25, "mixed", "hearthis,nts", 2))
+    }
+
+    @Test
+    fun mixFetchBodySendsIdAloneForYoutubeAndUrlTitleForTheNewEngines() {
+        assertEquals(mapOf("id" to "qDs3iMAQU7Y"), NdlbApi.mixFetchBody("qDs3iMAQU7Y"))
+        assertEquals(
+            mapOf("id" to "443381", "artist" to "jackthehouse89",
+                  "url" to "https://api.house-mixes.com/api/stream/443381", "title" to "House"),
+            NdlbApi.mixFetchBody("443381", "jackthehouse89",
+                "https://api.house-mixes.com/api/stream/443381", "House"))
+        // artist alone (a SoundCloud row without a title) keeps the old bridge shape
+        assertEquals(mapOf("id" to "x1", "artist" to "ASOT"),
+            NdlbApi.mixFetchBody("x1", "ASOT"))
+    }
 }

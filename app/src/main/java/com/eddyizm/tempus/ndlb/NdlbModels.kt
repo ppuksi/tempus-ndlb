@@ -216,7 +216,9 @@ data class NdlbRemixes(
     val count: Int? = null,
 )
 
-/** `GET /mixes?q=` — full-length sets from the host mixlane (yt-dlp search). */
+/** `GET /mixes?q=` — full-length sets (mixlane, Mixcloud, podcast RSS, Apple Podcasts,
+ *  hearthis.at, NTS, House-Mixes; `mixed` = the bridge's fused mixed bag).
+ *  Everything after `views` is additive (contract UPDATE 2026-12-20 ~16:45). */
 data class NdlbMixItem(
     val title: String? = null,
     val id: String? = null,
@@ -225,11 +227,47 @@ data class NdlbMixItem(
     val channel: String? = null,
     val thumbnail: String? = null,
     val views: Long? = null,
-)
+    val source: String? = null,
+    val sources: List<String>? = null,
+    /** yt-dlp source URL for rows whose id is not a YouTube id (house-mixes stream) */
+    val downloadUrl: String? = null,
+    /** direct audio URL: podcast/Apple rows and the NTS SoundCloud mirror -> Listen */
+    val audioUrl: String? = null,
+    val uploadDate: String? = null,
+    val created: String? = null,
+    val inLibrary: Boolean? = null,
+    val libraryAlbumId: String? = null,
+    val tags: List<String>? = null,
+    val feed: String? = null,
+) {
+    companion object {
+        /** Java-friendly factory (the weekly-shows row built the 7-field shape positionally
+         *  before v39; a secondary constructor delegating to the primary is a delegation cycle). */
+        @JvmStatic
+        fun of(title: String?, id: String?, url: String?, durationSec: Int?, channel: String?,
+               thumbnail: String?, views: Long?): NdlbMixItem =
+            NdlbMixItem(title = title, id = id, url = url, durationSec = durationSec,
+                channel = channel, thumbnail = thumbnail, views = views)
+    }
+}
 
 data class NdlbMixes(
     val query: String? = null,
     val items: List<NdlbMixItem>? = null,
+    val count: Int? = null,
+    /** whole fused pool on a mixed answer (not just the page); null on single-engine answers */
+    val total: Int? = null,
+    val source: String? = null,
+    /** mixed answers only: engine id -> ok | empty | error */
+    val engines: Map<String, String>? = null,
+    val asked: List<String>? = null,
+    val perSource: Int? = null,
+)
+
+/** `GET /mix-engines` — what the bridge can search. */
+data class NdlbMixEngines(
+    val engines: List<String>? = null,
+    val perSource: Int? = null,
 )
 
 /** `GET /release-group?mbid=` — album detail + tracklist (the 6.5 album page). */
