@@ -133,12 +133,24 @@ public class DownloadFragment extends Fragment implements ClickCallback {
                         bind.downloadDownloadedSector.setVisibility(View.GONE);
                         bind.downloadedGroupByImageView.setVisibility(View.GONE);
                         bind.downloadFastScrollbar.setVisibility(View.GONE);
+                        // ...and its RecyclerView frame (weight 1) was an empty half-screen below the
+                        // bridge sections; hide it and let the bridge sections fill + scroll as one.
+                        bind.downloadedRecyclerFrame.setVisibility(View.GONE);
+                        android.view.ViewGroup.LayoutParams lp = bind.ndlbDownloadsContainer.getLayoutParams();
+                        lp.height = 0;
+                        ((android.widget.LinearLayout.LayoutParams) lp).weight = 1f;
+                        bind.ndlbDownloadsContainer.setLayoutParams(lp);
                     }
                 } else {
                     if (bind != null) {
                         bind.emptyDownloadLayout.setVisibility(View.GONE);
                         bind.downloadDownloadedSector.setVisibility(View.VISIBLE);
                         bind.downloadedGroupByImageView.setVisibility(View.VISIBLE);
+                        bind.downloadedRecyclerFrame.setVisibility(View.VISIBLE);
+                        android.view.ViewGroup.LayoutParams lp = bind.ndlbDownloadsContainer.getLayoutParams();
+                        lp.height = android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
+                        ((android.widget.LinearLayout.LayoutParams) lp).weight = 0f;
+                        bind.ndlbDownloadsContainer.setLayoutParams(lp);
 
                         finishDownloadView(songs);
                     }
