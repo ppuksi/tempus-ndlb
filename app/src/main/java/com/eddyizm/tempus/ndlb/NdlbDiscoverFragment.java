@@ -271,7 +271,7 @@ public final class NdlbDiscoverFragment extends Fragment {
             mp.prepareAsync();
         } catch (Exception e) {
             stopPreview();
-            toast(getString(R.string.ndlb_request_failed, e.getClass().getSimpleName()));
+            toast(getString(R.string.ndlb_preview_failed));
         }
     }
 
@@ -593,7 +593,13 @@ public final class NdlbDiscoverFragment extends Fragment {
             onPage(gen, () -> {
                 if (destroyed) return;
                 NdlbSearchResult r = ok(out);
-                if (r == null || r.getArtists() == null || r.getArtists().isEmpty()) {
+                if (r == null) {
+                    // A failed lookup (MusicBrainz 503 through the bridge, live 2026-12-20 05:48) is
+                    // not "no such artist": say what happened so the next tap is not a mystery.
+                    toast(getString(R.string.ndlb_lookup_failed, NdlbUi.describe(out)));
+                    return;
+                }
+                if (r.getArtists() == null || r.getArtists().isEmpty()) {
                     toast(getString(R.string.ndlb_discover_no_hits));
                     return;
                 }
@@ -1392,7 +1398,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                 if ("error".equals(job.getStatus())) {
                     button.setEnabled(true);
                     button.setText(getString(R.string.ndlb_mix_download));
-                    toast(job.getError() == null ? getString(R.string.ndlb_discover_no_hits) : job.getError());
+                    toast(job.getError() == null ? getString(R.string.ndlb_mix_failed, getString(R.string.ndlb_discover_no_hits)) : job.getError());
                     return;
                 }
                 pollMix(vid, button, 0);
@@ -1422,7 +1428,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                 } else if (job != null && "error".equals(job.getStatus())) {
                     button.setEnabled(true);
                     button.setText(getString(R.string.ndlb_mix_download));
-                    toast(job.getError() == null ? getString(R.string.ndlb_discover_no_hits) : job.getError());
+                    toast(job.getError() == null ? getString(R.string.ndlb_mix_failed, job.getStatus()) : job.getError());
                 } else {
                     pollMix(vid, button, attempt + 1);
                 }
