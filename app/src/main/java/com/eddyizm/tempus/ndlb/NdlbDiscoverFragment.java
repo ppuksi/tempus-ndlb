@@ -617,9 +617,13 @@ public final class NdlbDiscoverFragment extends Fragment {
         r.addView(act);
         final String artist = it.getArtist() == null ? "" : it.getArtist();
         final String title = it.getTitle() == null ? "" : it.getTitle();
+        // /charts stamps `owned` on every row (live: For An Angel (PvD's E-Werk Club Mix) owned=true,
+        // songId set). Chart rows used to read only the local fetched-prefs, so a track already in
+        // the library offered Fetch — and tapping it sent tracklane hunting for a song on the disk.
+        final boolean inLib = Boolean.TRUE.equals(it.getOwned()) || isFetched(artist, title);
         if (TextUtils.isEmpty(artist) || TextUtils.isEmpty(title)) {
             act.setVisibility(View.GONE);
-        } else if (isFetched(artist, title)) {
+        } else if (inLib) {
             bindPlayable(r, act, artist, title);
         } else if (canPost()) {
             act.setOnClickListener(v -> fetchTrack(artist, title, act, r, secsOf(it.getDurationMs())));
@@ -634,7 +638,7 @@ public final class NdlbDiscoverFragment extends Fragment {
         if (!texts.isEmpty()) {
             final TextView titleView = texts.get(0);
             titleView.setOnClickListener(v -> {
-                if (isFetched(artist, title)) playSong(artist, title);
+                if (inLib) playSong(artist, title);
                 else if (canPost()) fetchTrack(artist, title, act, r, secsOf(it.getDurationMs()));
             });
         }
@@ -1059,10 +1063,6 @@ public final class NdlbDiscoverFragment extends Fragment {
 
     /* ---------- charts ---------- */
 
-    private static boolean ismptyChartArtist(String artist) {
-        return TextUtils.isEmpty(artist);
-    }
-
     private void loadChart(final String genre) {
         clear();
         header(getString(R.string.ndlb_charts_loading));
@@ -1393,6 +1393,9 @@ public final class NdlbDiscoverFragment extends Fragment {
         if (attempt >= 100) {   // 100 x 3 s: a 2 h set can take minutes
             button.setEnabled(true);
             button.setText(getString(R.string.ndlb_mix_download));
+            // Do not leave it silent: the job is usually still running server-side and the set
+            // lands in the library on its own.
+            toast(getString(R.string.ndlb_mix_slow));
             return;
         }
         final int gen = pageGen;
