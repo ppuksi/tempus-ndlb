@@ -354,7 +354,6 @@ public final class NdlbSection {
         lastData = data;
         lastIncludeAlbums = includeAlbums;
         final String name = data.getArtist() == null ? "" : data.getArtist();
-        final String tagMbid = data.getArtistMbid();
         final int gen = pageGen;
         EXECUTOR.execute(() -> {
             // The Navidrome MBID cannot be trusted: Armin van Buuren's tag points at
