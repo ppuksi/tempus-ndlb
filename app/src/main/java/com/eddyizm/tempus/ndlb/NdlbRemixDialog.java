@@ -68,10 +68,10 @@ public final class NdlbRemixDialog {
                 if (out instanceof NdlbOutcome.Ok) rm = ((NdlbOutcome.Ok<NdlbRemixes>) out).getValue();
                 List<NdlbRemixItem> kept = new ArrayList<>();
                 if (rm != null && rm.getItems() != null) {
-                    String wantedBase = baseTitle(title);
+                    String wantedBase = NdlbText.baseTitle(title);
                     String srcArtist = norm(artist);
                     for (NdlbRemixItem it : rm.getItems()) {
-                        String b = baseTitle(it.getTitle());
+                        String b = NdlbText.baseTitle(it.getTitle());
                         if (b.isEmpty()) continue;
                         // The endpoint is a Deezer TEXT search, so it returns other artists' songs
                         // that merely share the words. Keep a row only when the base title is the
@@ -167,7 +167,9 @@ public final class NdlbRemixDialog {
                 } else {
                     act.setEnabled(true);
                     act.setText(R.string.ndlb_fetch);
-                    Toast.makeText(ctx, R.string.ndlb_discover_no_hits, Toast.LENGTH_SHORT).show();
+                    String why = NdlbUi.describe(out);
+                    Toast.makeText(ctx, why.isEmpty() ? ctx.getString(R.string.ndlb_discover_no_hits) : why,
+                            Toast.LENGTH_SHORT).show();
                 }
             });
         });
@@ -186,8 +188,7 @@ public final class NdlbRemixDialog {
                 NdlbTrackJob job = null;
                 if (out instanceof NdlbOutcome.Ok) job = ((NdlbOutcome.Ok<NdlbTrackJob>) out).getValue();
                 if (job == null) {
-                    if (out instanceof NdlbOutcome.Failed
-                            && String.valueOf(((NdlbOutcome.Failed) out).getMessage()).contains("404")) {
+                    if (NdlbOutcome.isNotFound(out)) {
                         act.setEnabled(true);
                         act.setText(R.string.ndlb_fetch);
                         return;
@@ -201,7 +202,9 @@ public final class NdlbRemixDialog {
                 } else if (job.isTerminal()) {
                     act.setEnabled(true);
                     act.setText(R.string.ndlb_fetch);
-                    Toast.makeText(ctx, R.string.ndlb_discover_no_hits, Toast.LENGTH_SHORT).show();
+                    String why = job.getError() != null ? job.getError() : NdlbUi.describe(out);
+                    Toast.makeText(ctx, why.isEmpty() ? ctx.getString(R.string.ndlb_discover_no_hits) : why,
+                            Toast.LENGTH_SHORT).show();
                 } else {
                     act.setText(R.string.ndlb_fetching);
                     poll(ctx, jobId, act, attempt + 1);
@@ -219,17 +222,6 @@ public final class NdlbRemixDialog {
 
     private static String norm(String s) {
         return s == null ? "" : s.trim().toLowerCase();
-    }
-
-    /** "Title (Mix)" -> "title": the part before the first bracket, lowercased. */
-    static String baseTitle(String raw) {
-        if (raw == null) return "";
-        String t = raw.trim().toLowerCase();
-        int cut = t.indexOf('(');
-        if (cut > 0) t = t.substring(0, cut).trim();
-        cut = t.indexOf('[');
-        if (cut > 0) t = t.substring(0, cut).trim();
-        return t;
     }
 
     private static int dp(Context ctx, int v) {
