@@ -1058,5 +1058,6 @@
     <string name="ndlb_fetched_as">Landed: %1$s</string>
     <string name="ndlb_section_unavailable">%1$s unavailable: %2$s — tap to retry</string>
     <string name="ndlb_mix_failed">Could not start the download (%1$s)</string>
+    <string name="ndlb_charts_title">Charts</string>
 
 </resources>

@@ -440,12 +440,34 @@ public final class NdlbDiscoverFragment extends Fragment {
         final String[] genres = {"all", "trance", "house", "techno", "dance", "tech-house"};
         EXECUTOR.execute(() -> {
             final java.util.LinkedHashMap<String, NdlbChart> loaded = new java.util.LinkedHashMap<>();
+            final java.util.concurrent.atomic.AtomicReference<String> why =
+                    new java.util.concurrent.atomic.AtomicReference<>("");
             for (String g : genres) {
-                NdlbChart c = ok(NdlbApi.INSTANCE.charts(ctx, g, 5));
-                if (c != null && c.getItems() != null && !c.getItems().isEmpty()) loaded.put(g, c);
+                NdlbOutcome<NdlbChart> out = NdlbApi.INSTANCE.charts(ctx, g, 5);
+                NdlbChart c = ok(out);
+                if (c != null && c.getItems() != null && !c.getItems().isEmpty()) {
+                    loaded.put(g, c);
+                } else if (why.get().isEmpty()) {
+                    why.set(NdlbUi.describe(out));
+                }
             }
             MAIN.post(() -> {
-                if (destroyed || loaded.isEmpty() || content.getChildCount() > 0) return;
+                if (destroyed || content.getChildCount() > 0) return;
+                if (loaded.isEmpty()) {
+                    // Every chart call failed (bridge down, no route to it): say so with a
+                    // tap-to-retry instead of leaving a page that looks like "there are no charts".
+                    String reason = why.get();
+                    TextView again = actionText(getString(R.string.ndlb_section_unavailable,
+                            getString(R.string.ndlb_charts_title),
+                            reason.isEmpty() ? getString(R.string.ndlb_discover_no_hits) : reason));
+                    again.setTextSize(13f);
+                    again.setOnClickListener(v -> {
+                        clear();
+                        loadFrontPage();
+                    });
+                    content.addView(again);
+                    return;
+                }
                 for (java.util.Map.Entry<String, NdlbChart> e : loaded.entrySet()) {
                     final String genre = e.getKey();
                     NdlbChart c = e.getValue();
