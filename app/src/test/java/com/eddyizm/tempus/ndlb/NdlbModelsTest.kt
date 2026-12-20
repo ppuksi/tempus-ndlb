@@ -133,10 +133,10 @@ class NdlbModelsTest {
 
     @Test
     fun missingUrlIsBuiltAndEncoded() {
-        assertEquals("http://192.168.1.24:8687/missing?id=4ptAxe9aMeVNxNG8Aft81L",
-            NdlbApi.missingUrl("http://192.168.1.24:8687/", "4ptAxe9aMeVNxNG8Aft81L", false))
-        assertEquals("https://pve.tail0fedfd.ts.net:8447/missing?id=4ptAxe9aMeVNxNG8Aft81L&refresh=1",
-            NdlbApi.missingUrl("https://pve.tail0fedfd.ts.net:8447", "4ptAxe9aMeVNxNG8Aft81L", true))
+        assertEquals("http://bridge.test:8687/missing?id=4ptAxe9aMeVNxNG8Aft81L",
+            NdlbApi.missingUrl("http://bridge.test:8687/", "4ptAxe9aMeVNxNG8Aft81L", false))
+        assertEquals("https://bridge.test:8447/missing?id=4ptAxe9aMeVNxNG8Aft81L&refresh=1",
+            NdlbApi.missingUrl("https://bridge.test:8447", "4ptAxe9aMeVNxNG8Aft81L", true))
     }
 
     @Test

@@ -22,8 +22,8 @@ object NdlbSettings {
     const val KEY_MIX_BAG = "ndlb_mix_bag"
     const val KEY_MIX_PER_SOURCE = "ndlb_mix_persource"
 
-    /** The gigs service (CT 130) lives on its own port; the bridge has no /gigs route. */
-    const val DEFAULT_GIGS_URL = "http://192.168.1.40:8692"
+    /** The gigs service lives on its own port; the bridge has no /gigs route. */
+    const val DEFAULT_GIGS_URL = ""
 
     private fun prefs(context: Context) = PreferenceManager.getDefaultSharedPreferences(context)
 
@@ -31,10 +31,10 @@ object NdlbSettings {
     fun baseUrl(context: Context): String? =
         prefs(context).getString(KEY_BASE_URL, null)?.trim().orEmpty().trimEnd('/').ifBlank { null }
 
-    /** The gigs service base: the pref when set, else the CT 130 default (a LAN sidecar). */
+    /** The gigs service base: the pref when set, else null (the Gigs tab hides). */
     fun gigsUrl(context: Context): String? =
         prefs(context).getString(KEY_GIGS_URL, null)?.trim().orEmpty().trimEnd('/')
-            .ifBlank { DEFAULT_GIGS_URL }
+            .ifBlank { DEFAULT_GIGS_URL.ifBlank { null } }
 
     fun setGigsUrl(context: Context, value: String?) {
         prefs(context).edit { putString(KEY_GIGS_URL, value?.trim().orEmpty()) }

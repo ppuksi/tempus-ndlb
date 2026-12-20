@@ -50,7 +50,7 @@ object NdlbUi {
      * One screen-friendly line: the service's own error text when it carried one, "<service> not
      * answering" for a transport failure, "<service> error <code>" for an unexplained one. Never a
      * bare HTTP code or a Java exception class (that reads as a bug in the app to the owner).
-     * `service` is "bridge" for the CT 114 endpoints and "gigs service" for CT 130 — a dead gigs
+     * `service` is "bridge" for the bridge endpoints and "gigs service" for the gigs service — a dead gigs
      * host must not be reported as the bridge failing.
      */
     @JvmStatic
@@ -441,7 +441,7 @@ object NdlbApi {
         return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbLibMixes::class.java)
     }
 
-    /* ---------- Gigs & Festivals (the gigs service on CT 130, its own base URL) ---------- */
+    /* ---------- Gigs & Festivals (the gigs service, its own base URL) ---------- */
 
     private fun enc(v: String) = java.net.URLEncoder.encode(v.trim(), "UTF-8")
 
