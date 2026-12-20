@@ -1050,4 +1050,49 @@
     <string name="ndlb_preview_failed">Could not play the preview</string>
     <string name="ndlb_charts_title">Charts</string>
 
+    <!-- Gigs & Festivals (gigs service on CT 130) -->
+    <string name="ndlb_gigs_title">Gigs &amp; Festivals</string>
+    <string name="ndlb_gigs_back">‹ Discover</string>
+    <string name="ndlb_gigs_when_week">This week</string>
+    <string name="ndlb_gigs_when_month">This month</string>
+    <string name="ndlb_gigs_when_3m">Next 3 months</string>
+    <string name="ndlb_gigs_when_all">All upcoming</string>
+    <string name="ndlb_gigs_where_nearby">Nearby ≤ 25 km</string>
+    <string name="ndlb_gigs_where_fi">Finland</string>
+    <string name="ndlb_gigs_where_nordics">Nordics</string>
+    <string name="ndlb_gigs_where_travel">Travel-worthy</string>
+    <string name="ndlb_gigs_sort_date">Date</string>
+    <string name="ndlb_gigs_sort_distance">Distance</string>
+    <string name="ndlb_gigs_sort_match">Match</string>
+    <string name="ndlb_gigs_match_only">Only library matches</string>
+    <string name="ndlb_gigs_stats">%1$d upcoming · %2$d festivals · nearest %3$s</string>
+    <string name="ndlb_gigs_stats_no_near">%1$d upcoming · %2$d festivals</string>
+    <string name="ndlb_gigs_loading">Loading events…</string>
+    <string name="ndlb_gigs_none">No events in this window — widen the time range or drop the filter.</string>
+    <string name="ndlb_gigs_unavailable">Gigs unavailable: %1$s — tap to retry</string>
+    <string name="ndlb_gigs_show_more">Show more (%1$d of %2$d)</string>
+    <string name="ndlb_gigs_in_library">In your library: %1$s</string>
+    <string name="ndlb_gigs_lineup">Lineup (%1$d)</string>
+    <string name="ndlb_gigs_tickets">Tickets</string>
+    <string name="ndlb_gigs_event_page">Event page</string>
+    <string name="ndlb_gigs_site">Website</string>
+    <string name="ndlb_gigs_ics">Add to calendar (.ics)</string>
+    <string name="ndlb_gigs_map">Map</string>
+    <string name="ndlb_gigs_today">today</string>
+    <string name="ndlb_gigs_tomorrow">tomorrow</string>
+    <string name="ndlb_gigs_in_days">in %1$d days</string>
+    <string name="ndlb_gigs_sold_out">sold out</string>
+    <string name="ndlb_link_failed">No app can open that link</string>
+    <string name="ndlb_djsets_title">DJ sets</string>
+    <string name="ndlb_djsets_hint">Search DJ sets (name or artist)…</string>
+    <string name="ndlb_djsets_shows">Weekly shows</string>
+    <string name="ndlb_djsets_library">In your library</string>
+    <string name="ndlb_djsets_no_shows">No weekly shows configured yet</string>
+    <string name="ndlb_djsets_no_lib">No DJ sets in your library yet</string>
+    <string name="ndlb_djsets_uptodate">up to date</string>
+    <string name="ndlb_djsets_showing">showing %1$d of %2$d</string>
+    <string name="ndlb_latest_title">New &amp; fresh</string>
+    <string name="ndlb_recent_title">Just added to your library</string>
+    <string name="ndlb_collab_title">Labels &amp; collabs</string>
+
 </resources>

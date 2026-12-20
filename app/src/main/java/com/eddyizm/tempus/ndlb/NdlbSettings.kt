@@ -17,12 +17,25 @@ import androidx.preference.PreferenceManager
 object NdlbSettings {
     const val KEY_BASE_URL = "ndlb_base_url"
     const val KEY_TOKEN = "ndlb_token"
+    const val KEY_GIGS_URL = "ndlb_gigs_url"
+
+    /** The gigs service (CT 130) lives on its own port; the bridge has no /gigs route. */
+    const val DEFAULT_GIGS_URL = "http://192.168.1.40:8692"
 
     private fun prefs(context: Context) = PreferenceManager.getDefaultSharedPreferences(context)
 
     /** Normalised base URL: trimmed, no trailing slash. Null when unset or blank. */
     fun baseUrl(context: Context): String? =
         prefs(context).getString(KEY_BASE_URL, null)?.trim().orEmpty().trimEnd('/').ifBlank { null }
+
+    /** The gigs service base: the pref when set, else the CT 130 default (a LAN sidecar). */
+    fun gigsUrl(context: Context): String? =
+        prefs(context).getString(KEY_GIGS_URL, null)?.trim().orEmpty().trimEnd('/')
+            .ifBlank { DEFAULT_GIGS_URL }
+
+    fun setGigsUrl(context: Context, value: String?) {
+        prefs(context).edit { putString(KEY_GIGS_URL, value?.trim().orEmpty()) }
+    }
 
     fun token(context: Context): String? =
         prefs(context).getString(KEY_TOKEN, null)?.trim()?.ifBlank { null }

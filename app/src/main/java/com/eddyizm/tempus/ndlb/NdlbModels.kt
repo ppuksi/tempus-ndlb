@@ -308,3 +308,190 @@ data class NdlbLibMixes(
     val items: List<NdlbLibMix>? = null,
     val count: Int? = null,
 )
+
+/* ---------- Gigs & Festivals (the gigs service on CT 130, its own base URL) ---------- */
+
+data class NdlbGigVenue(
+    val name: String? = null,
+    val city: String? = null,
+    val country: String? = null,
+    val address: String? = null,
+    val lat: Double? = null,
+    val lon: Double? = null,
+) {
+    /** "Stidilä · Helsinki · FI" — whatever of the three the service filled in. */
+    val label: String
+        get() = listOfNotNull(name, city, country).filter { it.isNotBlank() }.joinToString(" · ")
+}
+
+data class NdlbGigLineup(
+    val name: String? = null,
+    val owned: Boolean? = null,
+    val adjacent: Boolean? = null,
+    val artistId: String? = null,
+    val mbid: String? = null,
+)
+
+data class NdlbGigTicket(
+    val url: String? = null,
+    val vendor: String? = null,
+    val priceMin: Double? = null,
+    val priceMax: Double? = null,
+    val currency: String? = null,
+    val soldOut: Boolean? = null,
+)
+
+data class NdlbGigLinks(
+    val event: String? = null,
+    val site: String? = null,
+    val tickets: List<NdlbGigTicket>? = null,
+)
+
+data class NdlbGigMatch(
+    val owned: List<String>? = null,
+    val adjacent: List<String>? = null,
+    val genres: List<String>? = null,
+    val score: Double? = null,
+)
+
+data class NdlbGigSource(
+    val source: String? = null,
+    val url: String? = null,
+)
+
+data class NdlbGigEvent(
+    val id: String? = null,
+    val title: String? = null,
+    val start: String? = null,
+    val end: String? = null,
+    val allDay: Boolean? = null,
+    val kind: String? = null,
+    val distanceKm: Double? = null,
+    val venue: NdlbGigVenue? = null,
+    val lineup: List<NdlbGigLineup>? = null,
+    val lineupCount: Int? = null,
+    val links: NdlbGigLinks? = null,
+    val match: NdlbGigMatch? = null,
+    val image: String? = null,
+    val description: String? = null,
+    val saleStart: String? = null,
+    val sources: List<NdlbGigSource>? = null,
+)
+
+data class NdlbGigSections(
+    val soon: List<String>? = null,
+    val festivals: List<String>? = null,
+    val onSaleSoon: List<String>? = null,
+)
+
+data class NdlbGigsHome(
+    val label: String? = null,
+    val lat: Double? = null,
+    val lon: Double? = null,
+)
+
+data class NdlbGigsResponse(
+    val events: List<NdlbGigEvent>? = null,
+    val total: Int? = null,
+    val count: Int? = null,
+    val pending: Boolean? = null,
+    val cached: Boolean? = null,
+    val sections: NdlbGigSections? = null,
+    val home: NdlbGigsHome? = null,
+    val error: String? = null,
+)
+
+/* ---------- DJ sets, weekly shows, new & fresh, recent (bridge) ---------- */
+
+data class NdlbShowLatest(
+    val episode: Int? = null,
+    val id: String? = null,
+    val url: String? = null,
+    val title: String? = null,
+    val uploadDate: String? = null,
+    val durationSec: Long? = null,
+    val views: Long? = null,
+    val channel: String? = null,
+)
+
+data class NdlbShow(
+    val key: String? = null,
+    val label: String? = null,
+    val query: String? = null,
+    val latest: NdlbShowLatest? = null,
+    val ownedMax: Int? = null,
+    val behind: Int? = null,
+)
+
+data class NdlbShows(
+    val items: List<NdlbShow>? = null,
+    val cached: Boolean? = null,
+)
+
+data class NdlbDjSet(
+    val albumId: String? = null,
+    val name: String? = null,
+    val artist: String? = null,
+    val year: Int? = null,
+    val created: String? = null,
+    val songCount: Int? = null,
+    val durationSec: Long? = null,
+    val cover: String? = null,
+    val why: String? = null,
+)
+
+data class NdlbDjSets(
+    val items: List<NdlbDjSet>? = null,
+    val total: Int? = null,
+    val count: Int? = null,
+)
+
+data class NdlbLatestArtist(
+    val mbid: String? = null,
+    val name: String? = null,
+    val country: String? = null,
+    val image: String? = null,
+    val owned: Boolean? = null,
+    val artistId: String? = null,
+)
+
+data class NdlbLatestAlbum(
+    val mbid: String? = null,
+    val title: String? = null,
+    val artist: String? = null,
+    val artistMbid: String? = null,
+    val date: String? = null,
+    val cover: String? = null,
+)
+
+data class NdlbLatestSong(
+    val title: String? = null,
+    val artist: String? = null,
+    val genre: String? = null,
+    val link: String? = null,
+    val published: String? = null,
+    val source: String? = null,
+    val deezerId: String? = null,
+    val preview: String? = null,
+)
+
+data class NdlbLatest(
+    val artists: List<NdlbLatestArtist>? = null,
+    val albums: List<NdlbLatestAlbum>? = null,
+    val songs: List<NdlbLatestSong>? = null,
+)
+
+data class NdlbRecentAlbum(
+    val albumId: String? = null,
+    val title: String? = null,
+    val artist: String? = null,
+    val artistId: String? = null,
+    val songCount: Int? = null,
+    val duration: Long? = null,
+    val year: Int? = null,
+    val created: String? = null,
+)
+
+data class NdlbRecent(
+    val albums: List<NdlbRecentAlbum>? = null,
+)
