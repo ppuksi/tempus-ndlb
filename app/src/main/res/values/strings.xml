@@ -1023,7 +1023,7 @@
     <string name="ndlb_discover_artists">Artists</string>
     <string name="ndlb_discover_tracks">Tracks</string>
     <string name="ndlb_show_more_mixes">Show more mixes</string>
-    <string name="ndlb_lib_mixes">Mixes in your library</string>
+    <string name="ndlb_lib_mixes">Library</string>
     <string name="ndlb_mix_download">Download this set</string>
     <string name="ndlb_mix_listen">Listen</string>
     <string name="ndlb_mix_bag_engines">Mixed bag engines — tap to tick</string>
@@ -1098,7 +1098,9 @@
     <string name="ndlb_gigs_url_summary">e.g. http://192.168.1.40:8692 — the Gigs &amp; Festivals tab talks to this host, not the bridge. Leave empty for the LAN default.</string>
     <string name="ndlb_djsets_hint">Search DJ sets (name or artist)…</string>
     <string name="ndlb_djsets_shows">Weekly shows</string>
-    <string name="ndlb_djsets_library">In your library</string>
+    <string name="ndlb_djsets_library">Library</string>
+    <string name="ndlb_libsets_hint">Search library mixes (name or artist)…</string>
+    <string name="ndlb_libsets_none">No library mixes match</string>
     <string name="ndlb_djsets_no_shows">No weekly shows configured yet</string>
     <string name="ndlb_djsets_no_lib">No DJ sets in your library yet</string>
     <string name="ndlb_djsets_uptodate">up to date</string>
