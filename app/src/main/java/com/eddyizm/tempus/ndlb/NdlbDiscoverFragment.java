@@ -161,6 +161,8 @@ public final class NdlbDiscoverFragment extends Fragment {
             toplistsChart = savedInstanceState.getString("ndlb_tl_chart", "all");
             mixSource = savedInstanceState.getString("ndlb_mix_source", mixSource);
         }
+        String prefMix = NdlbSettings.INSTANCE.mixSource(ctx);
+        if (!TextUtils.isEmpty(prefMix)) mixSource = prefMix;
         ScrollView scroll = new ScrollView(ctx);
         scrollView = scroll;
         LinearLayout root = new LinearLayout(ctx);
@@ -1145,14 +1147,45 @@ public final class NdlbDiscoverFragment extends Fragment {
                 }
             });
         });
+        loadArtistMixes(name);
+    }
+
+    /**
+     * Artist page DJ sets: asks the global source pick (mixSource + the mixed-bag prefs) and
+     * renders a compact source chip row above the list so the source can be changed right there.
+     */
+    private void loadArtistMixes(final String name) {
+        final String src = mixSource;
+        final int gen = pageGen;
         EXECUTOR.execute(() -> {
-            final NdlbOutcome<NdlbMixes> mixOut = NdlbApi.INSTANCE.mixes(ctx, name, MIX_PAGE);
+            final NdlbOutcome<NdlbMixes> mixOut = NdlbApi.INSTANCE.mixes(ctx, name, MIX_PAGE, src,
+                    "mixed".equals(src) ? mixBagSourcesParam() : "", "mixed".equals(src) ? mixPerSource() : 0);
             onPage(gen, () -> {
                 if (destroyed) return;
                 NdlbMixes mixes = ok(mixOut);
-                if (mixes != null && mixes.getItems() != null && !mixes.getItems().isEmpty()) {
-                    renderMixes(name, mixes.getItems(), MIX_PAGE, mixes.getTotal());
+                for (int i = content.getChildCount() - 1; i >= 0; i--) {
+                    if (MIX_TAG.equals(content.getChildAt(i).getTag())) content.removeViewAt(i);
                 }
+                HorizontalScrollView chips = chipRow(mixSourceKeys(), mixSourceLabels(), src, k -> {
+                    mixSource = k;
+                    NdlbSettings.INSTANCE.setMixSource(ctx, k);
+                    loadArtistMixes(name);
+                });
+                chips.setTag(MIX_TAG);
+                content.addView(chips);
+                if (mixes == null || mixes.getItems() == null || mixes.getItems().isEmpty()) {
+                    String why = NdlbUi.describe(mixOut);
+                    TextView t = new TextView(ctx);
+                    t.setText(why.isEmpty() ? getString(R.string.ndlb_discover_no_hits)
+                            : getString(R.string.ndlb_section_unavailable,
+                                    getString(R.string.ndlb_mixes), why));
+                    t.setTextSize(13f);
+                    t.setAlpha(0.8f);
+                    t.setTag(MIX_TAG);
+                    content.addView(t);
+                    return;
+                }
+                renderMixes(name, mixes.getItems(), MIX_PAGE, mixes.getTotal(), src);
             });
         });
     }
@@ -1426,27 +1459,162 @@ public final class NdlbDiscoverFragment extends Fragment {
     /** Tag on every view of the mixes section, so "Show more" can replace just that section. */
     private static final String MIX_TAG = "ndlb_mixes";
     /**
-     * Mix sources the bridge can search (GET /mix-engines lists the same ids). "mixed" is the
-     * bridge's mixed bag (top N per engine, fused); without `sources` the bridge asks every
-     * engine it has. The pick sticks across pages (contract UPDATE 2026-12-20 ~16:45).
+     * Mix sources: the bridge's own engine list (GET /mix-engines) + the client-side "mixed" bag
+     * (top N per engine, fused). The list is fetched once per run; MIX_ENGINES_FALLBACK mirrors
+     * the contract so the chips work before that call answers. The pick and the mixed-bag
+     * settings are persisted (NdlbSettings ndlb_mix_source / ndlb_mix_bag / ndlb_mix_persource).
      */
-    private static final String[] MIX_SOURCES = {"youtube", "mixcloud", "soundcloud", "podcast",
+    private static final String[] MIX_ENGINES_FALLBACK = {"youtube", "mixcloud", "soundcloud",
+            "podcast", "itunes", "hearthis", "nts", "house-mixes"};
+    private static final String[] MIX_LABEL_IDS = {"youtube", "mixcloud", "soundcloud", "podcast",
             "itunes", "hearthis", "nts", "house-mixes", "mixed"};
-    private static final String[] MIX_SOURCE_LABELS = {"YouTube", "Mixcloud", "SoundCloud",
+    private static final String[] MIX_LABEL_TEXT = {"YouTube", "Mixcloud", "SoundCloud",
             "Podcast RSS", "Apple Podcasts", "hearthis.at", "NTS Radio", "House-Mixes", "Mixed bag"};
+    private static final String[] MIX_BAG_TOPS = {"2", "4", "6", "8"};
+    /** null until /mix-engines answered (then the bridge's list; fallback after a failure). */
+    private static volatile String[] mixEngineIds;
     private static String mixSource = "youtube";
 
     private static String mixSourceLabel(String id) {
         if (id == null) return "";
-        for (int i = 0; i < MIX_SOURCES.length; i++) {
-            if (MIX_SOURCES[i].equals(id)) return MIX_SOURCE_LABELS[i];
+        for (int i = 0; i < MIX_LABEL_IDS.length; i++) {
+            if (MIX_LABEL_IDS[i].equals(id)) return MIX_LABEL_TEXT[i];
         }
         return id;
     }
 
+    private static String[] currentMixEngines() {
+        String[] ids = mixEngineIds;
+        return ids != null && ids.length > 0 ? ids : MIX_ENGINES_FALLBACK;
+    }
+
+    /** Chip keys: the bridge's engines + "mixed". */
+    private static String[] mixSourceKeys() {
+        String[] eng = currentMixEngines();
+        String[] out = new String[eng.length + 1];
+        System.arraycopy(eng, 0, out, 0, eng.length);
+        out[eng.length] = "mixed";
+        return out;
+    }
+
+    private static String[] mixSourceLabels() {
+        String[] keys = mixSourceKeys();
+        String[] out = new String[keys.length];
+        for (int i = 0; i < keys.length; i++) out[i] = mixSourceLabel(keys[i]);
+        return out;
+    }
+
+    /** Engines ticked for the mixed bag; an empty pref means every engine (bridge default). */
+    private java.util.List<String> mixBagList() {
+        java.util.List<String> all = new java.util.ArrayList<>();
+        for (String id : currentMixEngines()) all.add(id);
+        String csv = NdlbSettings.INSTANCE.mixBag(ctx);
+        if (TextUtils.isEmpty(csv)) return all;
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (String part : csv.split(",")) {
+            String id = part.trim();
+            if (!TextUtils.isEmpty(id) && all.contains(id)) out.add(id);
+        }
+        return out.isEmpty() ? all : out;
+    }
+
+    /** `sources=` for the bridge: the ticked engines, or "" (all) when nothing is stored. */
+    private String mixBagSourcesParam() {
+        String csv = NdlbSettings.INSTANCE.mixBag(ctx);
+        return csv == null ? "" : csv;
+    }
+
+    private int mixPerSource() {
+        return NdlbSettings.INSTANCE.mixPerSource(ctx);
+    }
+
+    /** Small chip restyle shared by the live chip rows (multi-select bag + top-N). */
+    private static void stylePick(TextView chip, boolean on) {
+        chip.setAlpha(on ? 1f : 0.5f);
+        chip.setTypeface(chip.getTypeface(), on ? Typeface.BOLD : Typeface.NORMAL);
+    }
+
+    /** One chip row that restyles itself in place on pick (no page re-render). */
+    private HorizontalScrollView liveChipRow(final String[] keys, final String[] labels,
+                                             final String selected, final OnChip onPick) {
+        HorizontalScrollView hs = new HorizontalScrollView(ctx);
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        final java.util.List<TextView> chips = new java.util.ArrayList<>();
+        for (int i = 0; i < keys.length; i++) {
+            final String key = keys[i];
+            final TextView chip = new TextView(ctx);
+            chip.setText(labels[i]);
+            chip.setTextSize(13f);
+            chip.setPadding(dp(10), dp(6), dp(10), dp(6));
+            chip.setTextColor(accent());
+            stylePick(chip, key.equals(selected));
+            chips.add(chip);
+            chip.setOnClickListener(v -> {
+                for (int j = 0; j < chips.size(); j++) stylePick(chips.get(j), keys[j].equals(key));
+                onPick.pick(key);
+            });
+            row.addView(chip);
+        }
+        hs.addView(row);
+        return hs;
+    }
+
+    /** Mixed-bag settings: which engines to tick, and how many rows per engine to ask for. */
+    private LinearLayout mixBagPanel() {
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        TextView lbl = new TextView(ctx);
+        lbl.setText(getString(R.string.ndlb_mix_bag_engines));
+        lbl.setTextSize(12f);
+        lbl.setAlpha(0.7f);
+        box.addView(lbl);
+        final java.util.List<String> bag = mixBagList();
+        HorizontalScrollView hs = new HorizontalScrollView(ctx);
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        for (final String id : currentMixEngines()) {
+            final TextView chip = new TextView(ctx);
+            chip.setText(mixSourceLabel(id));
+            chip.setTextSize(13f);
+            chip.setPadding(dp(10), dp(6), dp(10), dp(6));
+            chip.setTextColor(accent());
+            stylePick(chip, bag.contains(id));
+            chip.setOnClickListener(v -> {
+                if (bag.contains(id)) {
+                    if (bag.size() <= 1) {
+                        toast(getString(R.string.ndlb_mix_bag_last));
+                        return;
+                    }
+                    bag.remove(id);
+                } else {
+                    bag.add(id);
+                }
+                stylePick(chip, bag.contains(id));
+                NdlbSettings.INSTANCE.setMixBag(ctx, TextUtils.join(",", bag));
+            });
+            row.addView(chip);
+        }
+        hs.addView(row);
+        box.addView(hs);
+        TextView lbl2 = new TextView(ctx);
+        lbl2.setText(getString(R.string.ndlb_mix_bag_top));
+        lbl2.setTextSize(12f);
+        lbl2.setAlpha(0.7f);
+        lbl2.setPadding(0, dp(6), 0, 0);
+        box.addView(lbl2);
+        int cur = mixPerSource();
+        box.addView(liveChipRow(MIX_BAG_TOPS, MIX_BAG_TOPS, String.valueOf(cur > 0 ? cur : 4),
+                k -> NdlbSettings.INSTANCE.setMixPerSource(ctx, Integer.parseInt(k))));
+        return box;
+    }
+
     private void renderMixes(final String artistName, final List<NdlbMixItem> items, final int requested,
-                             @Nullable final Integer total) {
-        TextView h = header(getString(R.string.ndlb_mixes));
+                             @Nullable final Integer total, final String source) {
+        String title = getString(R.string.ndlb_mixes)
+                + (TextUtils.isEmpty(source) || "youtube".equals(source) ? ""
+                : " · " + mixSourceLabel(source));
+        TextView h = header(title);
         h.setTag(MIX_TAG);
         // Popular first: the mixlane answers in YouTube relevance order; views are the honest
         // proxy for "best / most popular set" (owner ask, 2026-12-19). Stable sort -> rows without
@@ -1520,8 +1688,10 @@ public final class NdlbDiscoverFragment extends Fragment {
         more.setEnabled(false);
         more.setText(getString(R.string.ndlb_discover_searching));
         final int gen = pageGen;
+        final String src = mixSource;
         EXECUTOR.execute(() -> {
-            final NdlbOutcome<NdlbMixes> out = NdlbApi.INSTANCE.mixes(ctx, artistName, MIX_MORE);
+            final NdlbOutcome<NdlbMixes> out = NdlbApi.INSTANCE.mixes(ctx, artistName, MIX_MORE, src,
+                    "mixed".equals(src) ? mixBagSourcesParam() : "", "mixed".equals(src) ? mixPerSource() : 0);
             onPage(gen, () -> {
                 if (destroyed) return;
                 NdlbMixes mixes = ok(out);
@@ -1540,7 +1710,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                 for (int i = content.getChildCount() - 1; i >= 0; i--) {
                     if (MIX_TAG.equals(content.getChildAt(i).getTag())) content.removeViewAt(i);
                 }
-                renderMixes(artistName, mixes.getItems(), MIX_MORE, mixes.getTotal());
+                renderMixes(artistName, mixes.getItems(), MIX_MORE, mixes.getTotal(), src);
             });
         });
     }
@@ -1886,12 +2056,33 @@ public final class NdlbDiscoverFragment extends Fragment {
         page = "djsets";
         refreshChrome();
         content.addView(row(getString(R.string.ndlb_djsets_title), "", null));
-        // Source chips: the bridge's mix engines (hearthis.at, NTS, House-Mixes, Apple Podcasts,
-        // the mixed bag…) — the DJ-set search asks the picked one.
-        content.addView(chipRow(MIX_SOURCES, MIX_SOURCE_LABELS, mixSource, k -> {
+        // Source chips: the bridge's mix engines (GET /mix-engines) + the mixed bag.
+        content.addView(chipRow(mixSourceKeys(), mixSourceLabels(), mixSource, k -> {
             mixSource = k;
+            NdlbSettings.INSTANCE.setMixSource(ctx, k);
             renderDjSets();
         }));
+        if ("mixed".equals(mixSource)) {
+            content.addView(mixBagPanel());
+        }
+        if (mixEngineIds == null) {
+            final int engGen = pageGen;
+            EXECUTOR.execute(() -> {
+                final NdlbOutcome<NdlbMixEngines> out = NdlbApi.INSTANCE.mixEngines(ctx);
+                NdlbMixEngines e = ok(out);
+                if (e != null && e.getEngines() != null && !e.getEngines().isEmpty()) {
+                    mixEngineIds = e.getEngines().toArray(new String[0]);
+                    android.util.Log.i(TAG, "mix engines: " + mixEngineIds.length + " from /mix-engines");
+                    onPage(engGen, () -> {
+                        if (!destroyed && "djsets".equals(page)) renderDjSets();
+                    });
+                } else {
+                    // no retry loop this run: the fallback list mirrors the contract
+                    android.util.Log.w(TAG, "mix engines fallback: " + NdlbUi.describe(out));
+                    mixEngineIds = MIX_ENGINES_FALLBACK.clone();
+                }
+            });
+        }
 
         LinearLayout searchRow = new LinearLayout(ctx);
         searchRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -2035,20 +2226,27 @@ public final class NdlbDiscoverFragment extends Fragment {
         searching.setAlpha(0.6f);
         content.addView(searching);
         final int gen = pageGen;
-        final String src = mixSource;
+        // A pasted nts.live / ra.co link or an RA.<n> / EX.<n> number routes server-side ONLY
+        // inside source=mixed, so the phone sends those through the mixed path whatever chip is on.
+        final boolean routed = NdlbApi.isRoutedQuery(q);
+        final String src = routed ? "mixed" : mixSource;
+        final String bagCsv = "mixed".equals(src) ? mixBagSourcesParam() : "";
+        final int per = "mixed".equals(src) ? mixPerSource() : 0;
         EXECUTOR.execute(() -> {
-            final NdlbOutcome<NdlbMixes> out = NdlbApi.INSTANCE.mixes(ctx, q, MIX_MORE, src, "", 0);
+            final NdlbOutcome<NdlbMixes> out = NdlbApi.INSTANCE.mixes(ctx, q, MIX_MORE, src, bagCsv, per);
             onPage(gen, () -> {
                 if (destroyed) return;
                 clear();
                 String title = getString(R.string.ndlb_djsets_title) + " · " + q
-                        + ("youtube".equals(src) ? "" : " · " + mixSourceLabel(src));
+                        + ("youtube".equals(src) ? "" : " · " + mixSourceLabel(src))
+                        + (routed ? " · link" : "");
                 LinearLayout head = row(title, "", getString(R.string.ndlb_back));
                 TextView back = actionOf(head);
                 if (back != null) back.setOnClickListener(v -> renderDjSets());
                 content.addView(head);
-                content.addView(chipRow(MIX_SOURCES, MIX_SOURCE_LABELS, src, k -> {
+                content.addView(chipRow(mixSourceKeys(), mixSourceLabels(), src, k -> {
                     mixSource = k;
+                    NdlbSettings.INSTANCE.setMixSource(ctx, k);
                     djSetSearch(q);
                 }));
                 NdlbMixes mixes = ok(out);
@@ -2075,7 +2273,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                     content.addView(t);
                     return;
                 }
-                renderMixes(q, mixes.getItems(), MIX_MORE, mixes.getTotal());
+                renderMixes(q, mixes.getItems(), MIX_MORE, mixes.getTotal(), src);
             });
         });
     }

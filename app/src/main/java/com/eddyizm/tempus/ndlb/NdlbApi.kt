@@ -322,6 +322,23 @@ object NdlbApi {
         return url
     }
 
+    private val NTS_LINK_RE = Regex("(?:^|[\\s/])(?:www\\.)?nts\\.live(?:/|\\b)", RegexOption.IGNORE_CASE)
+    private val RA_LINK_RE = Regex("(?:^|[\\s/])(?:www\\.)?ra\\.co(?:/|\\b)", RegexOption.IGNORE_CASE)
+    private val RA_NUM_RE = Regex("^\\s*(ra|ex)\\.?\\s*\\d{2,4}\\b", RegexOption.IGNORE_CASE)
+
+    /**
+     * A pasted nts.live / ra.co link or an RA.<n> / EX.<n> episode number. The bridge routes
+     * those to the NTS engine or the podcast (RA feed) engine INSIDE `source=mixed` only, so the
+     * phone sends such a query through the mixed path whatever source chip is picked.
+     */
+    @JvmStatic
+    fun isRoutedQuery(q: String?): Boolean {
+        val s = (q ?: "").trim()
+        if (s.isEmpty()) return false
+        return NTS_LINK_RE.containsMatchIn(s) || RA_LINK_RE.containsMatchIn(s) ||
+            RA_NUM_RE.containsMatchIn(s)
+    }
+
     /** Pure: the POST /mix-fetch body. `url` + `title` are what the new engines need (their ids
      *  are not YouTube ids); empty fields are left out so the bridge applies its own defaults. */
     @JvmStatic

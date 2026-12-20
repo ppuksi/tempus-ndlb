@@ -151,6 +151,23 @@ class NdlbModelsTest {
     }
 
     @Test
+    fun routedQueriesAreDetected() {
+        // nts.live / ra.co links and RA.<n> / EX.<n> numbers: the bridge routes these only inside
+        // source=mixed, so the phone has to send them through the mixed path.
+        assertTrue(NdlbApi.isRoutedQuery("https://www.nts.live/shows/guests/episodes/green-house-24th-march-2026"))
+        assertTrue(NdlbApi.isRoutedQuery("nts.live/shows/guests"))
+        assertTrue(NdlbApi.isRoutedQuery("https://ra.co/podcast/900"))
+        assertTrue(NdlbApi.isRoutedQuery("RA.611"))
+        assertTrue(NdlbApi.isRoutedQuery("EX.45"))
+        assertTrue(NdlbApi.isRoutedQuery("ra 611"))
+        assertFalse(NdlbApi.isRoutedQuery("house"))
+        assertFalse(NdlbApi.isRoutedQuery("mynnts.livex dj set"))
+        assertFalse(NdlbApi.isRoutedQuery("deep house mix"))
+        assertFalse(NdlbApi.isRoutedQuery(""))
+        assertFalse(NdlbApi.isRoutedQuery(null))
+    }
+
+    @Test
     fun mixFetchBodySendsIdAloneForYoutubeAndUrlTitleForTheNewEngines() {
         assertEquals(mapOf("id" to "qDs3iMAQU7Y"), NdlbApi.mixFetchBody("qDs3iMAQU7Y"))
         assertEquals(
