@@ -1106,7 +1106,7 @@
     <string name="ndlb_djsets_uptodate">up to date</string>
     <string name="ndlb_djsets_showing">showing %1$d of %2$d</string>
     <string name="ndlb_latest_title">New &amp; fresh</string>
-    <string name="ndlb_recent_title">Just added to your library</string>
+    <string name="ndlb_recent_title">Latest tracks</string>
     <string name="ndlb_collab_title">Labels &amp; collabs</string>
 
 </resources>

@@ -127,7 +127,9 @@ public class DownloadFragment extends Fragment implements ClickCallback {
             if (songs != null) {
                 if (songs.isEmpty()) {
                     if (bind != null) {
-                        bind.emptyDownloadLayout.setVisibility(View.VISIBLE);
+                        // The bridge-fetched sections (NdlbDownloads) are the Downloads page content;
+                        // upstream's "No downloads yet!" art just filled half the screen (owner, 2026-12-20).
+                        bind.emptyDownloadLayout.setVisibility(View.GONE);
                         bind.downloadDownloadedSector.setVisibility(View.GONE);
                         bind.downloadedGroupByImageView.setVisibility(View.GONE);
                         bind.downloadFastScrollbar.setVisibility(View.GONE);
