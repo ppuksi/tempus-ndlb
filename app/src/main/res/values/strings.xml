@@ -1040,6 +1040,9 @@
     <string name="ndlb_lib_mixes">Mixes in your library</string>
     <string name="ndlb_mix_download">Download this set</string>
     <string name="ndlb_mix_listen">Listen</string>
+    <string name="ndlb_mix_bag_engines">Mixed bag engines — tap to tick</string>
+    <string name="ndlb_mix_bag_top">Rows per engine</string>
+    <string name="ndlb_mix_bag_last">Keep at least one engine ticked</string>
     <string name="ndlb_mix_downloading">Downloading the set…</string>
     <string name="ndlb_mix_in_library">In library</string>
     <string name="ndlb_mix_landed">Set landed in the mixes folder — Navidrome picks it up in a minute</string>

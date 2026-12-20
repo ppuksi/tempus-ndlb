@@ -18,6 +18,9 @@ object NdlbSettings {
     const val KEY_BASE_URL = "ndlb_base_url"
     const val KEY_TOKEN = "ndlb_token"
     const val KEY_GIGS_URL = "ndlb_gigs_url"
+    const val KEY_MIX_SOURCE = "ndlb_mix_source"
+    const val KEY_MIX_BAG = "ndlb_mix_bag"
+    const val KEY_MIX_PER_SOURCE = "ndlb_mix_persource"
 
     /** The gigs service (CT 130) lives on its own port; the bridge has no /gigs route. */
     const val DEFAULT_GIGS_URL = "http://192.168.1.40:8692"
@@ -50,6 +53,29 @@ object NdlbSettings {
 
     /** A base URL is the minimum for the feature to try anything; GET needs no token. */
     fun isConfigured(context: Context): Boolean = baseUrl(context) != null
+
+    /** The mix source the DJ-set search / the artist page asks (null = bridge default youtube). */
+    fun mixSource(context: Context): String? =
+        prefs(context).getString(KEY_MIX_SOURCE, null)?.trim()?.ifBlank { null }
+
+    fun setMixSource(context: Context, value: String?) {
+        prefs(context).edit { putString(KEY_MIX_SOURCE, value?.trim().orEmpty()) }
+    }
+
+    /** CSV of engines ticked for the mixed bag; empty = every engine (the bridge default). */
+    fun mixBag(context: Context): String =
+        prefs(context).getString(KEY_MIX_BAG, null)?.trim().orEmpty()
+
+    fun setMixBag(context: Context, value: String?) {
+        prefs(context).edit { putString(KEY_MIX_BAG, value?.trim().orEmpty()) }
+    }
+
+    /** Top-N rows per engine the mixed bag asks; 0 = the bridge default (4). */
+    fun mixPerSource(context: Context): Int = prefs(context).getInt(KEY_MIX_PER_SOURCE, 0)
+
+    fun setMixPerSource(context: Context, value: Int) {
+        prefs(context).edit { putInt(KEY_MIX_PER_SOURCE, value) }
+    }
 
     /** POST needs the token; the UI should not offer Request until both are present. */
     fun canPost(context: Context): Boolean = baseUrl(context) != null && token(context) != null
