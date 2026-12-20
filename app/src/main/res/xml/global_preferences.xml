@@ -738,5 +738,12 @@
             app:summary="@string/ndlb_token_summary"
             android:singleLine="true"
             app:defaultValue="" />
+
+        <EditTextPreference
+            app:key="ndlb_gigs_url"
+            app:title="@string/ndlb_gigs_url_title"
+            app:summary="@string/ndlb_gigs_url_summary"
+            android:singleLine="true"
+            app:defaultValue="" />
     </com.eddyizm.tempus.util.ClickablePreferenceCategory>
 </PreferenceScreen>

@@ -196,6 +196,8 @@ data class NdlbChart(
     val label: String? = null,
     val source: String? = null,
     val items: List<NdlbChartItem>? = null,
+    /** true while the bridge is still fetching a cold chart: an empty list is not "no songs". */
+    val pending: Boolean? = null,
 )
 
 /** `GET /remixes?title=&artist=` — remix variants of one track (Deezer). */
@@ -426,6 +428,8 @@ data class NdlbShow(
 data class NdlbShows(
     val items: List<NdlbShow>? = null,
     val cached: Boolean? = null,
+    /** true while the bridge is still fetching a cold /shows answer. */
+    val pending: Boolean? = null,
 )
 
 data class NdlbDjSet(
@@ -444,6 +448,8 @@ data class NdlbDjSets(
     val items: List<NdlbDjSet>? = null,
     val total: Int? = null,
     val count: Int? = null,
+    /** true while the bridge is still fetching a cold /dj-sets answer. */
+    val pending: Boolean? = null,
 )
 
 data class NdlbLatestArtist(
