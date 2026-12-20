@@ -58,7 +58,7 @@ public final class NdlbDiscoverFragment extends Fragment {
     private static final ExecutorService EXECUTOR = Executors.newFixedThreadPool(4);
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     /** Bumped by every page change; a reply that belongs to an older page must not draw on it. */
-    private int pageGen;
+    private volatile int pageGen;
 
     /**
      * A main-thread continuation that only runs while the page it was started for is still the
@@ -176,6 +176,8 @@ public final class NdlbDiscoverFragment extends Fragment {
     @Override
     public void onDestroyView() {
         destroyed = true;
+        pageGen++;
+        NdlbApi.cancelPageReads();
         stopPreview();
         super.onDestroyView();
     }
@@ -461,6 +463,9 @@ public final class NdlbDiscoverFragment extends Fragment {
             final java.util.concurrent.atomic.AtomicReference<String> why =
                     new java.util.concurrent.atomic.AtomicReference<>("");
             for (String g : genres) {
+                // A cancelled read (the page moved on, cancelPageReads) would otherwise be
+                // followed by the next genre, each hanging until the timeout.
+                if (gen != pageGen) return;
                 NdlbOutcome<NdlbChart> out = NdlbApi.INSTANCE.charts(ctx, g, 5);
                 NdlbChart c = ok(out);
                 if (c != null && c.getItems() != null && !c.getItems().isEmpty()) {
@@ -674,6 +679,9 @@ public final class NdlbDiscoverFragment extends Fragment {
 
     private void clear() {
         pageGen++;
+        // Abort reads that were for this page (a hanging bridge GET would otherwise hold a pool
+        // thread and queue the next page behind it); POSTs and job polls are not cancelled.
+        NdlbApi.cancelPageReads();
         // A page wipe must also kill a preview that is still preparing/playing, or the prepare
         // completes into start() with no Stop control left on screen (cassandra N1, 2026-12-19).
         stopPreview();
