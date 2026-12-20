@@ -126,7 +126,9 @@ public final class NdlbDownloads {
         box.addView(head);
         final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
         EXECUTOR.execute(() -> {
-            final NdlbOutcome<NdlbRecent> out = NdlbApi.INSTANCE.recent(ctx, 5);
+            // The owner (2026-12-20): the Downloads front was too thin at 5; show the latest 20
+            // additions (bridge /recent caps at 40, cache keyed by limit).
+            final NdlbOutcome<NdlbRecent> out = NdlbApi.INSTANCE.recent(ctx, 20);
             if (!(out instanceof NdlbOutcome.Ok)) {
                 main.post(() -> {
                     TextView none = new TextView(ctx);
@@ -142,7 +144,7 @@ public final class NdlbDownloads {
                 if (recent == null || recent.getAlbums() == null || recent.getAlbums().isEmpty()) return;
                 int shown = 0;
                 for (NdlbRecentAlbum ra : recent.getAlbums()) {
-                    if (shown++ >= 5) break;
+                    if (shown++ >= 20) break;
                     StringBuilder sub = new StringBuilder();
                     if (!TextUtils.isEmpty(ra.getArtist())) sub.append(ra.getArtist());
                     if (ra.getSongCount() != null && ra.getSongCount() > 1) {
