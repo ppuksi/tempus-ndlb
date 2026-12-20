@@ -47,17 +47,20 @@ sealed class NdlbOutcome<out T> {
 /** What the UI is allowed to show a user for a failed call. */
 object NdlbUi {
     /**
-     * One screen-friendly line: the bridge's own error text when it carried one, "bridge not
-     * answering" for a transport failure, "bridge error <code>" for an unexplained one. Never a
+     * One screen-friendly line: the service's own error text when it carried one, "<service> not
+     * answering" for a transport failure, "<service> error <code>" for an unexplained one. Never a
      * bare HTTP code or a Java exception class (that reads as a bug in the app to the owner).
+     * `service` is "bridge" for the CT 114 endpoints and "gigs service" for CT 130 — a dead gigs
+     * host must not be reported as the bridge failing.
      */
     @JvmStatic
-    fun describe(outcome: NdlbOutcome<*>?): String {
+    @JvmOverloads
+    fun describe(outcome: NdlbOutcome<*>?, service: String = "bridge"): String {
         if (outcome !is NdlbOutcome.Failed) return ""
-        if (outcome.code == NdlbOutcome.LOCAL) return outcome.message.ifBlank { "bridge not configured" }
-        if (outcome.isTransport) return "bridge not answering"
-        if (outcome.code >= 500 && outcome.message.startsWith("HTTP ")) return "bridge error " + outcome.code
-        return outcome.message.ifBlank { "bridge error " + outcome.code }
+        if (outcome.code == NdlbOutcome.LOCAL) return outcome.message.ifBlank { "$service not configured" }
+        if (outcome.isTransport) return "$service not answering"
+        if (outcome.code >= 500 && outcome.message.startsWith("HTTP ")) return "$service error " + outcome.code
+        return outcome.message.ifBlank { "$service error " + outcome.code }
     }
 }
 

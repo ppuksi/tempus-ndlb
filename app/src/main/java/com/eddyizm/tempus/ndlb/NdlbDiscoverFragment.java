@@ -96,7 +96,10 @@ public final class NdlbDiscoverFragment extends Fragment {
     private static final String[] TL_GROUPS = {"deezer", "edm", "hardstyle", "beatport", "traxsource", "spotify"};
     private static final String[] TL_GROUP_LABELS = {"Deezer", "EDM Top 100", "Hardstyle.com", "Beatport", "Traxsource", "Spotify"};
     private static final String[][] TL_KEYS = {
-            {"all", "pop", "rap", "rock", "dance", "electro", "rnb", "alternative"},
+            // the bridge carries 16 Deezer charts; dropping the 8 "other genre" ones left them
+            // unreachable from the app (cassandra D7, 2026-12-20)
+            {"all", "pop", "rap", "rock", "dance", "electro", "rnb", "alternative",
+                    "jazz", "metal", "soul", "blues", "folk", "reggae", "classical", "latin"},
             {"hardstyle", "trance", "techno", "tech-house", "house", "drum-and-bass", "dubstep", "hardcore"},
             {"hardstyle-com", "hardcore-com"},
             {"beatport-top", "beatport-releases-top", "beatport-hype", "beatport-hard-dance",
@@ -107,7 +110,8 @@ public final class NdlbDiscoverFragment extends Fragment {
             {"spotify-global", "spotify-global-weekly", "spotify-finland", "spotify-finland-weekly"},
     };
     private static final String[][] TL_LABELS = {
-            {"Global Top", "Pop", "Rap / Hip-Hop", "Rock", "Dance", "Electro", "R&B", "Alternative"},
+            {"Global Top", "Pop", "Rap / Hip-Hop", "Rock", "Dance", "Electro", "R&B", "Alternative",
+                    "Jazz", "Metal", "Soul & Funk", "Blues", "Folk", "Reggae", "Classical", "Latin"},
             {"Hardstyle", "Trance", "Techno", "Tech House", "House", "Drum & Bass", "Dubstep", "Hardcore"},
             {"Hardstyle Top 100", "Hardcore Top 100"},
             {"Beatport Top 100", "Top 100 Releases", "Hype Top 100", "Hard Dance / Hardcore",
@@ -132,6 +136,7 @@ public final class NdlbDiscoverFragment extends Fragment {
     private boolean gigsMatchOnly;
     private final java.util.List<NdlbGigEvent> gigsEvents = new java.util.ArrayList<>();
     private int gigsTotal;
+    private int gigsFestivals;
     private LinearLayout gigsBody;
     private TextView gigsStats;
 
@@ -146,6 +151,15 @@ public final class NdlbDiscoverFragment extends Fragment {
                              @Nullable Bundle savedInstanceState) {
         ctx = requireContext();
         destroyed = false;   // the fragment can come back after onDestroyView (back stack)
+        if (savedInstanceState != null) {
+            page = savedInstanceState.getString("ndlb_page", "discover");
+            gigsWhen = savedInstanceState.getString("ndlb_gigs_when", "3m");
+            gigsWhere = savedInstanceState.getString("ndlb_gigs_where", "travel");
+            gigsSort = savedInstanceState.getString("ndlb_gigs_sort", "date");
+            gigsMatchOnly = savedInstanceState.getBoolean("ndlb_gigs_match", false);
+            toplistsGroup = savedInstanceState.getString("ndlb_tl_group", "deezer");
+            toplistsChart = savedInstanceState.getString("ndlb_tl_chart", "all");
+        }
         ScrollView scroll = new ScrollView(ctx);
         scrollView = scroll;
         LinearLayout root = new LinearLayout(ctx);
@@ -264,6 +278,23 @@ public final class NdlbDiscoverFragment extends Fragment {
                 tv.setAlpha(on ? 1f : 0.65f);
             }
         }
+    }
+
+    /**
+     * The page (and its facet state) survives an Activity recreation — the Discover tab is not a
+     * nav destination per page, so without this the DJ-sets search lost the page the moment the
+     * keyboard opened (cassandra check 2 / D9, 2026-12-20).
+     */
+    @Override
+    public void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putString("ndlb_page", page);
+        outState.putString("ndlb_gigs_when", gigsWhen);
+        outState.putString("ndlb_gigs_where", gigsWhere);
+        outState.putString("ndlb_gigs_sort", gigsSort);
+        outState.putBoolean("ndlb_gigs_match", gigsMatchOnly);
+        outState.putString("ndlb_tl_group", toplistsGroup);
+        outState.putString("ndlb_tl_chart", toplistsChart);
     }
 
     @Override
@@ -560,7 +591,11 @@ public final class NdlbDiscoverFragment extends Fragment {
 
     /**
      * The Discover landing page: top 5 of a couple of charts, with a "See all" that opens the full
-     * chart. The page used to be a black rectangle until you typed something (owner, 2026-12-19).
+     * chart in Top Lists, then the rails (gigs, DJ sets, New & fresh, Just added).
+     *
+     * Second pass: the charts draw first and the rails are fetched in a second task. The gigs
+     * service is another host (CT 130); a missing one costs a full connectTimeout and made the whole
+     * landing blank until it gave up (cassandra D2, 2026-12-20).
      */
     private void loadFrontPage() {
         if (TextUtils.isEmpty(NdlbSettings.INSTANCE.baseUrl(ctx))) return;
@@ -582,15 +617,8 @@ public final class NdlbDiscoverFragment extends Fragment {
                     why.set(NdlbUi.describe(out));
                 }
             }
-            if (gen != pageGen) return;
-            final NdlbOutcome<NdlbGigsResponse> gigsOut = NdlbApi.INSTANCE.gigsEvents(
-                    ctx, isoDay(0), isoDay(90), "date", null, null, null, false, 5, 0);
-            if (gen != pageGen) return;
-            final NdlbOutcome<NdlbDjSets> setsOut = NdlbApi.INSTANCE.djSets(ctx, 4);
-            final NdlbOutcome<NdlbLatest> latestOut = NdlbApi.INSTANCE.latest(ctx, 6);
-            final NdlbOutcome<NdlbRecent> recentOut = NdlbApi.INSTANCE.recent(ctx, 5);
             onPage(gen, () -> {
-                if (destroyed || content.getChildCount() > 0) return;
+                if (destroyed) return;
                 if (loaded.isEmpty()) {
                     // Every chart call failed (bridge down, no route to it): say so with a
                     // tap-to-retry instead of leaving a page that looks like "there are no charts".
@@ -619,104 +647,123 @@ public final class NdlbDiscoverFragment extends Fragment {
                         content.addView(chartRow(rank, it));
                     }
                 }
-                // Gigs & Festivals rail: the gigs service is its own host (CT 130). A dead service
-                // says so; it never reads as "no gigs in your area".
-                final NdlbGigsResponse gigsResp = ok(gigsOut);
-                if (gigsResp != null && gigsResp.getEvents() != null && !gigsResp.getEvents().isEmpty()) {
-                    LinearLayout gh = row(getString(R.string.ndlb_gigs_title), "",
-                            getString(R.string.ndlb_see_all));
-                    TextView ga = actionOf(gh);
-                    if (ga != null) ga.setOnClickListener(v -> openPage("gigs"));
-                    content.addView(gh);
-                    int shown = 0;
-                    for (NdlbGigEvent ge : gigsResp.getEvents()) {
-                        if (shown++ >= 5) break;
-                        content.addView(gigRow(ge));
-                    }
-                } else if (gigsResp == null) {
-                    TextView gfail = actionText(getString(R.string.ndlb_section_unavailable,
-                            getString(R.string.ndlb_gigs_title), NdlbUi.describe(gigsOut)));
-                    gfail.setTextSize(13f);
-                    gfail.setOnClickListener(v -> openPage("gigs"));
-                    content.addView(gfail);
-                }
-
-                // DJ sets rail: the library sets (same list the DJ sets page shows in full).
-                final NdlbDjSets sets = ok(setsOut);
-                if (sets != null && sets.getItems() != null && !sets.getItems().isEmpty()) {
-                    LinearLayout sh = row(getString(R.string.ndlb_djsets_title), "",
-                            getString(R.string.ndlb_see_all));
-                    TextView sa = actionOf(sh);
-                    if (sa != null) sa.setOnClickListener(v -> openPage("djsets"));
-                    content.addView(sh);
-                    int shown = 0;
-                    for (NdlbDjSet d : sets.getItems()) {
-                        if (shown++ >= 4) break;
-                        StringBuilder sub = new StringBuilder();
-                        if (!TextUtils.isEmpty(d.getArtist())) sub.append(d.getArtist());
-                        if (d.getYear() != null && d.getYear() > 0) {
-                            sub.append(sub.length() > 0 ? " · " : "").append(d.getYear());
-                        }
-                        if (d.getDurationSec() != null && d.getDurationSec() > 0) {
-                            long secs = d.getDurationSec();
-                            sub.append(sub.length() > 0 ? " · " : "").append(secs / 3600).append("h")
-                                    .append(String.format(java.util.Locale.US, "%02d", (secs % 3600) / 60));
-                        }
-                        LinearLayout r = row(nz(d.getName()), sub.toString(), null);
-                        if (!TextUtils.isEmpty(d.getCover())) r.addView(thumb(d.getCover(), 48), 0);
-                        final String da = nz(d.getArtist());
-                        final String dn = nz(d.getName());
-                        r.setOnClickListener(v -> playSong(da, dn));
-                        content.addView(r);
-                    }
-                }
-
-                // New & fresh: the newest releases the store knows (album rows open the album page).
-                final NdlbLatest latest = ok(latestOut);
-                if (latest != null && latest.getAlbums() != null && !latest.getAlbums().isEmpty()) {
-                    LinearLayout lh = row(getString(R.string.ndlb_latest_title), "", null);
-                    content.addView(lh);
-                    int shown = 0;
-                    for (final NdlbLatestAlbum al : latest.getAlbums()) {
-                        if (shown++ >= 6) break;
-                        StringBuilder sub = new StringBuilder();
-                        if (!TextUtils.isEmpty(al.getArtist())) sub.append(al.getArtist());
-                        if (!TextUtils.isEmpty(al.getDate())) {
-                            sub.append(sub.length() > 0 ? " · " : "").append(al.getDate());
-                        }
-                        LinearLayout r = row(nz(al.getTitle()), sub.toString(), null);
-                        r.addView(thumb(al.getCover(), 48), 0);
-                        final String ambid = nz(al.getMbid());
-                        final String atitle = nz(al.getTitle());
-                        final String aartist = nz(al.getArtist());
-                        if (!ambid.isEmpty()) r.setOnClickListener(v -> showAlbum(ambid, atitle, aartist));
-                        content.addView(r);
-                    }
-                }
-
-                // Just added: the newest albums in the library (tap opens the artist page).
-                final NdlbRecent recent = ok(recentOut);
-                if (recent != null && recent.getAlbums() != null && !recent.getAlbums().isEmpty()) {
-                    content.addView(row(getString(R.string.ndlb_recent_title), "", null));
-                    int shown = 0;
-                    for (NdlbRecentAlbum ra : recent.getAlbums()) {
-                        if (shown++ >= 5) break;
-                        StringBuilder sub = new StringBuilder();
-                        if (!TextUtils.isEmpty(ra.getArtist())) sub.append(ra.getArtist());
-                        if (ra.getSongCount() != null && ra.getSongCount() > 1) {
-                            sub.append(sub.length() > 0 ? " · " : "").append(ra.getSongCount()).append(" tracks");
-                        }
-                        if (ra.getYear() != null && ra.getYear() > 0) {
-                            sub.append(sub.length() > 0 ? " · " : "").append(ra.getYear());
-                        }
-                        LinearLayout r = row(nz(ra.getTitle()), sub.toString(), null);
-                        final String rartist = nz(ra.getArtist());
-                        r.setOnClickListener(v -> openArtistByName(rartist));
-                        content.addView(r);
-                    }
-                }
+                EXECUTOR.execute(() -> {
+                    if (gen != pageGen) return;
+                    final NdlbOutcome<NdlbGigsResponse> gigsOut = NdlbApi.INSTANCE.gigsEvents(
+                            ctx, isoDay(0), isoDay(90), "date", null, null, null, false, 5, 0);
+                    if (gen != pageGen) return;
+                    final NdlbOutcome<NdlbDjSets> setsOut = NdlbApi.INSTANCE.djSets(ctx, 4);
+                    final NdlbOutcome<NdlbLatest> latestOut = NdlbApi.INSTANCE.latest(ctx, 6);
+                    final NdlbOutcome<NdlbRecent> recentOut = NdlbApi.INSTANCE.recent(ctx, 5);
+                    onPage(gen, () -> {
+                        if (destroyed) return;
+                        renderRails(gigsOut, setsOut, latestOut, recentOut);
+                    });
+                });
             });
         });
+    }
+
+    /** The landing page rails, drawn after the charts (see loadFrontPage). */
+    private void renderRails(final NdlbOutcome<NdlbGigsResponse> gigsOut,
+                             final NdlbOutcome<NdlbDjSets> setsOut,
+                             final NdlbOutcome<NdlbLatest> latestOut,
+                             final NdlbOutcome<NdlbRecent> recentOut) {
+        // Gigs & Festivals rail: the gigs service is its own host (CT 130). A dead service
+        // says so; it never reads as "no gigs in your area".
+        final NdlbGigsResponse gigsResp = ok(gigsOut);
+        if (gigsResp != null && gigsResp.getEvents() != null && !gigsResp.getEvents().isEmpty()) {
+            LinearLayout gh = row(getString(R.string.ndlb_gigs_title), "",
+                    getString(R.string.ndlb_see_all));
+            TextView ga = actionOf(gh);
+            if (ga != null) ga.setOnClickListener(v -> openPage("gigs"));
+            content.addView(gh);
+            int shown = 0;
+            for (NdlbGigEvent ge : gigsResp.getEvents()) {
+                if (shown++ >= 5) break;
+                content.addView(gigRow(ge));
+            }
+        } else if (gigsResp == null) {
+            TextView gfail = actionText(getString(R.string.ndlb_section_unavailable,
+                    getString(R.string.ndlb_gigs_title), NdlbUi.describe(gigsOut, "gigs service")));
+            gfail.setTextSize(13f);
+            gfail.setOnClickListener(v -> openPage("gigs"));
+            content.addView(gfail);
+        }
+
+        // DJ sets rail: the library sets (same list the DJ sets page shows in full).
+        final NdlbDjSets sets = ok(setsOut);
+        if (sets != null && sets.getItems() != null && !sets.getItems().isEmpty()) {
+            LinearLayout sh = row(getString(R.string.ndlb_djsets_title), "",
+                    getString(R.string.ndlb_see_all));
+            TextView sa = actionOf(sh);
+            if (sa != null) sa.setOnClickListener(v -> openPage("djsets"));
+            content.addView(sh);
+            int shown = 0;
+            for (NdlbDjSet d : sets.getItems()) {
+                if (shown++ >= 4) break;
+                StringBuilder sub = new StringBuilder();
+                if (!TextUtils.isEmpty(d.getArtist())) sub.append(d.getArtist());
+                if (d.getYear() != null && d.getYear() > 0) {
+                    sub.append(sub.length() > 0 ? " · " : "").append(d.getYear());
+                }
+                if (d.getDurationSec() != null && d.getDurationSec() > 0) {
+                    long secs = d.getDurationSec();
+                    sub.append(sub.length() > 0 ? " · " : "").append(secs / 3600).append("h")
+                            .append(String.format(java.util.Locale.US, "%02d", (secs % 3600) / 60));
+                }
+                LinearLayout r = row(nz(d.getName()), sub.toString(), null);
+                if (!TextUtils.isEmpty(d.getCover())) r.addView(thumb(d.getCover(), 48), 0);
+                final String da = nz(d.getArtist());
+                final String dn = nz(d.getName());
+                r.setOnClickListener(v -> playSong(da, dn));
+                content.addView(r);
+            }
+        }
+
+        // New & fresh: the newest releases the store knows (album rows open the album page).
+        final NdlbLatest latest = ok(latestOut);
+        if (latest != null && latest.getAlbums() != null && !latest.getAlbums().isEmpty()) {
+            content.addView(row(getString(R.string.ndlb_latest_title), "", null));
+            int shown = 0;
+            for (final NdlbLatestAlbum al : latest.getAlbums()) {
+                if (shown++ >= 6) break;
+                StringBuilder sub = new StringBuilder();
+                if (!TextUtils.isEmpty(al.getArtist())) sub.append(al.getArtist());
+                if (!TextUtils.isEmpty(al.getDate())) {
+                    sub.append(sub.length() > 0 ? " · " : "").append(al.getDate());
+                }
+                LinearLayout r = row(nz(al.getTitle()), sub.toString(), null);
+                r.addView(thumb(al.getCover(), 48), 0);
+                final String ambid = nz(al.getMbid());
+                final String atitle = nz(al.getTitle());
+                final String aartist = nz(al.getArtist());
+                if (!ambid.isEmpty()) r.setOnClickListener(v -> showAlbum(ambid, atitle, aartist));
+                content.addView(r);
+            }
+        }
+
+        // Just added: the newest albums in the library (tap opens the artist page).
+        final NdlbRecent recent = ok(recentOut);
+        if (recent != null && recent.getAlbums() != null && !recent.getAlbums().isEmpty()) {
+            content.addView(row(getString(R.string.ndlb_recent_title), "", null));
+            int shown = 0;
+            for (NdlbRecentAlbum ra : recent.getAlbums()) {
+                if (shown++ >= 5) break;
+                StringBuilder sub = new StringBuilder();
+                if (!TextUtils.isEmpty(ra.getArtist())) sub.append(ra.getArtist());
+                if (ra.getSongCount() != null && ra.getSongCount() > 1) {
+                    sub.append(sub.length() > 0 ? " · " : "").append(ra.getSongCount()).append(" tracks");
+                }
+                if (ra.getYear() != null && ra.getYear() > 0) {
+                    sub.append(sub.length() > 0 ? " · " : "").append(ra.getYear());
+                }
+                LinearLayout r = row(nz(ra.getTitle()), sub.toString(), null);
+                final String rartist = nz(ra.getArtist());
+                r.setOnClickListener(v -> openArtistByName(rartist));
+                content.addView(r);
+            }
+        }
     }
 
     /** The Artists section: name, type · country · disambiguation, face, tap opens the artist. */
@@ -1781,6 +1828,10 @@ public final class NdlbDiscoverFragment extends Fragment {
         }
         List<NdlbShow> items = shows.getItems();
         if (items == null || items.isEmpty()) {
+            if (Boolean.TRUE.equals(shows.getPending())) {
+                content.addView(pendingNote(() -> renderDjSets()));
+                return;
+            }
             TextView t = new TextView(ctx);
             t.setText(getString(R.string.ndlb_djsets_no_shows));
             t.setTextSize(13f);
@@ -1824,6 +1875,10 @@ public final class NdlbDiscoverFragment extends Fragment {
         }
         List<NdlbDjSet> items = sets.getItems();
         if (items == null || items.isEmpty()) {
+            if (Boolean.TRUE.equals(sets.getPending())) {
+                content.addView(pendingNote(() -> renderDjSets()));
+                return;
+            }
             TextView t = new TextView(ctx);
             t.setText(getString(R.string.ndlb_djsets_no_lib));
             t.setTextSize(13f);
@@ -1879,7 +1934,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                 if (destroyed) return;
                 clear();
                 LinearLayout head = row(getString(R.string.ndlb_djsets_title) + " · " + q, "",
-                        getString(R.string.ndlb_gigs_back));
+                        getString(R.string.ndlb_back));
                 TextView back = actionOf(head);
                 if (back != null) back.setOnClickListener(v -> renderDjSets());
                 content.addView(head);
@@ -1938,6 +1993,28 @@ public final class NdlbDiscoverFragment extends Fragment {
         return -1;
     }
 
+    /** The human label of a chart key (falls back to the key itself). */
+    private static String labelOfChart(final String key) {
+        for (int g = 0; g < TL_KEYS.length; g++) {
+            for (int i = 0; i < TL_KEYS[g].length; i++) {
+                if (TL_KEYS[g][i].equals(key) && i < TL_LABELS[g].length) return TL_LABELS[g][i];
+            }
+        }
+        return key;
+    }
+
+    /**
+     * The "still fetching in the background" line with a tap to refresh. The bridge answers
+     * `{pending:true, items:[]}` for a cold chart / shows / dj-sets request; drawing that as
+     * "No hits" was wrong (cassandra D3, 2026-12-20).
+     */
+    private TextView pendingNote(final Runnable retry) {
+        TextView t = actionText(getString(R.string.ndlb_pending));
+        t.setTextSize(13f);
+        t.setOnClickListener(v -> retry.run());
+        return t;
+    }
+
     /** Open the Top Lists page on a given chart (the landing page's "See all" lands here). */
     private void openTopChart(final String key) {
         int g = groupOfChart(key);
@@ -1990,9 +2067,14 @@ public final class NdlbDiscoverFragment extends Fragment {
                 NdlbChart chart = ok(out);
                 if (chart == null || chart.getItems() == null || chart.getItems().isEmpty()) {
                     String why = NdlbUi.describe(out);
-                    if (chart == null && !why.isEmpty()) {
+                    if (chart != null && Boolean.TRUE.equals(chart.getPending())) {
+                        // Cold genre: the bridge answers {pending:true, items:[]} while it fetches
+                        // the chart in the background. That is not "no hits" (cassandra D3).
+                        tlBody.addView(pendingNote(() -> renderTopLists()));
+                    } else if (chart == null && !why.isEmpty()) {
                         // A chart that failed for a reason is never printed as "no hits".
-                        TextView again = actionText(getString(R.string.ndlb_section_unavailable, genre, why));
+                        TextView again = actionText(getString(R.string.ndlb_section_unavailable,
+                                labelOfChart(genre), why));
                         again.setTextSize(13f);
                         again.setOnClickListener(v -> renderTopLists());
                         tlBody.addView(again);
@@ -2120,7 +2202,8 @@ public final class NdlbDiscoverFragment extends Fragment {
                 if (resp == null) {
                     gigsBody.removeAllViews();
                     // A dead gigs service is not "no events": say what happened, tap to retry.
-                    TextView again = actionText(getString(R.string.ndlb_gigs_unavailable, NdlbUi.describe(out)));
+                    TextView again = actionText(getString(R.string.ndlb_gigs_unavailable,
+                            NdlbUi.describe(out, "gigs service")));
                     again.setTextSize(13f);
                     again.setOnClickListener(v -> loadGigs(true));
                     gigsBody.addView(again);
@@ -2137,14 +2220,18 @@ public final class NdlbDiscoverFragment extends Fragment {
         if (resp.getTotal() != null) gigsTotal = resp.getTotal();
         List<NdlbGigEvent> evs = resp.getEvents() == null
                 ? java.util.Collections.<NdlbGigEvent>emptyList() : resp.getEvents();
-        gigsEvents.addAll(evs);
+        // "Show more" pages: the list has to show EVERYTHING loaded so far, not just this page
+        // (cassandra D1: redrawing only `evs` wiped rows 1-150 on the first tap of Show more).
+        for (NdlbGigEvent e : evs) {
+            if (!hasGig(e)) gigsEvents.add(e);
+        }
         if (gigsStats != null) {
             NdlbGigSections sec = resp.getSections();
-            int festivals = sec == null || sec.getFestivals() == null ? 0 : sec.getFestivals().size();
-            Double near = nearestKm(resp.getEvents());
+            if (sec != null && sec.getFestivals() != null) gigsFestivals = sec.getFestivals().size();
+            Double near = nearestKm(gigsEvents);
             gigsStats.setText(near == null
-                    ? getString(R.string.ndlb_gigs_stats_no_near, gigsTotal, festivals)
-                    : getString(R.string.ndlb_gigs_stats, gigsTotal, festivals,
+                    ? getString(R.string.ndlb_gigs_stats_no_near, gigsTotal, gigsFestivals)
+                    : getString(R.string.ndlb_gigs_stats, gigsTotal, gigsFestivals,
                     String.format(java.util.Locale.US, "%.1f km", near)));
         }
         if (gigsEvents.isEmpty()) {
@@ -2155,7 +2242,7 @@ public final class NdlbDiscoverFragment extends Fragment {
             gigsBody.addView(none);
             return;
         }
-        for (NdlbGigEvent e : evs) gigsBody.addView(gigRow(e));
+        for (NdlbGigEvent e : gigsEvents) gigsBody.addView(gigRow(e));
         if (gigsEvents.size() < gigsTotal) {
             TextView more = actionText(getString(R.string.ndlb_gigs_show_more, gigsEvents.size(), gigsTotal));
             more.setTextSize(13f);
@@ -2165,6 +2252,14 @@ public final class NdlbDiscoverFragment extends Fragment {
             });
             gigsBody.addView(more);
         }
+    }
+
+    /** True when an event with this id is already in the accumulated list (page overlap guard). */
+    private boolean hasGig(NdlbGigEvent e) {
+        String id = nz(e.getId());
+        if (id.isEmpty()) return false;
+        for (NdlbGigEvent x : gigsEvents) if (id.equals(nz(x.getId()))) return true;
+        return false;
     }
 
     @Nullable
@@ -2290,7 +2385,7 @@ public final class NdlbDiscoverFragment extends Fragment {
     }
 
     private LinearLayout gigHead(String title) {
-        LinearLayout head = row(title, "", getString(R.string.ndlb_gigs_back));
+        LinearLayout head = row(title, "", getString(R.string.ndlb_back));
         TextView back = actionOf(head);
         if (back != null) back.setOnClickListener(v -> renderGigs());
         return head;

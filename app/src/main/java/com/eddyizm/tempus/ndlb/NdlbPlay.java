@@ -18,13 +18,17 @@ import com.eddyizm.tempus.R;
  * exactly the way the row that fetched it does.
  */
 public final class NdlbPlay {
+    /** One worker: every tap used to spawn a raw Thread (cassandra D10, 2026-12-20). */
+    private static final java.util.concurrent.ExecutorService EXECUTOR =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
+
     private NdlbPlay() {
     }
 
     public static void play(final Context ctx, final String artist, final String title) {
         if (ctx == null || TextUtils.isEmpty(title)) return;
         final Handler main = new Handler(Looper.getMainLooper());
-        new Thread(() -> {
+        EXECUTOR.execute(() -> {
             com.eddyizm.tempus.subsonic.models.Child found = null;
             for (int attempt = 0; attempt < 3 && found == null; attempt++) {
                 if (attempt > 0) {
@@ -40,7 +44,9 @@ public final class NdlbPlay {
             final com.eddyizm.tempus.subsonic.models.Child song = found;
             main.post(() -> {
                 if (song == null) {
-                    Toast.makeText(ctx, ctx.getString(R.string.ndlb_play_not_found, title), Toast.LENGTH_SHORT).show();
+                    // The stored keys are lowercased; show the title the way the row does.
+                    Toast.makeText(ctx, ctx.getString(R.string.ndlb_play_not_found, NdlbDownloads.pretty(title)),
+                            Toast.LENGTH_SHORT).show();
                     return;
                 }
                 if (ctx instanceof com.eddyizm.tempus.ui.activity.base.BaseActivity) {
@@ -52,7 +58,7 @@ public final class NdlbPlay {
                     }
                 }
             });
-        }).start();
+        });
     }
 
     /** One Navidrome search for a library copy of (artist, title); null when nothing matches. */
@@ -68,14 +74,23 @@ public final class NdlbPlay {
                 if (songs != null) {
                     String wanted = title.trim().toLowerCase();
                     String wantedBase = NdlbText.baseTitle(title);
+                    String art = artist == null ? "" : artist.trim().toLowerCase();
                     com.eddyizm.tempus.subsonic.models.Child partial = null;
+                    com.eddyizm.tempus.subsonic.models.Child loose = null;
                     for (com.eddyizm.tempus.subsonic.models.Child c : songs) {
                         if (c.getTitle() == null) continue;
                         String t = c.getTitle().trim().toLowerCase();
-                        if (t.equals(wanted)) return c;
-                        if (partial == null && NdlbText.baseTitle(c.getTitle()).equals(wantedBase)) partial = c;
+                        boolean artistOk = art.isEmpty()
+                                || (c.getArtist() != null && c.getArtist().toLowerCase().contains(art));
+                        if (t.equals(wanted)) {
+                            if (artistOk) return c;
+                            if (loose == null) loose = c;
+                            continue;
+                        }
+                        if (artistOk && partial == null
+                                && NdlbText.baseTitle(c.getTitle()).equals(wantedBase)) partial = c;
                     }
-                    return partial;
+                    return partial != null ? partial : loose;
                 }
             }
         } catch (Exception ignored) {

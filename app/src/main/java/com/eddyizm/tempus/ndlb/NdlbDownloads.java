@@ -6,6 +6,7 @@ import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.annotation.Nullable;
@@ -39,12 +40,22 @@ public final class NdlbDownloads {
         List<String> list = new ArrayList<>(keys == null ? Collections.<String>emptyList() : keys);
         Collections.sort(list, String.CASE_INSENSITIVE_ORDER);
 
+        // Upstream's Downloads root is a plain vertical LinearLayout whose RecyclerView takes
+        // weight=1; an uncapped list of fetches filled the screen and squeezed upstream's own list
+        // to zero height (cassandra D5, 2026-12-20). The section scrolls in its own box, capped
+        // at 40 % of the screen.
+        final ScrollView sv = new ScrollView(ctx);
+        final LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        sv.addView(box);
+        container.addView(sv);
+
         TextView head = new TextView(ctx);
         head.setText(ctx.getString(R.string.ndlb_downloads_title, list.size()));
         head.setTextSize(16f);
         head.setTypeface(head.getTypeface(), Typeface.BOLD);
         head.setPadding(0, dp(ctx, 8), 0, dp(ctx, 4));
-        container.addView(head);
+        box.addView(head);
 
         if (list.isEmpty()) {
             TextView none = new TextView(ctx);
@@ -52,7 +63,7 @@ public final class NdlbDownloads {
             none.setTextSize(13f);
             none.setAlpha(0.7f);
             none.setPadding(0, 0, 0, dp(ctx, 8));
-            container.addView(none);
+            box.addView(none);
             return;
         }
         for (String key : list) {
@@ -87,8 +98,16 @@ public final class NdlbDownloads {
             act.setPadding(dp(ctx, 10), dp(ctx, 6), 0, dp(ctx, 6));
             act.setOnClickListener(v -> NdlbPlay.play(ctx, artist, title));
             r.addView(act);
-            container.addView(r);
+            box.addView(r);
         }
+        box.post(() -> {
+            int max = Math.round(ctx.getResources().getDisplayMetrics().heightPixels * 0.40f);
+            if (box.getHeight() > max) {
+                ViewGroup.LayoutParams lp = sv.getLayoutParams();
+                lp.height = max;
+                sv.setLayoutParams(lp);
+            }
+        });
     }
 
     private static int dp(Context ctx, int v) {

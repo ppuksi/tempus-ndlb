@@ -1044,7 +1044,6 @@
     <string name="ndlb_mix_landed">Set landed in the mixes folder — Navidrome picks it up in a minute</string>
     <string name="ndlb_mix_meta_unavailable">Details unavailable, tap to retry</string>
     <string name="ndlb_discover_all_owned">Everything here is already in the library</string>
-    <string name="ndlb_charts_all">Top</string>
     <string name="ndlb_charts_loading">Loading chart…</string>
     <string name="ndlb_mixes">DJ sets &amp; full mixes</string>
     <string name="ndlb_see_all">See all</string>
@@ -1103,7 +1102,10 @@
     <string name="ndlb_tab_djsets">DJ Sets</string>
     <string name="ndlb_tab_gigs">Gigs &amp; Festivals</string>
     <string name="ndlb_downloads_title">Fetched with the bridge (%1$d)</string>
-    <string name="ndlb_downloads_none">Nothing fetched yet — tap Fetch on a Discover row or download a DJ set, and it lands here.</string>
+    <string name="ndlb_downloads_none">Nothing fetched yet — tap Fetch on a Discover row and it lands here.</string>
+    <string name="ndlb_pending">Still fetching in the background — tap to refresh</string>
+    <string name="ndlb_gigs_url_title">Gigs service URL (CT 130)</string>
+    <string name="ndlb_gigs_url_summary">e.g. http://192.168.1.40:8692 — the Gigs &amp; Festivals tab talks to this host, not the bridge. Leave empty for the LAN default.</string>
     <string name="ndlb_djsets_hint">Search DJ sets (name or artist)…</string>
     <string name="ndlb_djsets_shows">Weekly shows</string>
     <string name="ndlb_djsets_library">In your library</string>
