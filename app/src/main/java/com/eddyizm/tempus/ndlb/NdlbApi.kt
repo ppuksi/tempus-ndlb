@@ -26,6 +26,17 @@ sealed class NdlbOutcome<out T> {
     }
 
     companion object {
+        /**
+         * `code` for a failure raised inside the app before any request left it (missing bridge
+         * URL, no token, bad URL): the bridge was never asked, so it must not be reported as
+         * "bridge not answering".
+         */
+        const val LOCAL = -1
+
+        /** A local failure — see [LOCAL]. */
+        @JvmStatic
+        fun local(why: String): Failed = Failed(why, LOCAL)
+
         /** A vanished job/row: the bridge answered 404 and retrying the same id is pointless. */
         @JvmStatic
         fun isNotFound(outcome: NdlbOutcome<*>?): Boolean = outcome is Failed && outcome.code == 404
@@ -42,6 +53,7 @@ object NdlbUi {
     @JvmStatic
     fun describe(outcome: NdlbOutcome<*>?): String {
         if (outcome !is NdlbOutcome.Failed) return ""
+        if (outcome.code == NdlbOutcome.LOCAL) return outcome.message.ifBlank { "bridge not configured" }
         if (outcome.isTransport) return "bridge not answering"
         if (outcome.code >= 500 && outcome.message.startsWith("HTTP ")) return "bridge error " + outcome.code
         return outcome.message.ifBlank { "bridge error " + outcome.code }
@@ -87,11 +99,11 @@ object NdlbApi {
     }
 
     fun missing(context: Context, artistId: String, refresh: Boolean = false): NdlbOutcome<NdlbMissing> {
-        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.Failed("bridge not configured")
+        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
         val id = artistId.trim()
-        if (id.isEmpty()) return NdlbOutcome.Failed("no artist id")
+        if (id.isEmpty()) return NdlbOutcome.local("no artist id")
         val url = missingUrl(base, id, refresh).toHttpUrlOrNull()
-            ?: return NdlbOutcome.Failed("bad base URL")
+            ?: return NdlbOutcome.local("bad base URL")
         val request = Request.Builder()
             .url(url)
             .header("Accept", JSON)
@@ -102,11 +114,11 @@ object NdlbApi {
 
     /** `mbid` is the release-group id `/missing` hands back on each row. */
     fun requestAlbum(context: Context, mbid: String): NdlbOutcome<NdlbRequestResult> {
-        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.Failed("bridge not configured")
-        val token = NdlbSettings.token(context) ?: return NdlbOutcome.Failed("bridge token not set")
+        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
+        val token = NdlbSettings.token(context) ?: return NdlbOutcome.local("bridge token not set")
         // A settings typo (a URL with no scheme) must not throw IllegalArgumentException on the
         // worker thread and die silently: it becomes a Failed like any other unreachable bridge.
-        val url = "$base/request".toHttpUrlOrNull() ?: return NdlbOutcome.Failed("bad base URL")
+        val url = "$base/request".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
         val body = gson.toJson(mapOf("mbid" to mbid.trim())).toRequestBody(JSON.toMediaType())
         val request = Request.Builder()
             .url(url)
@@ -118,9 +130,9 @@ object NdlbApi {
     }
 
     fun requestDiscography(context: Context, artistId: String): NdlbOutcome<NdlbDiscographyResult> {
-        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.Failed("bridge not configured")
-        val token = NdlbSettings.token(context) ?: return NdlbOutcome.Failed("bridge token not set")
-        val url = "$base/request-discography".toHttpUrlOrNull() ?: return NdlbOutcome.Failed("bad base URL")
+        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
+        val token = NdlbSettings.token(context) ?: return NdlbOutcome.local("bridge token not set")
+        val url = "$base/request-discography".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
         val body = gson.toJson(mapOf("id" to artistId.trim())).toRequestBody(JSON.toMediaType())
         val request = Request.Builder()
             .url(url)
@@ -173,34 +185,34 @@ object NdlbApi {
     /* ---------- Discover half (docs/DISCOVER-CONTRACT.md) ---------- */
 
     fun discover(context: Context, artistId: String?): NdlbOutcome<NdlbDiscover> {
-        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.Failed("bridge not configured")
+        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
         val q = if (artistId.isNullOrBlank()) "" else "?artist=" + java.net.URLEncoder.encode(artistId.trim(), "UTF-8")
-        val url = "$base/discover$q".toHttpUrlOrNull() ?: return NdlbOutcome.Failed("bad base URL")
+        val url = "$base/discover$q".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
         return execute(Request.Builder().url(url).header("Accept", JSON).get().build(), NdlbDiscover::class.java)
     }
 
     @JvmOverloads
     fun artistInfo(context: Context, mbid: String, refresh: Boolean = false): NdlbOutcome<NdlbArtistInfo> {
-        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.Failed("bridge not configured")
+        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
         val url = "$base/artist?mbid=" + java.net.URLEncoder.encode(mbid.trim(), "UTF-8") +
             if (refresh) "&refresh=1" else ""
-        val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.Failed("bad base URL")
+        val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
         return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbArtistInfo::class.java)
     }
 
     fun topSongs(context: Context, mbid: String, name: String, limit: Int = 20): NdlbOutcome<NdlbTopSongs> {
-        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.Failed("bridge not configured")
+        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
         val url = "$base/top-songs?mbid=" + java.net.URLEncoder.encode(mbid.trim(), "UTF-8") +
             "&name=" + java.net.URLEncoder.encode(name.trim(), "UTF-8") + "&limit=$limit"
-        val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.Failed("bad base URL")
+        val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
         return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbTopSongs::class.java)
     }
 
     /** "Grab all" for a Discover artist: imports it into Lidarr and requests its studio albums. */
     fun requestArtist(context: Context, mbid: String): NdlbOutcome<NdlbArtistRequestResult> {
-        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.Failed("bridge not configured")
-        val token = NdlbSettings.token(context) ?: return NdlbOutcome.Failed("bridge token not set")
-        val url = "$base/request-artist".toHttpUrlOrNull() ?: return NdlbOutcome.Failed("bad base URL")
+        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
+        val token = NdlbSettings.token(context) ?: return NdlbOutcome.local("bridge token not set")
+        val url = "$base/request-artist".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
         val body = gson.toJson(mapOf("mbid" to mbid.trim())).toRequestBody(JSON.toMediaType())
         return execute(Request.Builder().url(url).header("Accept", JSON).header(TOKEN_HEADER, token)
             .post(body).build(), NdlbArtistRequestResult::class.java)
@@ -210,9 +222,9 @@ object NdlbApi {
     @JvmOverloads
     fun track(context: Context, artist: String, title: String,
               durationSec: Double = 0.0): NdlbOutcome<NdlbTrackJob> {
-        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.Failed("bridge not configured")
-        val token = NdlbSettings.token(context) ?: return NdlbOutcome.Failed("bridge token not set")
-        val url = "$base/track".toHttpUrlOrNull() ?: return NdlbOutcome.Failed("bad base URL")
+        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
+        val token = NdlbSettings.token(context) ?: return NdlbOutcome.local("bridge token not set")
+        val url = "$base/track".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
         // durationSec is the length of the row on screen: without it a 3:30 original can be
         // returned for an 8:40 remix that shares the title (owner, 2026-12-19).
         val payload = mutableMapOf<String, Any>("artist" to artist.trim(), "title" to title.trim())
@@ -223,48 +235,48 @@ object NdlbApi {
     }
 
     fun trackJob(context: Context, id: String): NdlbOutcome<NdlbTrackJob> {
-        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.Failed("bridge not configured")
+        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
         val url = "$base/track/" + java.net.URLEncoder.encode(id.trim(), "UTF-8")
-        val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.Failed("bad base URL")
+        val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
         return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbTrackJob::class.java)
     }
 
     /* ---------- Discover tab endpoints (charts / search / remixes / mixes) ---------- */
 
     fun searchArtists(context: Context, q: String, limit: Int = 8): NdlbOutcome<NdlbSearchResult> {
-        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.Failed("bridge not configured")
+        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
         val url = "$base/search?q=" + java.net.URLEncoder.encode(q.trim(), "UTF-8") + "&limit=$limit"
-        val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.Failed("bad base URL")
+        val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
         return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbSearchResult::class.java)
     }
 
     fun charts(context: Context, genre: String, limit: Int = 50): NdlbOutcome<NdlbChart> {
-        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.Failed("bridge not configured")
+        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
         val url = "$base/charts?genre=" + java.net.URLEncoder.encode(genre.trim(), "UTF-8") + "&limit=$limit"
-        val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.Failed("bad base URL")
+        val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
         return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbChart::class.java)
     }
 
     fun remixes(context: Context, title: String, artist: String, limit: Int = 12): NdlbOutcome<NdlbRemixes> {
-        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.Failed("bridge not configured")
+        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
         val url = "$base/remixes?title=" + java.net.URLEncoder.encode(title.trim(), "UTF-8") +
             "&artist=" + java.net.URLEncoder.encode(artist.trim(), "UTF-8") + "&limit=$limit"
-        val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.Failed("bad base URL")
+        val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
         return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbRemixes::class.java)
     }
 
     fun mixes(context: Context, q: String, limit: Int = 12): NdlbOutcome<NdlbMixes> {
-        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.Failed("bridge not configured")
+        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
         val url = "$base/mixes?q=" + java.net.URLEncoder.encode(q.trim(), "UTF-8") + "&limit=$limit"
-        val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.Failed("bad base URL")
+        val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
         return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbMixes::class.java)
     }
 
     /** `GET /release-group?mbid=` — album detail + tracklist. */
     fun releaseGroup(context: Context, mbid: String): NdlbOutcome<NdlbReleaseGroup> {
-        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.Failed("bridge not configured")
+        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
         val url = "$base/release-group?mbid=" + java.net.URLEncoder.encode(mbid.trim(), "UTF-8")
-        val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.Failed("bad base URL")
+        val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
         return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbReleaseGroup::class.java)
     }
 
@@ -277,35 +289,35 @@ object NdlbApi {
 
     /** Fresh signed preview URL for one Deezer track id. */
     fun freshPreview(context: Context, deezerId: String): NdlbOutcome<NdlbPreview> {
-        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.Failed("bridge not configured")
-        if (deezerId.trim().isEmpty()) return NdlbOutcome.Failed("no deezer id")
+        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
+        if (deezerId.trim().isEmpty()) return NdlbOutcome.local("no deezer id")
         val url = "$base/preview?deezerId=" + java.net.URLEncoder.encode(deezerId.trim(), "UTF-8")
-        val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.Failed("bad base URL")
+        val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
         return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbPreview::class.java)
     }
 
     /** `GET /search-tracks?q=` — title search (Deezer), with ownership flags. */
     fun searchTracks(context: Context, q: String, limit: Int = 20): NdlbOutcome<NdlbTrackSearch> {
-        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.Failed("bridge not configured")
+        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
         val url = "$base/search-tracks?q=" + java.net.URLEncoder.encode(q.trim(), "UTF-8") + "&limit=$limit"
-        val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.Failed("bad base URL")
+        val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
         return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbTrackSearch::class.java)
     }
 
     /** `GET /mix-meta?id=` — a mix's date, views, channel, description. */
     fun mixMeta(context: Context, id: String): NdlbOutcome<NdlbMixMeta> {
-        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.Failed("bridge not configured")
+        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
         val url = "$base/mix-meta?id=" + java.net.URLEncoder.encode(id.trim(), "UTF-8")
-        val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.Failed("bad base URL")
+        val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
         return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbMixMeta::class.java)
     }
 
     /** `POST /mix-fetch` — download that mix into the Navidrome mixes folder. */
     fun mixFetch(context: Context, id: String): NdlbOutcome<NdlbMixJob> {
-        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.Failed("bridge not configured")
+        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
         val token = NdlbSettings.token(context)
-        if (token.isNullOrEmpty()) return NdlbOutcome.Failed("bridge token missing")
-        val parsed = "$base/mix-fetch".toHttpUrlOrNull() ?: return NdlbOutcome.Failed("bad base URL")
+        if (token.isNullOrEmpty()) return NdlbOutcome.local("bridge token missing")
+        val parsed = "$base/mix-fetch".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
         val body = gson.toJson(mapOf("id" to id.trim())).toRequestBody(JSON.toMediaType())
         return execute(Request.Builder().url(parsed).header("Accept", JSON)
             .header("X-NDLB-Token", token).post(body).build(), NdlbMixJob::class.java)
@@ -313,18 +325,18 @@ object NdlbApi {
 
     /** `GET /mix-job?id=` — download state. */
     fun mixJob(context: Context, id: String): NdlbOutcome<NdlbMixJob> {
-        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.Failed("bridge not configured")
+        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
         val url = "$base/mix-job?id=" + java.net.URLEncoder.encode(id.trim(), "UTF-8")
-        val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.Failed("bad base URL")
+        val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
         return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbMixJob::class.java)
     }
 
     /** `GET /lib-mixes?artist=` — the DJ sets already in the library for this artist. */
     fun libMixes(context: Context, artist: String, limit: Int = 10): NdlbOutcome<NdlbLibMixes> {
-        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.Failed("bridge not configured")
+        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
         val url = "$base/lib-mixes?artist=" + java.net.URLEncoder.encode(artist.trim(), "UTF-8") +
             "&limit=$limit"
-        val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.Failed("bad base URL")
+        val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
         return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbLibMixes::class.java)
     }
 }

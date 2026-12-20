@@ -1305,7 +1305,10 @@ public final class NdlbDiscoverFragment extends Fragment {
                 if (meta == null) {
                     line.setText(getString(R.string.ndlb_mix_meta_unavailable));
                     line.setOnClickListener(v -> {
-                        box.removeAllViews();
+                        // Drop the failed box from the page: emptying it left an empty gap and the
+                        // retry inserted a second box under the row (cassandra D5).
+                        ViewGroup parent = box.getParent() instanceof ViewGroup ? (ViewGroup) box.getParent() : null;
+                        if (parent != null) parent.removeView(box);
                         r.setTag(R.id.ndlb_player_remixes, null);
                         toggleMix(r, vid, m);
                     });
@@ -1398,10 +1401,11 @@ public final class NdlbDiscoverFragment extends Fragment {
             toast(getString(R.string.ndlb_mix_slow));
             return;
         }
-        final int gen = pageGen;
+        // Not onPage: a poll belongs to a job, not to a page generation. A re-render (a Request
+        // while the download runs) must not forget the job (cassandra D3).
         MAIN.postDelayed(() -> EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbMixJob> out = NdlbApi.INSTANCE.mixJob(ctx, vid);
-            onPage(gen, () -> {
+            MAIN.post(() -> {
                 if (destroyed) return;
                 NdlbMixJob job = ok(out);
                 if (job != null && "done".equals(job.getStatus())) {
@@ -1496,10 +1500,11 @@ public final class NdlbDiscoverFragment extends Fragment {
             }
             return;
         }
-        final int gen = pageGen;
+        // A poll belongs to a job, not to a page generation: a re-render while the Fetch runs
+        // (e.g. a Request on the artist page) must not forget it (cassandra D3).
         MAIN.postDelayed(() -> EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbTrackJob> out = NdlbApi.INSTANCE.trackJob(ctx, jobId);
-            onPage(gen, () -> {
+            MAIN.post(() -> {
                 if (destroyed) return;
                 NdlbTrackJob job = ok(out);
                 if (job == null) {

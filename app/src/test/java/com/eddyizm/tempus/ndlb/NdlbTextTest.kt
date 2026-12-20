@@ -54,6 +54,15 @@ class NdlbTextTest {
     }
 
     @Test
+    fun describeKeepsLocalConfigFailuresLocal() {
+        // A missing setting never left the app: it is not "bridge not answering" (cassandra D6).
+        assertEquals("bridge not configured", NdlbUi.describe(NdlbOutcome.local("bridge not configured")))
+        assertEquals("bridge token not set", NdlbUi.describe(NdlbOutcome.local("bridge token not set")))
+        assertEquals("bridge not configured", NdlbUi.describe(NdlbOutcome.Failed("", NdlbOutcome.LOCAL)))
+        assertEquals("bridge not answering", NdlbUi.describe(NdlbOutcome.Failed("SocketTimeoutException")))
+    }
+
+    @Test
     fun describeNeverShowsATransportClassOrABare5xx() {
         assertEquals("", NdlbUi.describe(NdlbOutcome.Ok("x")))
         assertEquals("bridge not answering", NdlbUi.describe(NdlbOutcome.Failed("SocketTimeoutException", 0)))
