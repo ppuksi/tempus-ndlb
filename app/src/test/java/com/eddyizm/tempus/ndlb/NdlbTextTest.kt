@@ -90,4 +90,18 @@ class NdlbTextTest {
         assertFalse(NdlbOutcome.isNotFound(NdlbOutcome.Failed("404-like timeout", 0)))
         assertFalse(NdlbOutcome.isNotFound(NdlbOutcome.Ok("x")))
     }
+
+    @Test
+    fun primaryCreditDropsTheSemicolonJoinedFeaturedArtists() {
+        // Navidrome credit lines: the whole string answers 0 remixes, the primary credit answers rows
+        assertEquals("Armin van Buuren", NdlbText.primaryCredit("Armin van Buuren; Avalan"))
+        assertEquals("Armin van Buuren",
+            NdlbText.primaryCredit("Armin van Buuren; Avian Grays; Jordan Shaw"))
+        // '&' and 'feat.' are part of the credited act and still search fine
+        assertEquals("Armin van Buuren & The Stickmen Project",
+            NdlbText.primaryCredit("Armin van Buuren & The Stickmen Project"))
+        assertEquals("Tame Impala", NdlbText.primaryCredit("Tame Impala"))
+        assertEquals("", NdlbText.primaryCredit(null))
+        assertEquals("", NdlbText.primaryCredit("   "))
+    }
 }

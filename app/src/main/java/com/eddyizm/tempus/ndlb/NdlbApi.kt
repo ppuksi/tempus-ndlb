@@ -513,6 +513,18 @@ object NdlbApi {
         return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbRecent::class.java)
     }
 
+    /**
+     * `GET /status` — the bridge's health line, used by the settings page's Test connection.
+     * pageScoped = false: the page that triggers it is the settings screen and a concurrent
+     * page wipe elsewhere must not cancel the check.
+     */
+    fun status(context: Context): NdlbOutcome<NdlbStatus> {
+        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
+        val parsed = "$base/status".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
+        return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(),
+            NdlbStatus::class.java, pageScoped = false)
+    }
+
     /** Calendar link (ICS) for an event — the phone's browser/calendar app opens it. */
     fun gigsIcsUrl(context: Context, id: String): String? {
         val base = NdlbSettings.gigsUrl(context) ?: return null

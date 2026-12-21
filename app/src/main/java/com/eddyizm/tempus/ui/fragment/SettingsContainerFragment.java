@@ -235,6 +235,7 @@ public class SettingsContainerFragment extends PreferenceFragmentCompat {
         actionAutoDownloadLyrics();
         actionMiniPlayerHeart();
         actionLanRemote();
+        actionNdlbSettings();
         actionShortcutsRecentPlaylists();
         actionShortcutsManage();
 
@@ -326,6 +327,23 @@ public class SettingsContainerFragment extends PreferenceFragmentCompat {
                 return true;
             });
         }
+    }
+
+    /**
+     * The fork's own settings page (bridge URL + token, gigs host, DJ-set defaults) lives in
+     * NdlbSettingsActivity; this row opens it and shows the configured bridge URL as its summary.
+     */
+    private void actionNdlbSettings() {
+        Preference open = findPreference("ndlb_settings_open");
+        if (open == null) return;
+        open.setOnPreferenceClickListener(pref -> {
+            startActivity(new Intent(requireContext(),
+                    com.eddyizm.tempus.ndlb.NdlbSettingsActivity.class));
+            return true;
+        });
+        String base = com.eddyizm.tempus.ndlb.NdlbSettings.INSTANCE.baseUrl(requireContext());
+        open.setSummary(TextUtils.isEmpty(base)
+                ? getString(R.string.ndlb_settings_open_summary) : base);
     }
 
     private void applyAccordionState() {

@@ -61,6 +61,52 @@ public final class NdlbPlay {
         });
     }
 
+    /**
+     * Play a library track by its Subsonic id (the Downloads tab's /recent rows carry `songId`).
+     * Falls back to the name search when the id is blank or getSong answers nothing.
+     */
+    public static void playById(final Context ctx, final String songId,
+                                final String artist, final String title) {
+        if (ctx == null) return;
+        if (TextUtils.isEmpty(songId)) {
+            play(ctx, artist, title);
+            return;
+        }
+        final Handler main = new Handler(Looper.getMainLooper());
+        EXECUTOR.execute(() -> {
+            com.eddyizm.tempus.subsonic.models.Child found = null;
+            try {
+                retrofit2.Response<com.eddyizm.tempus.subsonic.base.ApiResponse> r =
+                        com.eddyizm.tempus.App.getSubsonicClientInstance(false).getBrowsingClient()
+                                .getSong(songId).execute();
+                if (r.isSuccessful() && r.body() != null && r.body().getSubsonicResponse() != null) {
+                    found = r.body().getSubsonicResponse().getSong();
+                }
+            } catch (Exception ignored) {
+                // fall through to the name search below
+            }
+            if (found == null && !TextUtils.isEmpty(title)) {
+                found = searchOwnSong(artist == null ? "" : artist, title);
+            }
+            final com.eddyizm.tempus.subsonic.models.Child song = found;
+            main.post(() -> {
+                if (song == null) {
+                    Toast.makeText(ctx, ctx.getString(R.string.ndlb_play_not_found,
+                            NdlbDownloads.pretty(title)), Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                if (ctx instanceof com.eddyizm.tempus.ui.activity.base.BaseActivity) {
+                    com.eddyizm.tempus.service.MediaManager.startQueue(
+                            ((com.eddyizm.tempus.ui.activity.base.BaseActivity) ctx)
+                                    .getMediaBrowserListenableFuture(), song);
+                    if (ctx instanceof com.eddyizm.tempus.ui.activity.MainActivity) {
+                        ((com.eddyizm.tempus.ui.activity.MainActivity) ctx).setBottomSheetInPeek(true);
+                    }
+                }
+            });
+        });
+    }
+
     /** One Navidrome search for a library copy of (artist, title); null when nothing matches. */
     private static com.eddyizm.tempus.subsonic.models.Child searchOwnSong(String artist, String title) {
         try {

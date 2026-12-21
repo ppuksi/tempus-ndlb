@@ -740,26 +740,8 @@
         </Preference>
     </com.eddyizm.tempus.util.ClickablePreferenceCategory>
 
-    <com.eddyizm.tempus.util.ClickablePreferenceCategory app:title="@string/ndlb_settings_category">
-        <EditTextPreference
-            app:key="ndlb_base_url"
-            app:title="@string/ndlb_base_url_title"
-            app:summary="@string/ndlb_base_url_summary"
-            android:singleLine="true"
-            app:defaultValue="" />
-
-        <EditTextPreference
-            app:key="ndlb_token"
-            app:title="@string/ndlb_token_title"
-            app:summary="@string/ndlb_token_summary"
-            android:singleLine="true"
-            app:defaultValue="" />
-
-        <EditTextPreference
-            app:key="ndlb_gigs_url"
-            app:title="@string/ndlb_gigs_url_title"
-            app:summary="@string/ndlb_gigs_url_summary"
-            android:singleLine="true"
-            app:defaultValue="" />
-    </com.eddyizm.tempus.util.ClickablePreferenceCategory>
+    <Preference
+        app:key="ndlb_settings_open"
+        app:title="@string/ndlb_settings_open_title"
+        app:summary="@string/ndlb_settings_open_summary" />
 </PreferenceScreen>
