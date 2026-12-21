@@ -15,6 +15,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
+import android.widget.GridLayout;
 import android.widget.ImageView;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
@@ -141,6 +142,18 @@ public final class NdlbDiscoverFragment extends Fragment {
     private int gigsFestivals;
     private LinearLayout gigsBody;
     private TextView gigsStats;
+    /** Custom search in the gigs view (artist / keyword) - sent as `q=` to /gigs/events. */
+    private String gigsQuery = "";
+    /** "list" or "calendar": the gigs view can be browsed either way (owner, 2026-12-21). */
+    private String gigsMode = "list";
+    /** True while a single event's detail is on screen: Back must return to the gigs list. */
+    private boolean gigDetailOpen;
+    /** Month shown in the gigs calendar view (yyyy-MM, null = the first event's month). */
+    private String gigMonth = null;
+    /** Day picked in the calendar (yyyy-MM-dd), null = every day of the month. */
+    private String gigDayPick = null;
+    /** Pending debounce runnable for the gigs search field. */
+    private Runnable gigsSearchRun;
 
     private interface OnChip {
         void pick(String key);
@@ -312,6 +325,14 @@ public final class NdlbDiscoverFragment extends Fragment {
         backCb = new androidx.activity.OnBackPressedCallback(false) {
             @Override
             public void handleOnBackPressed() {
+                // Back inside the gigs tab walks back one level (detail -> gigs list) instead of
+                // jumping to the Discover landing page (owner, 2026-12-21: "if I click back from
+                // that opened view it reverts back to discover tab and not on the gig view").
+                if ("gigs".equals(page) && gigDetailOpen) {
+                    gigDetailOpen = false;
+                    renderGigs();
+                    return;
+                }
                 openPage("discover");
             }
         };
@@ -2521,10 +2542,66 @@ public final class NdlbDiscoverFragment extends Fragment {
     private void renderGigs() {
         stopPreview();
         clear();
+        gigDetailOpen = false;
         page = "gigs";
         refreshChrome();
         // The tab strip above is the way back now; the page keeps its title only.
         content.addView(row(getString(R.string.ndlb_gigs_title), "", null));
+        // Custom search (artist or keyword) -> `q=` on /gigs/events. Debounced, and it reloads
+        // only the list body so the keyboard and the caret stay where they are.
+        final android.widget.EditText gigSearch = new android.widget.EditText(ctx);
+        gigSearch.setSingleLine(true);
+        gigSearch.setTextSize(15f);
+        gigSearch.setHint(getString(R.string.ndlb_gigs_search_hint));
+        gigSearch.setText(gigsQuery);
+        gigSearch.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        gigSearch.setPadding(dp(4), dp(6), dp(4), dp(6));
+        gigSearch.setOnEditorActionListener((tv, actionId, ev) -> {
+            if (scrollView != null) scrollView.removeCallbacks(gigsSearchRun);
+            final String q = tv.getText().toString().trim();
+            if (!q.equals(gigsQuery)) {
+                gigsQuery = q;
+                gigDayPick = null;
+                loadGigs(true);
+            }
+            return true;
+        });
+        gigSearch.addTextChangedListener(new android.text.TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence c, int a, int b, int d) { }
+
+            @Override
+            public void onTextChanged(CharSequence c, int a, int b, int d) { }
+
+            @Override
+            public void afterTextChanged(android.text.Editable e) {
+                final String q = e.toString().trim();
+                if (scrollView == null) return;
+                scrollView.removeCallbacks(gigsSearchRun);
+                gigsSearchRun = () -> {
+                    if (destroyed || "gigs".equals(page) == false) return;
+                    if (!q.equals(gigsQuery)) {
+                        gigsQuery = q;
+                        gigDayPick = null;
+                        loadGigs(true);
+                    }
+                };
+                scrollView.postDelayed(gigsSearchRun, 450);
+            }
+        });
+        content.addView(gigSearch);
+        // List | Calendar toggle (owner, 2026-12-21: "no calendar view or toggle between").
+        content.addView(chipRow(new String[]{"list", "calendar"},
+                new String[]{getString(R.string.ndlb_gigs_mode_list),
+                        getString(R.string.ndlb_gigs_mode_calendar)}, gigsMode, k -> {
+                    gigsMode = k;
+                    gigDayPick = null;
+                    renderGigs();
+                }));
+        if ("calendar".equals(gigsMode)) {
+            // the calendar has its own (much longer) range: a month view over the whole list
+            // still filters by the when-chips below, but the grid itself is driven by dates
+        }
         content.addView(chipRow(GIG_WHEN, new String[]{
                 getString(R.string.ndlb_gigs_when_week),
                 getString(R.string.ndlb_gigs_when_month),
@@ -2629,7 +2706,9 @@ public final class NdlbDiscoverFragment extends Fragment {
         final int offset = reset ? 0 : gigsEvents.size();
         EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbGigsResponse> out = NdlbApi.INSTANCE.gigsEvents(
-                    ctx, from, to, gigsSort, null, country, radius, gigsMatchOnly, GIGS_PAGE, offset,
+                    ctx, from, to, gigsSort,
+                    gigsQuery == null || gigsQuery.trim().isEmpty() ? null : gigsQuery.trim(),
+                    country, radius, gigsMatchOnly, GIGS_PAGE, offset,
                     NdlbSettings.INSTANCE.gigsLoc(ctx));
             onPage(gen, () -> {
                 if (destroyed || gigsBody == null) return;
@@ -2677,7 +2756,11 @@ public final class NdlbDiscoverFragment extends Fragment {
             gigsBody.addView(none);
             return;
         }
-        for (NdlbGigEvent e : gigsEvents) gigsBody.addView(gigRow(e));
+        if ("calendar".equals(gigsMode)) {
+            renderGigsCalendar();
+        } else {
+            for (NdlbGigEvent e : gigsEvents) gigsBody.addView(gigRow(e));
+        }
         if (gigsEvents.size() < gigsTotal) {
             TextView more = actionText(getString(R.string.ndlb_gigs_show_more, gigsEvents.size(), gigsTotal));
             more.setTextSize(13f);
@@ -2687,6 +2770,168 @@ public final class NdlbDiscoverFragment extends Fragment {
             });
             gigsBody.addView(more);
         }
+    }
+
+    /** yyyy-MM-dd of an ISO start ("" when it cannot be read). */
+    private static String gigDateKey(@Nullable String iso) {
+        if (iso != null && iso.length() >= 10 && iso.charAt(4) == '-' && iso.charAt(7) == '-') {
+            return iso.substring(0, 10);
+        }
+        java.util.Date d = parseIso(iso);
+        return d == null ? "" : new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(d);
+    }
+
+    private static String monthAdd(String yyyyMm, int delta) {
+        try {
+            int y = Integer.parseInt(yyyyMm.substring(0, 4));
+            int m = Integer.parseInt(yyyyMm.substring(5, 7)) - 1 + delta;
+            while (m < 0) { m += 12; y--; }
+            while (m > 11) { m -= 12; y++; }
+            return String.format(java.util.Locale.US, "%04d-%02d", y, m + 1);
+        } catch (Exception exc) {  // noqa: BLE001
+            return isoDay(0).substring(0, 7);
+        }
+    }
+
+    private static String monthLabel(String yyyyMm, int delta) {
+        try {
+            int y = Integer.parseInt(yyyyMm.substring(0, 4));
+            int m = Integer.parseInt(yyyyMm.substring(5, 7)) - 1 + delta;
+            while (m < 0) { m += 12; y--; }
+            while (m > 11) { m -= 12; y++; }
+            java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("MMM yyyy", java.util.Locale.getDefault());
+            return f.format(new java.util.GregorianCalendar(y, m, 1).getTime());
+        } catch (Exception exc) {  // noqa: BLE001
+            return yyyyMm;
+        }
+    }
+
+    /**
+     * The gigs as a month calendar (owner, 2026-12-21: "no calendar view or toggle between").
+     * 7 columns, Monday first; a day with events is accent + bold and tapping it lists that day's
+     * events below the grid (tap again to go back to the whole month).
+     */
+    private void renderGigsCalendar() {
+        if (gigsBody == null) return;
+        java.util.Map<String, java.util.List<NdlbGigEvent>> byDay = new java.util.HashMap<>();
+        String earliest = "";
+        for (NdlbGigEvent e : gigsEvents) {
+            String d = gigDateKey(e.getStart());
+            if (d.length() < 10) continue;
+            byDay.computeIfAbsent(d, k -> new java.util.ArrayList<>()).add(e);
+            if (earliest.isEmpty() || d.compareTo(earliest) < 0) earliest = d;
+        }
+        if (gigMonth == null || gigMonth.length() != 7) {
+            gigMonth = earliest.length() >= 10 ? earliest.substring(0, 7) : isoDay(0).substring(0, 7);
+        }
+        int year, month;
+        try {
+            year = Integer.parseInt(gigMonth.substring(0, 4));
+            month = Integer.parseInt(gigMonth.substring(5, 7)) - 1;
+        } catch (Exception exc) {  // noqa: BLE001
+            year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR);
+            month = java.util.Calendar.getInstance().get(java.util.Calendar.MONTH);
+        }
+
+        // month navigation
+        LinearLayout nav = new LinearLayout(ctx);
+        nav.setOrientation(LinearLayout.HORIZONTAL);
+        TextView prev = actionText("\u2039 " + monthLabel(gigMonth, -1));
+        prev.setTextSize(13f);
+        prev.setOnClickListener(v -> {
+            gigMonth = monthAdd(gigMonth, -1);
+            gigDayPick = null;
+            renderGigsCalendar();
+        });
+        TextView title = new TextView(ctx);
+        title.setText(monthLabel(gigMonth, 0));
+        title.setTextSize(15f);
+        title.setTypeface(title.getTypeface(), Typeface.BOLD);
+        title.setPadding(dp(12), 0, dp(12), 0);
+        TextView next = actionText(monthLabel(gigMonth, 1) + " \u203a");
+        next.setTextSize(13f);
+        next.setOnClickListener(v -> {
+            gigMonth = monthAdd(gigMonth, 1);
+            gigDayPick = null;
+            renderGigsCalendar();
+        });
+        nav.addView(prev);
+        nav.addView(title);
+        nav.addView(next);
+        gigsBody.addView(nav);
+
+        // 7-column grid, Monday first
+        GridLayout grid = new GridLayout(ctx);
+        grid.setColumnCount(7);
+        String[] weekdays = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
+        for (String w : weekdays) {
+            TextView h = new TextView(ctx);
+            h.setText(w);
+            h.setTextSize(11f);
+            h.setAlpha(0.6f);
+            h.setGravity(Gravity.CENTER);
+            GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
+            lp.width = 0;
+            lp.columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f);
+            h.setLayoutParams(lp);
+            grid.addView(h);
+        }
+        java.util.Calendar cal = new java.util.GregorianCalendar(year, month, 1);
+        int lead = (cal.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7;   // Sunday=1 -> Monday=0
+        for (int i = 0; i < lead; i++) {
+            TextView blank = new TextView(ctx);
+            GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
+            lp.width = 0;
+            lp.columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f);
+            lp.height = dp(40);
+            blank.setLayoutParams(lp);
+            grid.addView(blank);
+        }
+        int days = cal.getActualMaximum(java.util.Calendar.DAY_OF_MONTH);
+        for (int d = 1; d <= days; d++) {
+            final String key = String.format(java.util.Locale.US, "%04d-%02d-%02d", year, month + 1, d);
+            int n = byDay.containsKey(key) ? byDay.get(key).size() : 0;
+            TextView cell = new TextView(ctx);
+            cell.setText(n > 0 ? (d + " \u00b7" + n) : String.valueOf(d));
+            cell.setTextSize(13f);
+            cell.setGravity(Gravity.CENTER);
+            cell.setPadding(0, dp(8), 0, dp(8));
+            boolean picked = key.equals(gigDayPick);
+            if (n > 0) {
+                cell.setTextColor(accent());
+                cell.setTypeface(cell.getTypeface(), Typeface.BOLD);
+            }
+            cell.setAlpha(n > 0 || picked ? 1f : 0.35f);
+            if (picked) cell.setBackgroundColor(0x33888888);
+            GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
+            lp.width = 0;
+            lp.columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f);
+            lp.height = dp(40);
+            cell.setLayoutParams(lp);
+            cell.setOnClickListener(v -> {
+                gigDayPick = key.equals(gigDayPick) ? null : key;
+                renderGigsCalendar();
+            });
+            grid.addView(cell);
+        }
+        gigsBody.addView(grid);
+
+        // the picked day (or the whole month) as event rows
+        List<NdlbGigEvent> shown = new java.util.ArrayList<>();
+        for (NdlbGigEvent e : gigsEvents) {
+            String k = gigDateKey(e.getStart());
+            if (gigDayPick != null ? gigDayPick.equals(k) : k.startsWith(gigMonth)) shown.add(e);
+        }
+        if (shown.isEmpty()) {
+            TextView none = new TextView(ctx);
+            none.setText(R.string.ndlb_gigs_none);
+            none.setAlpha(0.7f);
+            none.setTextSize(13f);
+            none.setPadding(0, dp(8), 0, 0);
+            gigsBody.addView(none);
+            return;
+        }
+        for (NdlbGigEvent e : shown) gigsBody.addView(gigRow(e));
     }
 
     /** True when an event with this id is already in the accumulated list (page overlap guard). */
@@ -2798,6 +3043,7 @@ public final class NdlbDiscoverFragment extends Fragment {
     private void openGig(final NdlbGigEvent item) {
         stopPreview();
         clear();
+        gigDetailOpen = true;
         page = "gigs";
         refreshChrome();
         final int gen = pageGen;
@@ -2885,7 +3131,24 @@ public final class NdlbDiscoverFragment extends Fragment {
                 box.addView(map);
             }
         }
-        if (!TextUtils.isEmpty(e.getImage())) box.addView(thumb(e.getImage(), 140));
+        // Ticket price as its own row (owner, 2026-12-21): cheapest..dearest across the ticket
+        // links, shown when any source carries a price.
+        String price = gigPriceLine(e);
+        if (price != null) {
+            box.addView(row(getString(R.string.ndlb_gigs_price), price, null));
+        }
+        // A bigger event picture in the detail view (was a 140 dp thumb next to the text).
+        if (!TextUtils.isEmpty(e.getImage())) {
+            ImageView hero = new ImageView(ctx);
+            LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(220));
+            hlp.topMargin = dp(8);
+            hlp.bottomMargin = dp(4);
+            hero.setLayoutParams(hlp);
+            hero.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            NdlbImages.load(ctx, hero, e.getImage());
+            box.addView(hero);
+        }
 
         List<NdlbGigLineup> lineup = e.getLineup();
         if (lineup != null && !lineup.isEmpty()) {
@@ -2975,6 +3238,30 @@ public final class NdlbDiscoverFragment extends Fragment {
             box.addView(a);
         }
         return box;
+    }
+
+    /** "20-25 EUR" / "20 EUR" from the ticket links, or null when no source knows a price. */
+    @Nullable
+    private static String gigPriceLine(@Nullable NdlbGigEvent e) {
+        if (e == null || e.getLinks() == null || e.getLinks().getTickets() == null) return null;
+        Double min = null;
+        Double max = null;
+        String cur = "";
+        for (NdlbGigTicket tk : e.getLinks().getTickets()) {
+            if (tk == null) continue;
+            if (tk.getPriceMin() == null && tk.getPriceMax() == null) continue;
+            double a = tk.getPriceMin() != null ? tk.getPriceMin() : tk.getPriceMax();
+            double b = tk.getPriceMax() != null ? tk.getPriceMax() : tk.getPriceMin();
+            min = min == null ? a : Math.min(min, a);
+            max = max == null ? b : Math.max(max, b);
+            if (TextUtils.isEmpty(cur) && !TextUtils.isEmpty(tk.getCurrency())) cur = tk.getCurrency();
+        }
+        if (min == null || max == null) return null;
+        String sym = "EUR".equalsIgnoreCase(cur) ? "\u20ac" : (TextUtils.isEmpty(cur) ? "" : cur + " ");
+        if (Math.abs(min - max) < 0.01) {
+            return (String.format(java.util.Locale.US, "%.0f", min) + " " + sym).trim();
+        }
+        return (String.format(java.util.Locale.US, "%.0f\u2013%.0f", min, max) + " " + sym).trim();
     }
 
     /** Open an external link (event page, ticket shop, map, ICS) in whatever app answers. */
