@@ -2,43 +2,71 @@ package com.eddyizm.tempus.ndlb;
 
 import android.content.Context;
 import android.graphics.Typeface;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.TextUtils;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.GridLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.annotation.Nullable;
 
+import com.bumptech.glide.Glide;
+import com.eddyizm.tempus.App;
 import com.eddyizm.tempus.R;
+import com.eddyizm.tempus.provider.AlbumArtContentProvider;
+import com.eddyizm.tempus.subsonic.models.AlbumID3;
+import com.eddyizm.tempus.ui.activity.MainActivity;
+import com.eddyizm.tempus.util.Constants;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
- * The bridge half of the Downloads tab: what the Discover tab fetched for you.
+ * The bridge half of the Downloads tab: what the Discover tab fetched for you, and the newest
+ * things in the library — four sub-tabs, as the owner asked (2026-12-21):
  *
- * Upstream Tempus lists offline copies saved by its own downloader; this fork fetches through the
- * bridge, so the tab stayed empty even after a dozen tracks had landed (owner, 2026-12-20: "Downloads
- * and discover both feel flat and super empty"). This section reads the `ndlb_fetched` keys the
- * Discover rows write and offers the golden play button through the app's own player for each one.
+ *   Bridge  — the tracks the bridge fetched for you (`ndlb_fetched`), played by the golden button
+ *   Tracks  — the newest library additions (`GET /recent` tracks[]): track name + artist · album
+ *   Albums  — the newest library albums as a cover grid; tapping one opens the album page
+ *   DJ sets — the DJ sets the library holds (`GET /dj-sets`) as a cover grid; tapping one opens
+ *             its album page (single-track sets play through the same page's first row)
  *
- * "Latest tracks" shows the TRACKS the bridge's `GET /recent` reports (`tracks[]`: songId, title,
- * artist, album, albumId): the album list alone printed the same album title over and over for
- * single-track releases — on the phone it read as "album name only" (owner, 2026-12-21). The album
- * rows stay as the fallback for a bridge that does not send `tracks`.
+ * Covers: library cover ids ("al-…") are NOT URLs — the app's { @link AlbumArtContentProvider }
+ * serves them; a plain Glide.load(id) failed into the song placeholder (the odd note glyph in
+ * front of some library rows, owner 2026-12-21).
  */
 public final class NdlbDownloads {
     private static final String PREF_FETCHED = "ndlb_fetched";
-    /** One worker for the album fetches the "Just added" rows start. */
-    private static final java.util.concurrent.ExecutorService EXECUTOR =
-            java.util.concurrent.Executors.newSingleThreadExecutor();
-    /** Rows drawn on "Latest tracks" (the bridge caps /recent at 40 albums; 60 tracks covers it). */
+    /** One worker for the bridge reads this page starts. */
+    private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    /** Rows drawn on "Tracks" (the bridge caps /recent at 40 albums; 60 tracks covers it). */
     private static final int RECENT_ROWS_CAP = 60;
+    private static final int GRID_COLS = 3;
+    private static final int GRID_CAP = 24;
+
+    private static final String TAB_BRIDGE = "bridge";
+    private static final String TAB_TRACKS = "tracks";
+    private static final String TAB_ALBUMS = "albums";
+    private static final String TAB_DJSETS = "djsets";
+    private static final String[] TABS = {TAB_BRIDGE, TAB_TRACKS, TAB_ALBUMS, TAB_DJSETS};
+
+    /** Which sub-tab was open last (kept for the process, not a persisted pref). */
+    private static String selectedTab = TAB_TRACKS;
 
     private NdlbDownloads() {
     }
@@ -46,25 +74,99 @@ public final class NdlbDownloads {
     public static void attach(final Context ctx, final LinearLayout container) {
         if (ctx == null || container == null) return;
         container.removeAllViews();
+
+        final HorizontalScrollView tabBar = new HorizontalScrollView(ctx);
+        final LinearLayout tabs = new LinearLayout(ctx);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        tabBar.addView(tabs);
+        container.addView(tabBar);
+
+        // The page scrolls as one (no 40 % cap: the owner wants the rows visible, not cut off).
+        final ScrollView sv = new ScrollView(ctx);
+        sv.setFillViewport(true);
+        final LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        sv.addView(box);
+        sv.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        container.addView(sv);
+
+        final TextView[] chips = new TextView[TABS.length];
+        for (int i = 0; i < TABS.length; i++) {
+            final String key = TABS[i];
+            TextView chip = new TextView(ctx);
+            chip.setText(tabLabel(ctx, key));
+            chip.setTextSize(15f);
+            chip.setPadding(dp(ctx, 12), dp(ctx, 8), dp(ctx, 12), dp(ctx, 8));
+            chip.setTag(key);
+            chip.setOnClickListener(v -> {
+                selectedTab = key;
+                paintTabs(ctx, chips);
+                renderTab(ctx, box, key);
+            });
+            chips[i] = chip;
+            tabs.addView(chip);
+        }
+        paintTabs(ctx, chips);
+        renderTab(ctx, box, selectedTab);
+    }
+
+    private static String tabLabel(Context ctx, String key) {
+        switch (key) {
+            case TAB_BRIDGE:
+                return ctx.getString(R.string.ndlb_dl_tab_bridge);
+            case TAB_ALBUMS:
+                return ctx.getString(R.string.ndlb_dl_tab_albums);
+            case TAB_DJSETS:
+                return ctx.getString(R.string.ndlb_dl_tab_djsets);
+            default:
+                return ctx.getString(R.string.ndlb_dl_tab_tracks);
+        }
+    }
+
+    private static void paintTabs(Context ctx, TextView[] chips) {
+        int accent = accent(ctx);
+        for (TextView c : chips) {
+            boolean on = String.valueOf(c.getTag()).equals(selectedTab);
+            c.setTypeface(c.getTypeface(), on ? Typeface.BOLD : Typeface.NORMAL);
+            c.setAlpha(on ? 1f : 0.55f);
+            c.setTextColor(accent);
+        }
+    }
+
+    private static int accent(Context ctx) {
+        TypedValue tv = new TypedValue();
+        if (ctx.getTheme().resolveAttribute(androidx.appcompat.R.attr.colorAccent, tv, true)) {
+            return tv.data;
+        }
+        return 0xFF4FC3F7;
+    }
+
+    private static void renderTab(Context ctx, LinearLayout box, String key) {
+        box.removeAllViews();
+        switch (key == null ? "" : key) {
+            case TAB_BRIDGE:
+                renderBridge(ctx, box);
+                break;
+            case TAB_ALBUMS:
+                renderAlbums(ctx, box);
+                break;
+            case TAB_DJSETS:
+                renderDjSets(ctx, box);
+                break;
+            default:
+                renderTracks(ctx, box);
+                break;
+        }
+    }
+
+    /* ---------- Bridge: the tracks Discover fetched for you ---------- */
+
+    private static void renderBridge(final Context ctx, final LinearLayout box) {
         Set<String> keys = ctx.getSharedPreferences(PREF_FETCHED, Context.MODE_PRIVATE)
                 .getStringSet("keys", null);
         List<String> list = new ArrayList<>(keys == null ? Collections.<String>emptyList() : keys);
         Collections.sort(list, String.CASE_INSENSITIVE_ORDER);
-
-        // Upstream's Downloads root is a plain vertical LinearLayout whose RecyclerView takes
-        // weight=1; an uncapped list of fetches filled the screen and squeezed upstream's own list
-        // to zero height (cassandra D5, 2026-12-20). The section scrolls in its own box, capped
-        // at 40 % of the screen.
-        final ScrollView sv = new ScrollView(ctx);
-        final LinearLayout box = new LinearLayout(ctx);
-        box.setOrientation(LinearLayout.VERTICAL);
-        sv.addView(box);
-        // Fill the space the page gives the container and scroll as one page (no 40 % cap: the
-        // owner wants Latest tracks visible, not cut off mid-screen).
-        sv.setFillViewport(true);
-        sv.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        container.addView(sv);
 
         TextView head = new TextView(ctx);
         head.setText(ctx.getString(R.string.ndlb_downloads_title, list.size()));
@@ -80,41 +182,33 @@ public final class NdlbDownloads {
             none.setAlpha(0.7f);
             none.setPadding(0, 0, 0, dp(ctx, 8));
             box.addView(none);
-        } else {
-            for (String key : list) {
-                int bar = key.indexOf('|');
-                final String artist = bar < 0 ? "" : key.substring(0, bar);
-                final String title = bar < 0 ? key : key.substring(bar + 1);
-                // The stored key is lowercased (NdlbText.fetchKey); title-case it back for the screen.
-                box.addView(trackRow(ctx, pretty(title), pretty(artist),
-                        v -> NdlbPlay.play(ctx, artist, title)));
-            }
+            return;
         }
-        attachRecent(ctx, box);
+        for (String key : list) {
+            int bar = key.indexOf('|');
+            final String artist = bar < 0 ? "" : key.substring(0, bar);
+            final String title = bar < 0 ? key : key.substring(bar + 1);
+            // The stored key is lowercased (NdlbText.fetchKey); title-case it back for the screen.
+            box.addView(trackRow(ctx, pretty(title), pretty(artist),
+                    v -> NdlbPlay.play(ctx, artist, title)));
+        }
     }
 
-    /**
-     * "Latest tracks": the newest library additions as the bridge's `tracks[]` rows — track title,
-     * "artist · album" underneath, the golden play button plays THAT track by its songId
-     * (`playById`; falls back to the name search). Album rows (`albums[]`, artist · N tracks · year,
-     * Play = play the album) only when the bridge sent no tracks. Moved here from the Discover
-     * landing page (owner, 2026-12-20): Discover keeps the charts + DJ sets + New &amp; fresh rails,
-     * Downloads carries the library additions.
-     */
-    private static void attachRecent(final Context ctx, final LinearLayout box) {
+    /* ---------- Tracks: the newest library additions (tracks[]) ---------- */
+
+    private static void renderTracks(final Context ctx, final LinearLayout box) {
         TextView head = new TextView(ctx);
         head.setText(ctx.getString(R.string.ndlb_recent_title));
         head.setTextSize(16f);
         head.setTypeface(head.getTypeface(), Typeface.BOLD);
-        head.setPadding(0, dp(ctx, 12), 0, dp(ctx, 4));
+        head.setPadding(0, dp(ctx, 8), 0, dp(ctx, 4));
         box.addView(head);
-        final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
         EXECUTOR.execute(() -> {
             // The owner (2026-12-20): the Downloads front was too thin at 5; show the latest 20
             // additions (bridge /recent caps at 40, cache keyed by limit).
-            final NdlbOutcome<NdlbRecent> out = NdlbApi.INSTANCE.recent(ctx, 20);
+            final NdlbOutcome<NdlbRecent> out = NdlbApi.INSTANCE.recent(ctx, 20, false);
             if (!(out instanceof NdlbOutcome.Ok)) {
-                main.post(() -> {
+                MAIN.post(() -> {
                     TextView none = new TextView(ctx);
                     none.setText(ctx.getString(R.string.ndlb_discover_no_hits));
                     none.setTextSize(13f);
@@ -124,7 +218,7 @@ public final class NdlbDownloads {
                 return;
             }
             final NdlbRecent recent = (NdlbRecent) ((NdlbOutcome.Ok<?>) out).getValue();
-            main.post(() -> {
+            MAIN.post(() -> {
                 if (recent == null) return;
                 List<NdlbRecentTrack> tracks = recent.getTracks();
                 if (tracks != null && !tracks.isEmpty()) {
@@ -147,6 +241,7 @@ public final class NdlbDownloads {
                     }
                     return;
                 }
+                // A bridge that sends no tracks: the album rows are the fallback list.
                 List<NdlbRecentAlbum> albums = recent.getAlbums();
                 if (albums == null || albums.isEmpty()) return;
                 int shown = 0;
@@ -166,18 +261,162 @@ public final class NdlbDownloads {
                         box.addView(plainRow(ctx, albumLabel, sub.toString()));
                     } else {
                         box.addView(trackRow(ctx, albumLabel, sub.toString(),
-                                v -> playAlbum(ctx, albumId, albumLabel)));
+                                v -> openAlbum(ctx, albumId, albumLabel)));
                     }
                 }
-                // the box just grew: nothing to cap, the page scrolls as one
             });
         });
+    }
+
+    /* ---------- Albums: the newest library albums as a cover grid ---------- */
+
+    private static void renderAlbums(final Context ctx, final LinearLayout box) {
+        TextView head = new TextView(ctx);
+        head.setText(ctx.getString(R.string.ndlb_dl_albums_title));
+        head.setTextSize(16f);
+        head.setTypeface(head.getTypeface(), Typeface.BOLD);
+        head.setPadding(0, dp(ctx, 8), 0, dp(ctx, 4));
+        box.addView(head);
+        EXECUTOR.execute(() -> {
+            final NdlbOutcome<NdlbRecent> out = NdlbApi.INSTANCE.recent(ctx, 20, false);
+            final NdlbRecent recent = out instanceof NdlbOutcome.Ok
+                    ? ((NdlbRecent) ((NdlbOutcome.Ok<?>) out).getValue()) : null;
+            MAIN.post(() -> {
+                List<NdlbRecentAlbum> albums = recent == null ? null : recent.getAlbums();
+                if (albums == null || albums.isEmpty()) {
+                    TextView none = new TextView(ctx);
+                    none.setText(recent == null ? ctx.getString(R.string.ndlb_discover_no_hits)
+                            : ctx.getString(R.string.ndlb_dl_albums_none));
+                    none.setTextSize(13f);
+                    none.setAlpha(0.7f);
+                    box.addView(none);
+                    return;
+                }
+                GridLayout grid = grid(ctx);
+                int shown = 0;
+                for (final NdlbRecentAlbum ra : albums) {
+                    if (ra == null || TextUtils.isEmpty(ra.getAlbumId())) continue;
+                    if (shown++ >= GRID_CAP) break;
+                    String sub = ra.getArtist() == null ? "" : credits(ra.getArtist());
+                    final String albumId = ra.getAlbumId();
+                    final String albumLabel = ra.getTitle() == null ? "" : ra.getTitle();
+                    grid.addView(cell(ctx, ra.getAlbumId(), albumLabel, sub,
+                            v -> openAlbum(ctx, albumId, albumLabel)));
+                }
+                box.addView(grid);
+            });
+        });
+    }
+
+    /* ---------- DJ sets: the library's sets as a cover grid ---------- */
+
+    private static void renderDjSets(final Context ctx, final LinearLayout box) {
+        TextView head = new TextView(ctx);
+        head.setText(ctx.getString(R.string.ndlb_dl_djsets_title));
+        head.setTextSize(16f);
+        head.setTypeface(head.getTypeface(), Typeface.BOLD);
+        head.setPadding(0, dp(ctx, 8), 0, dp(ctx, 4));
+        box.addView(head);
+        EXECUTOR.execute(() -> {
+            final NdlbOutcome<NdlbDjSets> out = NdlbApi.INSTANCE.djSets(ctx, 200, false);
+            final NdlbDjSets sets = out instanceof NdlbOutcome.Ok
+                    ? (NdlbDjSets) ((NdlbOutcome.Ok<?>) out).getValue() : null;
+            MAIN.post(() -> {
+                List<NdlbDjSet> items = sets == null ? null : sets.getItems();
+                if (items == null || items.isEmpty()) {
+                    TextView none = new TextView(ctx);
+                    none.setText(sets == null ? ctx.getString(R.string.ndlb_discover_no_hits)
+                            : ctx.getString(R.string.ndlb_dl_djsets_none));
+                    none.setTextSize(13f);
+                    none.setAlpha(0.7f);
+                    box.addView(none);
+                    return;
+                }
+                // Newest first: year, then the library create time (the newest additions on top).
+                List<NdlbDjSet> sorted = new ArrayList<>(items);
+                Collections.sort(sorted, (a, b) -> {
+                    int ya = a.getYear() == null ? 0 : a.getYear();
+                    int yb = b.getYear() == null ? 0 : b.getYear();
+                    if (ya != yb) return Integer.compare(yb, ya);
+                    return String.valueOf(b.getCreated()).compareToIgnoreCase(String.valueOf(a.getCreated()));
+                });
+                GridLayout grid = grid(ctx);
+                int shown = 0;
+                for (NdlbDjSet d : sorted) {
+                    if (d == null || TextUtils.isEmpty(d.getCover())) continue;
+                    if (shown++ >= GRID_CAP) break;
+                    String name = d.getName() == null ? "" : d.getName();
+                    String sub = (d.getArtist() == null ? "" : d.getArtist())
+                            + (d.getYear() != null && d.getYear() > 0 ? " · " + d.getYear() : "");
+                    final String albumId = d.getAlbumId();
+                    final String artist = d.getArtist() == null ? "" : d.getArtist();
+                    grid.addView(cell(ctx, d.getCover(), name, sub, v -> {
+                        if (!TextUtils.isEmpty(albumId)) openAlbum(ctx, albumId, name);
+                        else NdlbPlay.play(ctx, artist, name);
+                    }));
+                }
+                box.addView(grid);
+            });
+        });
+    }
+
+    /* ---------- grid helpers ---------- */
+
+    private static GridLayout grid(Context ctx) {
+        GridLayout g = new GridLayout(ctx);
+        g.setColumnCount(GRID_COLS);
+        g.setPadding(0, dp(ctx, 4), 0, dp(ctx, 8));
+        return g;
+    }
+
+    /** One cover cell: square picture, title (2 lines), subtitle; the whole cell is the tap target. */
+    private static LinearLayout cell(final Context ctx, String coverId, String title, String sub,
+                                     final View.OnClickListener onClick) {
+        LinearLayout cell = new LinearLayout(ctx);
+        cell.setOrientation(LinearLayout.VERTICAL);
+        GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
+        lp.width = 0;
+        lp.columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f);
+        lp.setMargins(dp(ctx, 4), dp(ctx, 4), dp(ctx, 4), dp(ctx, 8));
+        cell.setLayoutParams(lp);
+
+        ImageView iv = new ImageView(ctx);
+        iv.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, 100)));
+        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        if (!TextUtils.isEmpty(coverId)) {
+            String src = coverId.startsWith("http") ? coverId
+                    : AlbumArtContentProvider.contentUri(coverId).toString();
+            Glide.with(ctx).load(src).into(iv);
+        }
+        cell.addView(iv);
+
+        TextView t = new TextView(ctx);
+        t.setText(title == null ? "" : title);
+        t.setTextSize(13f);
+        t.setMaxLines(2);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        cell.addView(t);
+
+        if (!TextUtils.isEmpty(sub)) {
+            TextView s = new TextView(ctx);
+            s.setText(sub);
+            s.setTextSize(11f);
+            s.setAlpha(0.7f);
+            s.setMaxLines(1);
+            s.setEllipsize(TextUtils.TruncateAt.END);
+            cell.addView(s);
+        }
+        cell.setOnClickListener(onClick);
+        return cell;
     }
 
     /** "Armin van Buuren; Avalan" (Navidrome credit separator) -> "Armin van Buuren, Avalan". */
     private static String credits(String artist) {
         return artist == null ? "" : artist.replace("; ", ", ").replace(';', ',');
     }
+
+    /* ---------- rows ---------- */
 
     /**
      * One Downloads row: title + subtitle on the left, the round golden play button on the right.
@@ -236,37 +475,35 @@ public final class NdlbDownloads {
         return r;
     }
 
-    /** Play a library album through the app's own player: getAlbum → startQueue. */
-    private static void playAlbum(final Context ctx, final String albumId, final String label) {
-        final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+    /**
+     * Open a library album's own page (the normal library view): getAlbum → AlbumPageFragment with
+     * the album as ALBUM_OBJECT, exactly as the library's album list does.
+     */
+    private static void openAlbum(final Context ctx, final String albumId, final String label) {
         EXECUTOR.execute(() -> {
-            java.util.List<com.eddyizm.tempus.subsonic.models.Child> songs = null;
+            AlbumID3 album = null;
             try {
                 retrofit2.Response<com.eddyizm.tempus.subsonic.base.ApiResponse> r =
-                        com.eddyizm.tempus.App.getSubsonicClientInstance(false).getBrowsingClient()
+                        App.getSubsonicClientInstance(false).getBrowsingClient()
                                 .getAlbum(albumId).execute();
                 if (r.isSuccessful() && r.body() != null && r.body().getSubsonicResponse() != null
                         && r.body().getSubsonicResponse().getAlbum() != null) {
-                    songs = r.body().getSubsonicResponse().getAlbum().getSongs();
+                    album = r.body().getSubsonicResponse().getAlbum();
                 }
             } catch (Throwable t) {
                 android.util.Log.w("NdlbDownloads", "album fetch failed: " + t);
             }
-            final java.util.List<com.eddyizm.tempus.subsonic.models.Child> list = songs;
-            main.post(() -> {
-                if (list == null || list.isEmpty()) {
-                    android.widget.Toast.makeText(ctx,
-                            ctx.getString(R.string.ndlb_play_not_found, label),
-                            android.widget.Toast.LENGTH_SHORT).show();
+            final AlbumID3 al = album;
+            MAIN.post(() -> {
+                if (al == null) {
+                    Toast.makeText(ctx, ctx.getString(R.string.ndlb_play_not_found, label),
+                            Toast.LENGTH_SHORT).show();
                     return;
                 }
-                if (ctx instanceof com.eddyizm.tempus.ui.activity.base.BaseActivity) {
-                    com.eddyizm.tempus.service.MediaManager.startQueue(
-                            ((com.eddyizm.tempus.ui.activity.base.BaseActivity) ctx)
-                                    .getMediaBrowserListenableFuture(), list, 0);
-                    if (ctx instanceof com.eddyizm.tempus.ui.activity.MainActivity) {
-                        ((com.eddyizm.tempus.ui.activity.MainActivity) ctx).setBottomSheetInPeek(true);
-                    }
+                if (ctx instanceof MainActivity) {
+                    Bundle b = new Bundle();
+                    b.putParcelable(Constants.ALBUM_OBJECT, al.strippedForNav());
+                    ((MainActivity) ctx).navController.navigate(R.id.albumPageFragment, b);
                 }
             });
         });

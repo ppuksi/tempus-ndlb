@@ -461,6 +461,7 @@ object NdlbApi {
         match: Boolean = false,
         limit: Int = 150,
         offset: Int = 0,
+        loc: String? = null,
     ): NdlbOutcome<NdlbGigsResponse> {
         val base = NdlbSettings.gigsUrl(context) ?: return NdlbOutcome.local("gigs service not configured")
         val sb = StringBuilder(base).append("/gigs/events?sort=").append(enc(sort))
@@ -470,9 +471,67 @@ object NdlbApi {
         if (!q.isNullOrBlank()) sb.append("&q=").append(enc(q))
         if (!country.isNullOrBlank()) sb.append("&country=").append(enc(country))
         if (radiusKm != null) sb.append("&radiusKm=").append(radiusKm)
+        // saved search location (GET /gigs/locations → id); blank = the service's home
+        if (!loc.isNullOrBlank()) sb.append("&loc=").append(enc(loc))
         if (match) sb.append("&match=1")
         val parsed = sb.toString().toHttpUrlOrNull() ?: return NdlbOutcome.local("bad gigs URL")
         return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbGigsResponse::class.java)
+    }
+
+    /** `GET /gigs/locations` — the service's home plus the saved search locations. */
+    fun gigsLocations(context: Context): NdlbOutcome<NdlbGigsLocations> {
+        val base = NdlbSettings.gigsUrl(context) ?: return NdlbOutcome.local("gigs service not configured")
+        val url = "$base/gigs/locations".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad gigs URL")
+        return execute(Request.Builder().url(url).header("Accept", JSON).get().build(),
+            NdlbGigsLocations::class.java, pageScoped = false)
+    }
+
+    /** `POST /gigs/locations {label, lat, lon}` — save a search location. */
+    fun gigsLocationAdd(context: Context, label: String, lat: Double, lon: Double): NdlbOutcome<NdlbGigsLocationAdd> {
+        val base = NdlbSettings.gigsUrl(context) ?: return NdlbOutcome.local("gigs service not configured")
+        val url = "$base/gigs/locations".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad gigs URL")
+        val body = gson.toJson(mapOf("label" to label, "lat" to lat, "lon" to lon))
+            .toRequestBody(JSON.toMediaType())
+        return execute(Request.Builder().url(url).header("Accept", JSON).post(body).build(),
+            NdlbGigsLocationAdd::class.java, pageScoped = false)
+    }
+
+    /** `DELETE /gigs/locations?id=` — drop a saved location. */
+    fun gigsLocationDelete(context: Context, id: Int): NdlbOutcome<NdlbGigsLocations> {
+        val base = NdlbSettings.gigsUrl(context) ?: return NdlbOutcome.local("gigs service not configured")
+        val url = "$base/gigs/locations?id=$id".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad gigs URL")
+        return execute(Request.Builder().url(url).header("Accept", JSON).delete().build(),
+            NdlbGigsLocations::class.java, pageScoped = false)
+    }
+
+    /** `GET /gigs/cities` — city centres for the "add a location" picker. */
+    fun gigsCities(context: Context): NdlbOutcome<NdlbGigsCities> {
+        val base = NdlbSettings.gigsUrl(context) ?: return NdlbOutcome.local("gigs service not configured")
+        val url = "$base/gigs/cities".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad gigs URL")
+        return execute(Request.Builder().url(url).header("Accept", JSON).get().build(),
+            NdlbGigsCities::class.java, pageScoped = false)
+    }
+
+    /** `POST /follow {label}` — follow a weekly show (bridge keeps the list, /shows reads it). */
+    fun followShow(context: Context, label: String): NdlbOutcome<NdlbFollowResult> =
+        followPost(context, mapOf("label" to label.trim()))
+
+    /** `POST /follow {remove: label}` — stop following a weekly show. */
+    fun unfollowShow(context: Context, labelOrKey: String): NdlbOutcome<NdlbFollowResult> =
+        followPost(context, mapOf("remove" to labelOrKey.trim()))
+
+    private fun followPost(context: Context, payload: Map<String, String>): NdlbOutcome<NdlbFollowResult> {
+        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
+        val token = NdlbSettings.token(context) ?: return NdlbOutcome.local("bridge token not set")
+        val url = "$base/follow".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
+        val body = gson.toJson(payload).toRequestBody(JSON.toMediaType())
+        val request = Request.Builder()
+            .url(url)
+            .header("Accept", JSON)
+            .header(TOKEN_HEADER, token)
+            .post(body)
+            .build()
+        return execute(request, NdlbFollowResult::class.java, pageScoped = false)
     }
 
     /** `GET /gigs/event?id=` — one event with the full lineup and links. */
@@ -486,17 +545,24 @@ object NdlbApi {
     /* ---------- DJ sets, weekly shows, new & fresh, recent (bridge) ---------- */
 
     /** `GET /dj-sets?limit=` — the DJ sets already in the library. */
-    fun djSets(context: Context, limit: Int = 50): NdlbOutcome<NdlbDjSets> {
+    @JvmOverloads
+    fun djSets(context: Context, limit: Int = 50, pageScoped: Boolean = true): NdlbOutcome<NdlbDjSets> {
         val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
         val parsed = "$base/dj-sets?limit=$limit".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
-        return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbDjSets::class.java)
+        return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(),
+            NdlbDjSets::class.java, pageScoped)
     }
 
-    /** `GET /shows` — weekly shows: the latest episode online + the newest you own. */
-    fun shows(context: Context): NdlbOutcome<NdlbShows> {
+    /**
+     * `GET /shows` — weekly shows: the latest episode online + the newest you own.
+     * pageScoped = false from the settings page: a page change elsewhere must not cancel it.
+     */
+    @JvmOverloads
+    fun shows(context: Context, pageScoped: Boolean = true): NdlbOutcome<NdlbShows> {
         val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
         val parsed = "$base/shows".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
-        return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbShows::class.java)
+        return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(),
+            NdlbShows::class.java, pageScoped)
     }
 
     /** `GET /latest?limit=` — new artists, new albums and fresh feed tracks. */
@@ -507,10 +573,12 @@ object NdlbApi {
     }
 
     /** `GET /recent?limit=` — the newest albums added to the library. */
-    fun recent(context: Context, limit: Int = 10): NdlbOutcome<NdlbRecent> {
+    @JvmOverloads
+    fun recent(context: Context, limit: Int = 10, pageScoped: Boolean = true): NdlbOutcome<NdlbRecent> {
         val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
         val parsed = "$base/recent?limit=$limit".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
-        return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbRecent::class.java)
+        return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(),
+            NdlbRecent::class.java, pageScoped)
     }
 
     /**
