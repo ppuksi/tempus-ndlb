@@ -153,7 +153,7 @@ public final class NdlbRemixDialog {
                         row.setOnClickListener(v -> play(ctx, rowArtist, rowTitle, it.getSongId()));
                     } else if (NdlbSettings.INSTANCE.canPost(ctx)) {
                         NdlbActions.dlIcon(ctx, act);
-                        act.setOnClickListener(v -> fetch(ctx, it, act, row, alive));
+                        act.setOnClickListener(v -> fetch(ctx, it, act, row, alive, rowArtist, rowTitle));
                     } else {
                         NdlbActions.dlIcon(ctx, act);
                         act.setAlpha(0.4f);
@@ -175,7 +175,8 @@ public final class NdlbRemixDialog {
 
     private static void fetch(final Context ctx, final NdlbRemixItem it, final TextView act,
                               final LinearLayout row,
-                              final java.util.concurrent.atomic.AtomicBoolean alive) {
+                              final java.util.concurrent.atomic.AtomicBoolean alive,
+                              final String rowArtist, final String rowTitle) {
         act.setEnabled(false);
         NdlbActions.fetching(ctx, act);
         final String artist = it.getArtist() == null ? "" : it.getArtist();
@@ -189,13 +190,15 @@ public final class NdlbRemixDialog {
                 NdlbTrackJob job = null;
                 if (out instanceof NdlbOutcome.Ok) job = ((NdlbOutcome.Ok<NdlbTrackJob>) out).getValue();
                 if (job != null && (Boolean.TRUE.equals(job.getAlready()) || "done".equals(job.getStatus()))) {
-                    NdlbFetched.mark(ctx, artist, title);
-                    markPlayable(ctx, act, row, artist, title);
+                    // keyed with the ROW's artist/title — the same pair the ownership check reads
+                    // (audit N6: an artist-less item was marked under "" and re-offered Download)
+                    NdlbFetched.mark(ctx, rowArtist, rowTitle);
+                    markPlayable(ctx, act, row, rowArtist, rowTitle);
                     Toast.makeText(ctx, landed(job), Toast.LENGTH_LONG).show();
                 } else if (job != null && job.getId() != null && !job.isTerminal()) {
                     // 202: a real job. Poll it like every other Fetch site does — the dialog used to
                     // stamp "Added" on the accepted response and never learn the outcome.
-                    poll(ctx, job.getId(), it, act, row, 0, alive);
+                    poll(ctx, job.getId(), act, row, 0, alive, rowArtist, rowTitle);
                 } else {
                     NdlbActions.resetDl(ctx, act);
                     String why = NdlbUi.describe(out);
@@ -216,13 +219,14 @@ public final class NdlbRemixDialog {
     }
 
     /** Poll GET /track/<id> (2.5 s x 40) to a terminal state; toast what landed. */
-    private static void poll(final Context ctx, final String jobId, final NdlbRemixItem it,
+    private static void poll(final Context ctx, final String jobId,
                              final TextView act, final LinearLayout row, final int attempt,
-                             final java.util.concurrent.atomic.AtomicBoolean alive) {
+                             final java.util.concurrent.atomic.AtomicBoolean alive,
+                             final String rowArtist, final String rowTitle) {
         if (!alive.get()) return;
         if (attempt >= 40) {
             NdlbActions.resetDl(ctx, act);
-            Toast.makeText(ctx, ctx.getString(R.string.ndlb_fetch_slow), Toast.LENGTH_SHORT).show();
+            Toast.makeText(ctx, ctx.getString(R.string.ndlb_remix_fetch_slow), Toast.LENGTH_SHORT).show();
             return;
         }
         MAIN.postDelayed(() -> EXECUTOR.execute(() -> {
@@ -236,16 +240,14 @@ public final class NdlbRemixDialog {
                         NdlbActions.resetDl(ctx, act);
                         return;
                     }
-                    poll(ctx, jobId, it, act, row, attempt + 1, alive);
+                    poll(ctx, jobId, act, row, attempt + 1, alive, rowArtist, rowTitle);
                     return;
                 }
                 if ("done".equals(job.getStatus())) {
-                    // Re-key with the ROW's artist/title (the pair the ownership check reads), not
-                    // the job's echo: a punctuation difference re-offered Download on reopen (M2).
-                    String a = it.getArtist() == null ? "" : it.getArtist();
-                    String t = it.getTitle() == null ? "" : it.getTitle();
-                    NdlbFetched.mark(ctx, a, t);
-                    markPlayable(ctx, act, row, a, t);
+                    // NdlbFetched.mark / markPlayable use the ROW's artist/title (the ownership
+                    // check's pair), never the job's echo (audit M2/N6).
+                    NdlbFetched.mark(ctx, rowArtist, rowTitle);
+                    markPlayable(ctx, act, row, rowArtist, rowTitle);
                     Toast.makeText(ctx, landed(job), Toast.LENGTH_LONG).show();
                 } else if (job.isTerminal()) {
                     NdlbActions.resetDl(ctx, act);
@@ -254,7 +256,7 @@ public final class NdlbRemixDialog {
                             Toast.LENGTH_SHORT).show();
                 } else {
                     NdlbActions.fetching(ctx, act);   // glyph only, no text label (audit M2)
-                    poll(ctx, jobId, it, act, row, attempt + 1, alive);
+                    poll(ctx, jobId, act, row, attempt + 1, alive, rowArtist, rowTitle);
                 }
             });
         }), 2500);

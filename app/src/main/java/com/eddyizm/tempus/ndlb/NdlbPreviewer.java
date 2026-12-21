@@ -38,6 +38,13 @@ public final class NdlbPreviewer {
     /** The previewer that currently owns the audio path (null when silent). */
     private static final java.util.concurrent.atomic.AtomicReference<NdlbPreviewer> ACTIVE =
             new java.util.concurrent.atomic.AtomicReference<>();
+    /**
+     * Bumped whenever the APP starts playing (`stopActive()`). A preview fetch that was already in
+     * flight when that happened must not start its preview afterwards and pause the playback the
+     * user just started (audit N4, 2026-12-21 — the instance is not ACTIVE while fetching).
+     */
+    private static final java.util.concurrent.atomic.AtomicLong PLAYBACK_EPOCH =
+            new java.util.concurrent.atomic.AtomicLong();
 
     private final Context appContext;
     private MediaPlayer preview;
@@ -57,6 +64,7 @@ public final class NdlbPreviewer {
      */
     public static void stopActive() {
         final NdlbPreviewer a = ACTIVE.get();
+        PLAYBACK_EPOCH.incrementAndGet();   // invalidates any preview fetch still in flight
         if (a != null) MAIN.post(a::stop);
     }
 
@@ -108,11 +116,18 @@ public final class NdlbPreviewer {
             return;
         }
         final int want = epoch;
+        final long playGen = PLAYBACK_EPOCH.get();
         action.setAlpha(0.4f);
         IO.execute(() -> {
             final NdlbOutcome<NdlbPreview> out = NdlbApi.INSTANCE.freshPreview(appContext, dz);
             MAIN.post(() -> {
-                if (released || want != epoch) return;   // the page moved on: drop the reply
+                if (released) return;
+                // the page moved on (stop/release) or the APP started playing while the fetch was
+                // in flight: put the row's grey play back and drop this preview (audit N3/N4)
+                if (want != epoch || playGen != PLAYBACK_EPOCH.get()) {
+                    NdlbActions.previewPlay(appContext, action);
+                    return;
+                }
                 if (out instanceof NdlbOutcome.Failed
                         && "superseded".equals(((NdlbOutcome.Failed) out).getMessage())) {
                     // cancelled by cancelPageReads(): do NOT fall back to the (expiring) embedded

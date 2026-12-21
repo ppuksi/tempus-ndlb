@@ -1019,7 +1019,6 @@
     <string name="ndlb_top_songs">Top songs</string>
     <string name="ndlb_fetch">Fetch</string>
     <string name="ndlb_in_library">In library</string>
-    <string name="ndlb_fetching">Fetching…</string>
     <string name="ndlb_fetch_done">Added</string>
     <string name="ndlb_discover_no_mbid">No MusicBrainz match for this artist — albums unavailable</string>
     <string name="ndlb_discover_unavailable">Discover albums unavailable (MusicBrainz is not answering) — tap to retry</string>
@@ -1123,6 +1122,7 @@
     <string name="ndlb_collab_title">Labels &amp; collabs</string>
 
     <!-- ndlb settings page -->
+    <string name="ndlb_remix_fetch_slow">Still fetching the variant in the background — it will appear in your library when it lands</string>
     <string name="ndlb_settings_title">Music requests &amp; Discover</string>
     <string name="ndlb_settings_open_title">Music requests &amp; Discover</string>
     <string name="ndlb_settings_open_summary">Bridge URL, gigs host, DJ set sources</string>

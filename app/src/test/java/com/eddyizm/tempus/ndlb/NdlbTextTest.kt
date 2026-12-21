@@ -143,4 +143,15 @@ class NdlbTextTest {
         // base+something with no artist at all cannot pass (the artist-free rule needs an exact base)
         assertFalse(NdlbText.remixMatches(null, "No Fun", "No Fun 2", null))
     }
+
+    /**
+     * Audit N7: a single-credit artist still admits "base + something" titles (that is the point —
+     * "For An Angel 2009" is a real variant), but the remainder must be a SEPARATE word. A glued
+     * title ("No Fun2") is a different song and is rejected.
+     */
+    @Test
+    fun remixAdmissionWantsAWordBoundaryAfterTheBaseTitle() {
+        assertFalse(NdlbText.remixMatches("Armin van Buuren", "No Fun", "No Fun2 (Live)", "Armin van Buuren"))
+        assertTrue(NdlbText.remixMatches("Armin van Buuren", "No Fun", "No Fun 2", "Armin van Buuren"))
+    }
 }

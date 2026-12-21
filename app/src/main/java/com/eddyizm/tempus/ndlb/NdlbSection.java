@@ -169,6 +169,9 @@ public final class NdlbSection {
         pageGen++;
         // and reads that were for the previous render are aborted, not left to time out
         NdlbApi.cancelPageReads();
+        // a sounding preview must not outlive the row that showed its pause glyph (audit N2): the
+        // rows below are wiped and re-built, so the old glyph is detached and nothing could stop it
+        previewer.stop();
         if (data != null && data.getArtist() != null) artistName = data.getArtist();
         if (data == null) {
             sector.setVisibility(View.GONE);
