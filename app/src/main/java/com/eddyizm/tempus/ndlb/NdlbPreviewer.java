@@ -45,6 +45,16 @@ public final class NdlbPreviewer {
      */
     private static final java.util.concurrent.atomic.AtomicLong PLAYBACK_EPOCH =
             new java.util.concurrent.atomic.AtomicLong();
+    /**
+     * True when a preview paused the APP's playback that was actually sounding; the player is
+     * started again when the preview ends or is stopped by hand (owner, 2026-12-21: "when the
+     * preview ends or is stopped the normal playback doesn't come back").
+     */
+    private static final java.util.concurrent.atomic.AtomicBoolean RESUME_AFTER_PREVIEW =
+            new java.util.concurrent.atomic.AtomicBoolean();
+    /** The activity a preview paused, so the resume goes through the same MediaBrowser. */
+    private static final java.util.concurrent.atomic.AtomicReference<Context> PAUSED_CTX =
+            new java.util.concurrent.atomic.AtomicReference<>();
 
     private final Context appContext;
     private MediaPlayer preview;
@@ -70,10 +80,19 @@ public final class NdlbPreviewer {
 
     /** Stop whatever is playing or preparing and put the row's grey play glyph back. */
     public void stop() {
-        stop(true);
+        stop(true, true);
     }
 
     private void stop(boolean restore) {
+        stop(restore, !restore);
+    }
+
+    /**
+     * @param restore put the row's play glyph back
+     * @param resume  give the app's own playback back when this was the last preview sounding
+     *                (false while another preview takes over: toggle() pauses the app right after)
+     */
+    private void stop(boolean restore, boolean resume) {
         epoch++;
         MediaPlayer old = preview;
         preview = null;
@@ -92,6 +111,9 @@ public final class NdlbPreviewer {
         }
         if (restore) now = null;
         ACTIVE.compareAndSet(this, null);
+        // The preview ended, errored, or was stopped by hand: the song that was playing before
+        // the preview started must come back. Never while another preview is still sounding.
+        if (resume && ACTIVE.get() == null) resumeAppPlaybackIfPaused();
     }
 
     /** The view is gone (fragment's onDestroyView): release the player and refuse later replies. */
@@ -156,11 +178,11 @@ public final class NdlbPreviewer {
         // One audio at a time, APP-WIDE: a preview sounding in ANOTHER screen (Discover rows while
         // the Remixes dialog opens over the player) is stopped here, its own glyph restored.
         NdlbPreviewer other = ACTIVE.get();
-        if (other != null && other != this) other.stop();
+        if (other != null && other != this) other.stop(true, false);
         if (now != null && now != action) {
             NdlbActions.previewPlay(appContext, now);
         }
-        stop(false);
+        stop(false, false);
         // Owner, 2026-12-19: the preview ran on top of the app's own playback -> two audio feeds.
         pauseAppPlayback(ctx);
         previewUrl = key != null ? key : url;
@@ -203,9 +225,17 @@ public final class NdlbPreviewer {
                         ((com.eddyizm.tempus.ui.activity.base.BaseActivity) ctx)
                                 .getMediaBrowserListenableFuture();
                 if (fut != null) {
+                    PAUSED_CTX.set(ctx);
                     fut.addListener(() -> {
                         try {
-                            if (fut.isDone()) fut.get().pause();
+                            if (!fut.isDone()) return;
+                            androidx.media3.session.MediaBrowser b = fut.get();
+                            // only a playback that was really sounding is ours to give back; if the
+                            // user had paused it, a preview must not start it afterwards.
+                            if (b.isPlaying()) {
+                                RESUME_AFTER_PREVIEW.set(true);
+                                b.pause();
+                            }
                         } catch (Exception ignored) {
                         }
                     }, com.google.common.util.concurrent.MoreExecutors.directExecutor());
@@ -213,6 +243,28 @@ public final class NdlbPreviewer {
             }
         } catch (Exception ignored) {
             // never block a preview on the player's state
+        }
+    }
+
+    /** Start the app's own playback again after a preview that paused it (main thread). */
+    private static void resumeAppPlaybackIfPaused() {
+        if (!RESUME_AFTER_PREVIEW.getAndSet(false)) return;
+        final Context ctx = PAUSED_CTX.get();
+        if (!(ctx instanceof com.eddyizm.tempus.ui.activity.base.BaseActivity)) return;
+        try {
+            com.google.common.util.concurrent.ListenableFuture<androidx.media3.session.MediaBrowser> fut =
+                    ((com.eddyizm.tempus.ui.activity.base.BaseActivity) ctx)
+                            .getMediaBrowserListenableFuture();
+            if (fut == null) return;
+            fut.addListener(() -> {
+                try {
+                    if (!fut.isDone()) return;
+                    androidx.media3.session.MediaBrowser b = fut.get();
+                    if (!b.isPlaying()) b.play();
+                } catch (Exception ignored) {
+                }
+            }, com.google.common.util.concurrent.MoreExecutors.directExecutor());
+        } catch (Exception ignored) {
         }
     }
 }
