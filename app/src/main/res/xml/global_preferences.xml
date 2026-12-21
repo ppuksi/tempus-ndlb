@@ -742,6 +742,5 @@
 
     <Preference
         app:key="ndlb_settings_open"
-        app:title="@string/ndlb_settings_open_title"
-        app:summary="@string/ndlb_settings_open_summary" />
+        app:title="@string/ndlb_settings_open_title" />
 </PreferenceScreen>

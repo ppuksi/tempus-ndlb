@@ -474,6 +474,7 @@ data class NdlbShow(
     val key: String? = null,
     val label: String? = null,
     val query: String? = null,
+    val user: Boolean? = null,
     val latest: NdlbShowLatest? = null,
     val ownedMax: Int? = null,
     val behind: Int? = null,
@@ -484,6 +485,8 @@ data class NdlbShows(
     val cached: Boolean? = null,
     /** true while the bridge is still fetching a cold /shows answer. */
     val pending: Boolean? = null,
+    /** Labels of built-in shows the owner dropped (POST /follow {"remove": ...}). */
+    val hidden: List<String>? = null,
 )
 
 data class NdlbDjSet(
@@ -571,4 +574,52 @@ data class NdlbRecentTrack(
 data class NdlbRecent(
     val albums: List<NdlbRecentAlbum>? = null,
     val tracks: List<NdlbRecentTrack>? = null,
+)
+
+/* ---------- gigs locations + weekly-show follow (gigs service / bridge) ---------- */
+
+/** One saved search location of `GET /gigs/locations`. */
+data class NdlbGigLocation(
+    val id: Int? = null,
+    val label: String? = null,
+    val lat: Double? = null,
+    val lon: Double? = null,
+)
+
+/** `GET /gigs/locations` — the service's home plus the saved search locations. */
+data class NdlbGigsLocations(
+    val home: NdlbGigsHome? = null,
+    val locations: List<NdlbGigLocation>? = null,
+)
+
+/** `POST /gigs/locations` → the added row plus the refreshed list. */
+data class NdlbGigsLocationAdd(
+    val added: NdlbGigLocation? = null,
+    val error: String? = null,
+    val locations: List<NdlbGigLocation>? = null,
+)
+
+/** One city-centre row of `GET /gigs/cities` (the "add a location" picker). */
+data class NdlbGigCity(
+    val name: String? = null,
+    val lat: Double? = null,
+    val lon: Double? = null,
+)
+
+data class NdlbGigsCities(
+    val cities: List<NdlbGigCity>? = null,
+)
+
+/** One followed weekly show of `POST /follow` → shows[]. */
+data class NdlbFollowShow(
+    val key: String? = null,
+    val label: String? = null,
+    val query: String? = null,
+)
+
+/** `POST /follow` → ok / error and the whole followed list. */
+data class NdlbFollowResult(
+    val ok: Boolean? = null,
+    val error: String? = null,
+    val shows: List<NdlbFollowShow>? = null,
 )

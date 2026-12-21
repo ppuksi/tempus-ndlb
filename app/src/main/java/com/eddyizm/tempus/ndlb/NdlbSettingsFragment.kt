@@ -95,6 +95,239 @@ class NdlbSettingsFragment : PreferenceFragmentCompat() {
                 true
             }
         }
+
+        findPreference<Preference>("ndlb_gigs_locations")?.apply {
+            setOnPreferenceClickListener {
+                openGigsLocations()
+                true
+            }
+        }
+
+        findPreference<Preference>("ndlb_shows_follow")?.apply {
+            setOnPreferenceClickListener {
+                openWeeklyShows()
+                true
+            }
+        }
+    }
+
+    private fun toast(msg: String) {
+        val ctx = context ?: return
+        android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    /* ---------- gigs locations: GET/POST/DELETE <gigs>/gigs/locations ---------- */
+
+    private fun openGigsLocations() {
+        val app = (context ?: return).applicationContext
+        io.execute {
+            val out = NdlbApi.gigsLocations(app)
+            main.post { if (isAdded) showGigsLocations(out) }
+        }
+    }
+
+    private fun showGigsLocations(out: NdlbOutcome<NdlbGigsLocations>) {
+        val ctx = context ?: return
+        val payload = (out as? NdlbOutcome.Ok<NdlbGigsLocations>)?.value
+        if (payload == null) {
+            toast(getString(R.string.ndlb_gigs_loc_unavailable, NdlbUi.describe(out, "gigs service")))
+            return
+        }
+        val locs = payload.locations.orEmpty()
+        val labels = ArrayList<String>()
+        val ids = ArrayList<String>()
+        val home = payload.home?.label.orEmpty()
+        labels.add(if (home.isBlank()) getString(R.string.ndlb_gigs_loc_home_plain)
+                   else getString(R.string.ndlb_gigs_loc_home, home))
+        ids.add("")                       // "" = the service's home
+        for (l in locs) {
+            labels.add(l.label ?: "")
+            ids.add(l.id?.toString() ?: "")
+        }
+        val cur = NdlbSettings.gigsLoc(ctx) ?: ""
+        val checked = ids.indexOf(cur).let { if (it < 0) 0 else it }
+        val builder = AlertDialog.Builder(ctx)
+            .setTitle(R.string.ndlb_gigs_loc_dialog)
+            .setSingleChoiceItems(labels.toTypedArray(), checked) { d, which ->
+                NdlbSettings.setGigsLoc(ctx, ids[which], labels[which])
+                d.dismiss()
+                bindSummaries()
+            }
+            .setNeutralButton(R.string.ndlb_gigs_loc_add) { _, _ -> openCityPicker() }
+            .setPositiveButton(android.R.string.ok, null)
+        if (locs.isNotEmpty()) {
+            builder.setNegativeButton(R.string.ndlb_gigs_loc_remove) { _, _ -> openRemoveLocation(locs) }
+        }
+        builder.show()
+    }
+
+    private fun openCityPicker() {
+        val app = (context ?: return).applicationContext
+        io.execute {
+            val out = NdlbApi.gigsCities(app)
+            main.post { if (isAdded) showCityPicker(out) }
+        }
+    }
+
+    private fun showCityPicker(out: NdlbOutcome<NdlbGigsCities>) {
+        val ctx = context ?: return
+        val cities = (out as? NdlbOutcome.Ok<NdlbGigsCities>)?.value?.cities.orEmpty()
+            .filter { !it.name.isNullOrBlank() }
+        if (cities.isEmpty()) {
+            toast(getString(R.string.ndlb_gigs_loc_unavailable, NdlbUi.describe(out, "gigs service")))
+            return
+        }
+        AlertDialog.Builder(ctx)
+            .setTitle(R.string.ndlb_gigs_loc_pick_city)
+            .setItems(cities.map { it.name ?: "" }.toTypedArray()) { _, which ->
+                val c = cities[which]
+                addLocation(c.name ?: "", c.lat ?: 0.0, c.lon ?: 0.0)
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun addLocation(label: String, lat: Double, lon: Double) {
+        val app = (context ?: return).applicationContext
+        io.execute {
+            val out = NdlbApi.gigsLocationAdd(app, label, lat, lon)
+            main.post {
+                if (!isAdded) return@post
+                val res = (out as? NdlbOutcome.Ok<NdlbGigsLocationAdd>)?.value
+                val added = res?.added
+                if (added == null) {
+                    toast(getString(R.string.ndlb_gigs_loc_failed, NdlbUi.describe(out, "gigs service")))
+                    return@post
+                }
+                // pick the new location right away: that is what the user added it for
+                NdlbSettings.setGigsLoc(app, added.id?.toString(), added.label)
+                bindSummaries()
+                openGigsLocations()
+            }
+        }
+    }
+
+    private fun openRemoveLocation(locs: List<NdlbGigLocation>) {
+        val ctx = context ?: return
+        if (locs.isEmpty()) return
+        AlertDialog.Builder(ctx)
+            .setTitle(R.string.ndlb_gigs_loc_remove_title)
+            .setItems(locs.map { it.label ?: "" }.toTypedArray()) { _, which ->
+                val l = locs[which]
+                val id = l.id ?: return@setItems
+                val app = ctx.applicationContext
+                io.execute {
+                    val out = NdlbApi.gigsLocationDelete(app, id)
+                    main.post {
+                        if (!isAdded) return@post
+                        if (out !is NdlbOutcome.Ok) {
+                            toast(getString(R.string.ndlb_gigs_loc_failed,
+                                NdlbUi.describe(out, "gigs service")))
+                            return@post
+                        }
+                        if (NdlbSettings.gigsLoc(app) == id.toString()) {
+                            NdlbSettings.setGigsLoc(app, null, null)
+                        }
+                        toast(getString(R.string.ndlb_gigs_loc_deleted, l.label ?: ""))
+                        bindSummaries()
+                        openGigsLocations()
+                    }
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /* ---------- weekly shows: GET /shows + POST /follow (add or drop) ---------- */
+
+    private fun openWeeklyShows() {
+        val app = (context ?: return).applicationContext
+        io.execute {
+            val out = NdlbApi.shows(app, false)
+            main.post { if (isAdded) showWeeklyShows(out) }
+        }
+    }
+
+    private fun showWeeklyShows(out: NdlbOutcome<NdlbShows>) {
+        val ctx = context ?: return
+        val shows = (out as? NdlbOutcome.Ok<NdlbShows>)?.value
+        val items = shows?.items.orEmpty()
+        val hidden = shows?.hidden.orEmpty()
+        val labels = ArrayList<String>()
+        for (s in items) labels.add(s.label ?: "")
+        for (h in hidden) labels.add("$h  (dropped — tap to follow again)")
+        val builder = AlertDialog.Builder(ctx)
+            .setTitle(R.string.ndlb_shows_dialog)
+            .setNeutralButton(R.string.ndlb_shows_add) { _, _ -> promptAddShow() }
+            .setPositiveButton(android.R.string.ok, null)
+        if (labels.isEmpty()) {
+            builder.setMessage(
+                if (shows?.pending == true) R.string.ndlb_shows_pending
+                else R.string.ndlb_shows_none
+            )
+        } else {
+            builder.setItems(labels.toTypedArray()) { _, which ->
+                if (which < items.size) {
+                    val label = items[which].label ?: ""
+                    if (label.isNotBlank()) confirmDropShow(label)
+                } else {
+                    // a dropped show: tapping it follows it again (POST /follow {label})
+                    val label = hidden[which - items.size]
+                    if (label.isNotBlank()) confirmFollowShow(label)
+                }
+            }
+        }
+        builder.show()
+    }
+
+    private fun confirmDropShow(label: String) {
+        val ctx = context ?: return
+        AlertDialog.Builder(ctx)
+            .setTitle(getString(R.string.ndlb_shows_drop, label))
+            .setPositiveButton(android.R.string.ok) { _, _ -> followPost(label, remove = true) }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun confirmFollowShow(label: String) {
+        val ctx = context ?: return
+        AlertDialog.Builder(ctx)
+            .setTitle(getString(R.string.ndlb_shows_follow_again, label))
+            .setPositiveButton(android.R.string.ok) { _, _ -> followPost(label, remove = false) }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun promptAddShow() {
+        val ctx = context ?: return
+        val input = android.widget.EditText(ctx)
+        input.hint = getString(R.string.ndlb_shows_add_hint)
+        AlertDialog.Builder(ctx)
+            .setTitle(R.string.ndlb_shows_add)
+            .setView(input)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val label = input.text?.toString()?.trim().orEmpty()
+                if (label.isNotEmpty()) followPost(label, remove = false)
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun followPost(label: String, remove: Boolean) {
+        val app = (context ?: return).applicationContext
+        io.execute {
+            val out = if (remove) NdlbApi.unfollowShow(app, label) else NdlbApi.followShow(app, label)
+            main.post {
+                if (!isAdded) return@post
+                val res = (out as? NdlbOutcome.Ok<NdlbFollowResult>)?.value
+                if (res?.ok != true) {
+                    toast(getString(R.string.ndlb_shows_failed, NdlbUi.describe(out, "bridge")))
+                    return@post
+                }
+                bindSummaries()
+                openWeeklyShows()
+            }
+        }
     }
 
     override fun onResume() {
@@ -125,6 +358,8 @@ class NdlbSettingsFragment : PreferenceFragmentCompat() {
             }
         findPreference<Preference>("ndlb_mix_bag_info")?.summary =
             NdlbSettings.mixBag(app).ifBlank { getString(R.string.ndlb_settings_bag_default) }
+        findPreference<Preference>("ndlb_gigs_locations")?.summary =
+            NdlbSettings.gigsLocLabel(app) ?: getString(R.string.ndlb_gigs_loc_summary)
         findPreference<Preference>("ndlb_version")?.summary = BuildConfig.VERSION_NAME
     }
 

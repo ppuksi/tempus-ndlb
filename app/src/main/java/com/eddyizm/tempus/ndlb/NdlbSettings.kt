@@ -18,6 +18,8 @@ object NdlbSettings {
     const val KEY_BASE_URL = "ndlb_base_url"
     const val KEY_TOKEN = "ndlb_token"
     const val KEY_GIGS_URL = "ndlb_gigs_url"
+    const val KEY_GIGS_LOC = "ndlb_gigs_loc"
+    const val KEY_GIGS_LOC_LABEL = "ndlb_gigs_loc_label"
     const val KEY_MIX_SOURCE = "ndlb_mix_source"
     const val KEY_MIX_BAG = "ndlb_mix_bag"
     const val KEY_MIX_PER_SOURCE = "ndlb_mix_persource"
@@ -38,6 +40,24 @@ object NdlbSettings {
 
     fun setGigsUrl(context: Context, value: String?) {
         prefs(context).edit { putString(KEY_GIGS_URL, value?.trim().orEmpty()) }
+    }
+
+    /**
+     * Saved gigs search location id (`GET /gigs/locations` → locations[].id); null/blank = the
+     * gigs service's configured home. The id is a service-side row, so switching device keeps it.
+     */
+    fun gigsLoc(context: Context): String? =
+        prefs(context).getString(KEY_GIGS_LOC, null)?.trim()?.ifBlank { null }
+
+    /** The label of the chosen location, for the settings summary (never a network call). */
+    fun gigsLocLabel(context: Context): String? =
+        prefs(context).getString(KEY_GIGS_LOC_LABEL, null)?.trim()?.ifBlank { null }
+
+    fun setGigsLoc(context: Context, value: String?, label: String? = null) {
+        prefs(context).edit {
+            putString(KEY_GIGS_LOC, value?.trim().orEmpty())
+            putString(KEY_GIGS_LOC_LABEL, label?.trim().orEmpty())
+        }
     }
 
     fun token(context: Context): String? =

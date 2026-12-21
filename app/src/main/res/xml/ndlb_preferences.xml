@@ -33,6 +33,13 @@
             app:singleLineTitle="false"
             android:singleLine="true"
             app:defaultValue="" />
+
+        <!-- Saved search locations live on the gigs service (/gigs/locations); this picks one. -->
+        <Preference
+            app:key="ndlb_gigs_locations"
+            app:title="@string/ndlb_gigs_loc_title"
+            app:summary="@string/ndlb_gigs_loc_summary"
+            app:persistent="false" />
     </PreferenceCategory>
 
     <PreferenceCategory app:title="@string/ndlb_settings_mixes_category">
@@ -52,6 +59,13 @@
         <Preference
             app:key="ndlb_mix_bag_info"
             app:title="@string/ndlb_settings_bag_title"
+            app:persistent="false" />
+
+        <!-- Weekly shows the DJ Sets tab tracks (bridge /shows; POST /follow adds or drops one). -->
+        <Preference
+            app:key="ndlb_shows_follow"
+            app:title="@string/ndlb_shows_title"
+            app:summary="@string/ndlb_shows_summary"
             app:persistent="false" />
     </PreferenceCategory>
 

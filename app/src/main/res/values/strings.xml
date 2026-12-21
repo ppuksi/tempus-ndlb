@@ -1124,8 +1124,7 @@
     <!-- ndlb settings page -->
     <string name="ndlb_remix_fetch_slow">Still fetching the variant in the background — it will appear in your library when it lands</string>
     <string name="ndlb_settings_title">Music requests &amp; Discover</string>
-    <string name="ndlb_settings_open_title">Music requests &amp; Discover</string>
-    <string name="ndlb_settings_open_summary">Bridge URL, gigs host, DJ set sources</string>
+    <string name="ndlb_settings_open_title">ndlb</string>
     <string name="ndlb_settings_bridge_category">Bridge</string>
     <string name="ndlb_settings_gigs_category">Gigs &amp; Festivals</string>
     <string name="ndlb_settings_mixes_category">DJ sets &amp; mixes</string>
@@ -1147,5 +1146,58 @@
     <string name="ndlb_settings_bag_title">Mixed bag engines</string>
     <string name="ndlb_settings_bag_default">all engines (bridge default)</string>
     <string name="ndlb_settings_version_title">Bridge client</string>
+
+    <!-- Downloads: 4 sub-tabs (Bridge / Tracks / Albums / DJ sets) -->
+    <string name="ndlb_dl_tab_bridge">Bridge</string>
+    <string name="ndlb_dl_tab_tracks">Tracks</string>
+    <string name="ndlb_dl_tab_albums">Albums</string>
+    <string name="ndlb_dl_tab_djsets">DJ sets</string>
+    <string name="ndlb_dl_albums_title">Latest albums</string>
+    <string name="ndlb_dl_albums_none">No recent albums from the bridge.</string>
+    <string name="ndlb_dl_djsets_title">Latest DJ sets</string>
+    <string name="ndlb_dl_djsets_none">No DJ sets in the library yet.</string>
+
+    <!-- Gigs locations (gigs service /gigs/locations) -->
+    <string name="ndlb_gigs_loc_title">Gigs locations</string>
+    <string name="ndlb_gigs_loc_summary">Where the Gigs &amp; Festivals tab searches from</string>
+    <string name="ndlb_gigs_loc_dialog">Search location</string>
+    <string name="ndlb_gigs_loc_home">Home — %1$s</string>
+    <string name="ndlb_gigs_loc_home_plain">Home</string>
+    <string name="ndlb_gigs_loc_add">Add</string>
+    <string name="ndlb_gigs_loc_remove">Remove</string>
+    <string name="ndlb_gigs_loc_pick_city">Add a location</string>
+    <string name="ndlb_gigs_loc_remove_title">Remove a location</string>
+    <string name="ndlb_gigs_loc_failed">Location not saved: %1$s</string>
+    <string name="ndlb_gigs_loc_deleted">%1$s removed</string>
+    <string name="ndlb_gigs_loc_unavailable">Gigs service unavailable: %1$s</string>
+
+    <!-- Weekly shows (bridge /follow) -->
+    <string name="ndlb_shows_title">Weekly shows</string>
+    <string name="ndlb_shows_summary">Follow or drop the weekly shows the DJ Sets tab tracks</string>
+    <string name="ndlb_shows_dialog">Weekly shows</string>
+    <string name="ndlb_shows_add">Add show</string>
+    <string name="ndlb_shows_add_hint">Show name (e.g. Essential Mix)</string>
+    <string name="ndlb_shows_drop">Drop %1$s?</string>
+    <string name="ndlb_shows_follow_again">Follow %1$s again?</string>
+    <string name="ndlb_shows_tap_to_drop">tap a show to drop it</string>
+    <string name="ndlb_shows_failed">Show not saved: %1$s</string>
+    <string name="ndlb_shows_none">No weekly shows tracked yet.</string>
+    <string name="ndlb_shows_pending">The bridge is checking the weekly shows in the background — open this again in a minute.</string>
+
+    <!-- DJ sets page expansion + gigs rail -->
+    <string name="ndlb_djsets_stats">%1$d sets · %2$s hours · %3$d artists</string>
+    <string name="ndlb_djsets_pick">Set of the day</string>
+    <string name="ndlb_djsets_filter_hint">Filter sets (artist, show, year)…</string>
+    <string name="ndlb_djsets_sort_year">Newest</string>
+    <string name="ndlb_djsets_sort_long">Longest</string>
+    <string name="ndlb_djsets_sort_name">A–Z</string>
+    <string name="ndlb_djsets_sort_artist">Artist</string>
+    <string name="ndlb_djsets_cat_all">All</string>
+    <string name="ndlb_djsets_cat_radio">Radio shows</string>
+    <string name="ndlb_djsets_cat_live">Live sets</string>
+    <string name="ndlb_djsets_cat_other">Other</string>
+    <string name="ndlb_djsets_none_filter">Nothing matches that filter.</string>
+    <string name="ndlb_gigs_rail_title">Gigs &amp; Festivals</string>
+    <string name="ndlb_gigs_rail_none">No gigs or festivals near %1$s in the next months.</string>
 
 </resources>
