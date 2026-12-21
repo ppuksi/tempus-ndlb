@@ -6,7 +6,7 @@ with the ndlb tabs added on top of the bridge: Discover, Top Lists, DJ Sets, Gig
 - Upstream base: `v4.34.0`
 - Branch: `ndlb` (49 commits, 35 files, +7,565 lines for the source change, `ndlb-tempus.patch`,
   i.e. `git diff v4.34.0..80b0e435`; the docs commit on top adds this README, FORK-NOTES,
-  `docs/screenshots/` and the patch file itself)
+  `FORK-CHANGELOG.md`, `docs/screenshots/` and the patch file itself)
 - Licence: GPL-3.0 (upstream's licence, kept)
 
 ## What this fork adds
@@ -84,10 +84,20 @@ wrapper (9.8.0) fetches itself. Upstream flavors apply unchanged.
 ./gradlew :app:testTempusDebugUnitTest --tests "com.eddyizm.tempus.ndlb.*"   # 48 unit tests
 ```
 
-`scripts/build.sh` in this repo wraps the build and copies a versioned APK to `dist/`.
-See `docs/BUILD.md` for the toolchain detail (SDK/JDK paths, flavor facts, the API 37 trap).
+Installable builds are attached to the Releases of this repo (debug-signed, like upstream's
+prerelease builds).
 
-Installable builds are attached to Releases of this repo.
+## Versioning and changelog
+
+- `versionName` is the upstream base plus the fork suffix: **`4.34.0-ndlb.51`** = upstream v4.34.0,
+  fork build 51. `versionCode` stays upstream's, so a fork build installs over the same upstream
+  build and back.
+- Every public cut is a tag/release `ndlb.N` (e.g. `ndlb.51`) carrying its APK; the release notes
+  name the APK, its sha256 and the test count.
+- **`FORK-CHANGELOG.md`** lists what each fork build changed. Upstream's `CHANGELOG.md` is
+  untouched and still describes upstream's own releases.
+- The whole source delta against the pinned upstream tag is `ndlb-tempus.patch`; `FORK-NOTES.md`
+  names the exact commit range and the rebase recipe.
 
 ## Reporting
 
