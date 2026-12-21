@@ -549,6 +549,8 @@ data class NdlbRecentAlbum(
     val title: String? = null,
     val artist: String? = null,
     val artistId: String? = null,
+    /** cover art id from the bridge (`al-...`) - the grid used to pass albumId and had no art field */
+    val cover: String? = null,
     val songCount: Int? = null,
     val duration: Long? = null,
     val year: Int? = null,
@@ -563,6 +565,7 @@ data class NdlbRecentAlbum(
  */
 data class NdlbRecentTrack(
     val songId: String? = null,
+    val cover: String? = null,
     val title: String? = null,
     val artist: String? = null,
     val album: String? = null,

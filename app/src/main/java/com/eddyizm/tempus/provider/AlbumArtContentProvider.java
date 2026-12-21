@@ -83,18 +83,22 @@ public class AlbumArtContentProvider extends ContentProvider {
                 artworkUrl = CustomGlideRequest.createUrl(albumId, Preferences.getImageSize());
             }
 
+            // Plain HTTP fetch into a disk cache, NOT a nested Glide request. openFile() used to
+            // call Glide.with(context).asFile().load(url).submit().get() synchronously, and it is
+            // reached FROM Glide's own source threads (LocalUriFetcher for the content:// URI), so
+            // all four source threads parked there forever: a thread dump showed
+            // glide-source-thread-0..3 waiting in RequestFutureTarget.get() at this file. Every
+            // cover routed through the provider stayed blank (owner, 2026-12-21).
             try {
-                var fileRequest = Glide.with(context)
-                        .asFile()
-                        .load(artworkUrl)
-                        .diskCacheStrategy(DiskCacheStrategy.DATA);
-                if (Preferences.isDataSavingMode()) {
-                    fileRequest = fileRequest.onlyRetrieveFromCache(true);
-                }
-                file = fileRequest.submit().get();
-            } catch (Exception e) {
-                throw new FileNotFoundException("Failed to load image for " + uri + ": " + e.getMessage());
+            file = fetchToCache(context, artworkUrl);
+            if (file == null) {
+                throw new FileNotFoundException("Not cached (data saving mode): " + uri);
             }
+        } catch (FileNotFoundException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new FileNotFoundException("Failed to load image for " + uri + ": " + e.getMessage());
+        }
         }
 
         if (file == null || !file.exists()) {
@@ -102,6 +106,70 @@ public class AlbumArtContentProvider extends ContentProvider {
         }
 
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
+    }
+
+    /**
+     * GET a cover URL into {@code cacheDir/albumart/<sha1>} and return the file.
+     *
+     * Deliberately NOT Glide: this method runs inside the provider's openFile, which Glide itself
+     * calls from its source threads, so a nested Glide request deadlocks the pool (see openFile).
+     * Data saving mode serves only what is already cached (null when missing).
+     */
+    @Nullable
+    private static File fetchToCache(Context context, String url) throws Exception {
+        File dir = new File(context.getCacheDir(), "albumart");
+        if (!dir.exists() && !dir.mkdirs()) {
+            throw new IllegalStateException("cannot create " + dir);
+        }
+        String key = sha1(url);
+        File out = new File(dir, key);
+        if (out.exists() && out.length() > 0) {
+            return out;
+        }
+        if (Preferences.isDataSavingMode()) {
+            return null;
+        }
+        java.net.HttpURLConnection conn =
+                (java.net.HttpURLConnection) java.net.URI.create(url).toURL().openConnection();
+        conn.setConnectTimeout(15000);
+        conn.setReadTimeout(30000);
+        conn.setRequestProperty("User-Agent", "Tempus/1.0");
+        try {
+            int code = conn.getResponseCode();
+            if (code != 200) {
+                throw new IllegalStateException("HTTP " + code);
+            }
+            File tmp = new File(dir, key + "." + System.nanoTime() + ".tmp");
+            try (java.io.InputStream in = conn.getInputStream();
+                 java.io.FileOutputStream fos = new java.io.FileOutputStream(tmp)) {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    fos.write(buf, 0, n);
+                }
+            }
+            if (!tmp.renameTo(out)) {
+                tmp.delete();
+                throw new IllegalStateException("cache rename failed");
+            }
+            return out;
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    private static String sha1(String s) {
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-1");
+            byte[] digest = md.digest(s.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            for (byte b : digest) {
+                sb.append(String.format("%02x", b));
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return Integer.toHexString(s.hashCode());
+        }
     }
 
     @Override

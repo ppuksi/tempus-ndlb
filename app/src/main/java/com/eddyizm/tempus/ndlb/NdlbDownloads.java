@@ -300,7 +300,10 @@ public final class NdlbDownloads {
                     String sub = ra.getArtist() == null ? "" : credits(ra.getArtist());
                     final String albumId = ra.getAlbumId();
                     final String albumLabel = ra.getTitle() == null ? "" : ra.getTitle();
-                    grid.addView(cell(ctx, ra.getAlbumId(), albumLabel, sub,
+                    // the bridge now carries `cover`; fall back to the album id, which Navidrome's
+                    // getCoverArt also answers (owner, 2026-12-21: grid squares were blank)
+                    String coverId = TextUtils.isEmpty(ra.getCover()) ? albumId : ra.getCover();
+                    grid.addView(cell(ctx, coverId, albumLabel, sub,
                             v -> openAlbum(ctx, albumId, albumLabel)));
                 }
                 box.addView(grid);
@@ -343,14 +346,17 @@ public final class NdlbDownloads {
                 GridLayout grid = grid(ctx);
                 int shown = 0;
                 for (NdlbDjSet d : sorted) {
-                    if (d == null || TextUtils.isEmpty(d.getCover())) continue;
+                    if (d == null) continue;
                     if (shown++ >= GRID_CAP) break;
+                    // a DJ-set album usually has no embedded art: pass the album id so Navidrome
+                    // serves its placeholder instead of the whole row being dropped (2026-12-21)
+                    String coverId = TextUtils.isEmpty(d.getCover()) ? d.getAlbumId() : d.getCover();
                     String name = d.getName() == null ? "" : d.getName();
                     String sub = (d.getArtist() == null ? "" : d.getArtist())
                             + (d.getYear() != null && d.getYear() > 0 ? " · " + d.getYear() : "");
                     final String albumId = d.getAlbumId();
                     final String artist = d.getArtist() == null ? "" : d.getArtist();
-                    grid.addView(cell(ctx, d.getCover(), name, sub, v -> {
+                    grid.addView(cell(ctx, coverId, name, sub, v -> {
                         if (!TextUtils.isEmpty(albumId)) openAlbum(ctx, albumId, name);
                         else NdlbPlay.play(ctx, artist, name);
                     }));
@@ -385,9 +391,7 @@ public final class NdlbDownloads {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, 100)));
         iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
         if (!TextUtils.isEmpty(coverId)) {
-            String src = coverId.startsWith("http") ? coverId
-                    : AlbumArtContentProvider.contentUri(coverId).toString();
-            Glide.with(ctx).load(src).into(iv);
+            NdlbImages.load(ctx, iv, coverId);
         }
         cell.addView(iv);
 

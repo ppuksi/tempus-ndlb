@@ -360,14 +360,9 @@ public final class NdlbDiscoverFragment extends Fragment {
         iv.setLayoutParams(lp);
         iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
         if (!TextUtils.isEmpty(url)) {
-            String src = url;
-            if (!src.startsWith("http")) {
-                // Library cover ids ("al-…", "ar-…") are not URLs: the app's own cover-art provider
-                // serves them. Plain Glide.load(id) failed into the song placeholder, which read as
-                // an odd note glyph in front of some DJ-set rows (owner, 2026-12-21).
-                src = com.eddyizm.tempus.provider.AlbumArtContentProvider.contentUri(url).toString();
-            }
-            Glide.with(ctx).load(src).into(iv);
+            // Direct load: the content provider runs a nested Glide request inside openFile and
+            // deadlocks Glide's source pool (owner, 2026-12-21: covers blank across the app).
+            NdlbImages.load(ctx, iv, url);
         }
         return iv;
     }
