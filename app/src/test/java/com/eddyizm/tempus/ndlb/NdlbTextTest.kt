@@ -104,4 +104,43 @@ class NdlbTextTest {
         assertEquals("", NdlbText.primaryCredit(null))
         assertEquals("", NdlbText.primaryCredit("   "))
     }
+
+    @Test
+    fun remixAdmissionTakesTheSameBaseTitleWhateverTheRemixer() {
+        assertTrue(NdlbText.remixMatches("Armin van Buuren; Avalan", "Sucker For Love",
+            "Sucker For Love (No Class Remix)", "Armin van Buuren"))
+        assertTrue(NdlbText.remixMatches("Armin van Buuren", "No Fun",
+            "No Fun (Öwnboss Extended Remix)", "Armin van Buuren & The Stickmen Project"))
+    }
+
+    @Test
+    fun remixAdmissionRejectsOtherSongsThatMerelyShareTheWords() {
+        assertFalse(NdlbText.remixMatches("Above & Beyond", "Sun & Moon",
+            "Dream for an Angel with Buddha Love", "Atlas Archer"))
+        assertFalse(NdlbText.remixMatches("Armin van Buuren; Avalan", "Sucker For Love",
+            "Some Other Song", "Armin van Buuren"))
+        assertFalse(NdlbText.remixMatches("Armin van Buuren", "No Fun",
+            "No Fun 2", "Someone Else"))
+    }
+
+    /**
+     * The audit M1 case: the SEARCH runs on the primary credit, the admission rule on the FULL
+     * credit line. A "base plus something" title by the primary artist alone must NOT pass when the
+     * track's full credit names a featured artist.
+     */
+    @Test
+    fun remixAdmissionForBasePlusSomethingNeedsTheFullCredit() {
+        assertTrue(NdlbText.remixMatches("Paul van Dyk", "For An Angel",
+            "For An Angel 2009 (PvD Remix Edit)", "Paul van Dyk"))
+        assertFalse(NdlbText.remixMatches("Armin van Buuren; Avalan", "Sucker For Love",
+            "Sucker For Love 2000", "Armin van Buuren"))
+    }
+
+    @Test
+    fun remixAdmissionNeedsATitleOnBothSides() {
+        assertFalse(NdlbText.remixMatches("Armin van Buuren", "", "No Fun (Remix)", "Armin van Buuren"))
+        assertFalse(NdlbText.remixMatches("Armin van Buuren", "No Fun", null, "Armin van Buuren"))
+        // base+something with no artist at all cannot pass (the artist-free rule needs an exact base)
+        assertFalse(NdlbText.remixMatches(null, "No Fun", "No Fun 2", null))
+    }
 }

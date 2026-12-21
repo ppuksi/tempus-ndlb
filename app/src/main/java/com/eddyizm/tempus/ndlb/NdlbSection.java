@@ -537,6 +537,9 @@ public final class NdlbSection {
         if (TextUtils.isEmpty(title)) return;
         final String artist = artistNameOf();
         final int gen = pageGen;
+        // The app's own playback is about to start: silence any sounding 30 s preview (audit H2).
+        previewer.stop();
+        NdlbPreviewer.stopActive();
         EXECUTOR.execute(() -> {
             Child found = null;
             // Navidrome can take a moment to index a freshly fetched file: retry ~1.6 s before
@@ -883,8 +886,9 @@ public final class NdlbSection {
                     toast(context.getString(R.string.ndlb_request_failed,
                             job.getError() != null ? job.getError() : st));
                 } else {
-                    action.setText(st.isEmpty() ? context.getString(R.string.ndlb_fetching)
-                            : (st.substring(0, 1).toUpperCase() + st.substring(1) + "…"));
+                    // glyph-only, like every other fetch site (audit M2: the status word grew a
+                    // text label on top of the download icon)
+                    NdlbActions.fetching(context, action);
                     pollJob(jobId, song, action, titleView, attempt + 1);
                 }
             });

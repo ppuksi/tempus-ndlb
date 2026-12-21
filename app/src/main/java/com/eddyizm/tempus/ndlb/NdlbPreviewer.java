@@ -11,33 +11,53 @@ import android.widget.TextView;
 import com.eddyizm.tempus.R;
 
 /**
- * The 30 s Deezer preview: ONE audio at a time, a grey play/pause toggle on the row, and the app's
- * own playback paused while it sounds.
+ * The 30 s Deezer preview: ONE audio at a time in the WHOLE app, a grey play/pause toggle on the
+ * row, and the app's own playback paused while it sounds.
  *
- * Shared by the Discover tab and the artist page (both show /top-songs rows), so the two cannot
- * drift apart the way a copied helper did on this fork before. The rules it encodes (all learned
- * the hard way):
+ * Shared by the Discover tab, the artist page and the Remixes dialog (three row sites that each
+ * build their own instance), so the rules live here and "one audio" is enforced by a process-wide
+ * owner (ACTIVE) rather than per instance:
  *  - the player is claimed BEFORE prepareAsync(): a field assigned inside onPrepared cannot stop a
  *    still-preparing first player, so a second tap used to start a second audio it could not track;
- *  - a tap on another row restores the previous row's glyph first;
- *  - the app's media session is paused in both directions (preview over playback = two tracks);
+ *  - starting a preview stops whichever OTHER previewer is sounding (audit H1, 2026-12-21: the
+ *    Discover rows kept sounding while the Remixes dialog started its own);
+ *  - the app's media session is paused in both directions: here before a preview starts, and from
+ *    the player's own onIsPlayingChanged (PlayerControllerFragment) plus every ndlb play path
+ *    (`stopActive()`), so pressing Play anywhere silences a sounding preview (audit H2);
  *  - a payload's signed preview URL expires in ~15 min, so a fresh one is minted per play from
- *    `GET /preview?deezerId=` and the embedded URL is only the fallback;
+ *    `GET /preview?deezerId=` and the embedded URL is only the fallback for a real answer;
+ *  - a CANCELLED fresh-preview read (the page moved on -> `NdlbOutcome.local("superseded")`) aborts
+ *    instead of falling back: the row is gone and its glyph detached, so the old code played a
+ *    phantom preview nobody could stop (audit H3);
  *  - release() on the view's destruction releases whatever is left.
  */
 public final class NdlbPreviewer {
     private static final java.util.concurrent.ExecutorService IO =
             java.util.concurrent.Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    /** The previewer that currently owns the audio path (null when silent). */
+    private static final java.util.concurrent.atomic.AtomicReference<NdlbPreviewer> ACTIVE =
+            new java.util.concurrent.atomic.AtomicReference<>();
 
     private final Context appContext;
     private MediaPlayer preview;
     private String previewUrl;
     private TextView now;
+    /** Bumped by stop()/release(): an in-flight fresh-preview reply for an older epoch is dropped. */
+    private volatile int epoch;
     private volatile boolean released;
 
     public NdlbPreviewer(Context ctx) {
         this.appContext = ctx.getApplicationContext();
+    }
+
+    /**
+     * Stop whichever preview is sounding, from anywhere the app's own playback is (re)starting.
+     * Safe from any thread: the view work hops to the main looper.
+     */
+    public static void stopActive() {
+        final NdlbPreviewer a = ACTIVE.get();
+        if (a != null) MAIN.post(a::stop);
     }
 
     /** Stop whatever is playing or preparing and put the row's grey play glyph back. */
@@ -46,6 +66,7 @@ public final class NdlbPreviewer {
     }
 
     private void stop(boolean restore) {
+        epoch++;
         MediaPlayer old = preview;
         preview = null;
         previewUrl = null;
@@ -62,6 +83,7 @@ public final class NdlbPreviewer {
             NdlbActions.previewPlay(appContext, now);
         }
         if (restore) now = null;
+        ACTIVE.compareAndSet(this, null);
     }
 
     /** The view is gone (fragment's onDestroyView): release the player and refuse later replies. */
@@ -85,11 +107,19 @@ public final class NdlbPreviewer {
             stop();
             return;
         }
+        final int want = epoch;
         action.setAlpha(0.4f);
         IO.execute(() -> {
             final NdlbOutcome<NdlbPreview> out = NdlbApi.INSTANCE.freshPreview(appContext, dz);
             MAIN.post(() -> {
-                if (released) return;
+                if (released || want != epoch) return;   // the page moved on: drop the reply
+                if (out instanceof NdlbOutcome.Failed
+                        && "superseded".equals(((NdlbOutcome.Failed) out).getMessage())) {
+                    // cancelled by cancelPageReads(): do NOT fall back to the (expiring) embedded
+                    // URL on a row we no longer own — that was a phantom preview (audit H3).
+                    NdlbActions.previewPlay(appContext, action);
+                    return;
+                }
                 NdlbPreview pv = null;
                 if (out instanceof NdlbOutcome.Ok) pv = ((NdlbOutcome.Ok<NdlbPreview>) out).getValue();
                 String url = pv != null && !TextUtils.isEmpty(pv.getPreview()) ? pv.getPreview() : emb;
@@ -108,6 +138,10 @@ public final class NdlbPreviewer {
             stop();
             return;
         }
+        // One audio at a time, APP-WIDE: a preview sounding in ANOTHER screen (Discover rows while
+        // the Remixes dialog opens over the player) is stopped here, its own glyph restored.
+        NdlbPreviewer other = ACTIVE.get();
+        if (other != null && other != this) other.stop();
         if (now != null && now != action) {
             NdlbActions.previewPlay(appContext, now);
         }
@@ -116,6 +150,7 @@ public final class NdlbPreviewer {
         pauseAppPlayback(ctx);
         previewUrl = key != null ? key : url;
         now = action;
+        ACTIVE.set(this);
         NdlbActions.previewPause(appContext, action);
         final MediaPlayer mp = new MediaPlayer();
         preview = mp;

@@ -373,6 +373,13 @@ public class PlayerControllerFragment extends Fragment {
             public void onRepeatModeChanged(int repeatMode) {
                 Preferences.setRepeatMode(repeatMode);
             }
+
+            // ndlb: the app starting to play silences a 30 s preview (one audio at a time, both
+            // directions — audit H2): covers the control view's own Play, not only the ndlb rows.
+            @Override
+            public void onIsPlayingChanged(boolean isPlaying) {
+                if (isPlaying) com.eddyizm.tempus.ndlb.NdlbPreviewer.stopActive();
+            }
         });
     }
 
