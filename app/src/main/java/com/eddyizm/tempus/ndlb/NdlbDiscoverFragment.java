@@ -154,8 +154,10 @@ public final class NdlbDiscoverFragment extends Fragment {
     private String gigDayPick = null;
     /** Pending debounce runnable for the gigs search field. */
     private Runnable gigsSearchRun;
-    /** One month fetch at a time from the calendar nav/swipe. */
-    private boolean gigsMonthBusy;
+    /** Months whose events are being fetched right now (calendar nav/swipe). */
+    private final java.util.Set<String> gigsMonthBusy = new java.util.HashSet<>();
+    /** Month calendar data: yyyy-MM -> that month's complete event list (own paged fetch). */
+    private final java.util.Map<String, java.util.List<NdlbGigEvent>> gigsCalendar = new java.util.HashMap<>();
 
     private interface OnChip {
         void pick(String key);
@@ -2548,6 +2550,7 @@ public final class NdlbDiscoverFragment extends Fragment {
         // a rebuilt page (new filters, new view mode) starts the calendar from the earliest event
         gigMonth = null;
         gigDayPick = null;
+        gigsCalendar.clear();
         page = "gigs";
         refreshChrome();
         // The tab strip above is the way back now; the page keeps its title only.
@@ -2822,48 +2825,68 @@ public final class NdlbDiscoverFragment extends Fragment {
         return earliest.length() >= 10 ? earliest.substring(0, 7) : isoDay(0).substring(0, 7);
     }
 
-    /** Previous/next month: redraw at once, then pull that month's events if none are loaded. */
+    /** Previous/next month: redraw at once, then make sure that month's events are loaded. */
     private void changeGigMonth(int delta) {
         gigMonth = monthAdd(currentGigMonth(), delta);
         gigDayPick = null;
         renderGigsCalendar();
-        boolean have = false;
-        for (NdlbGigEvent e : gigsEvents) {
-            if (gigDateKey(e.getStart()).startsWith(gigMonth)) {
-                have = true;
-                break;
-            }
-        }
-        if (!have) loadGigsMonth();
+        ensureGigsMonth(gigMonth);
     }
 
-    /** Fetch the events of the month the calendar shows (the `when` chips' window may be shorter). */
-    private void loadGigsMonth() {
-        if (gigsMonthBusy || gigsBody == null) return;
-        final String m = gigMonth;
+    /** Last day of a yyyy-MM month as "YYYY-MM-DDT23:59:59" (the service rejects an invalid date
+     *  like 2027-02-31 and then falls back to now+90 days, which quietly returns another window). */
+    private static String monthEndIso(String yyyyMm) {
+        try {
+            int y = Integer.parseInt(yyyyMm.substring(0, 4));
+            int mo = Integer.parseInt(yyyyMm.substring(5, 7));
+            java.util.Calendar c = new java.util.GregorianCalendar(y, mo - 1, 1);
+            int last = c.getActualMaximum(java.util.Calendar.DAY_OF_MONTH);
+            return String.format(java.util.Locale.US, "%04d-%02d-%02dT23:59:59", y, mo, last);
+        } catch (Exception exc) {  // noqa: BLE001
+            return yyyyMm + "-28T23:59:59";
+        }
+    }
+
+    /**
+     * Load one month's events into {@link #gigsCalendar}, paging 200 per call until the month is
+     * complete. A month with a big weekend easily exceeds one page (Feb 6 2027 had 32 events, the
+     * while list window is a single 150-row page), so a single call is what left the rest of the
+     * month blank (owner, 2026-12-21: "missing months of data").
+     */
+    private void ensureGigsMonth(final String m) {
         if (m == null || m.length() != 7) return;
-        gigsMonthBusy = true;
+        if (gigsCalendar.containsKey(m) || !gigsMonthBusy.add(m)) return;
         final int gen = pageGen;
         final String from = m + "-01";
-        final String to = m + "-31";
+        final String to = monthEndIso(m);
         final String country = "fi".equals(gigsWhere) ? "FI"
                 : "nordics".equals(gigsWhere) ? "nordics" : null;
         final Integer radius = "nearby".equals(gigsWhere) ? 25 : null;
+        final String q = gigsQuery == null || gigsQuery.trim().isEmpty() ? null : gigsQuery.trim();
         EXECUTOR.execute(() -> {
-            final NdlbOutcome<NdlbGigsResponse> out = NdlbApi.INSTANCE.gigsEvents(
-                    ctx, from, to, "date",
-                    gigsQuery == null || gigsQuery.trim().isEmpty() ? null : gigsQuery.trim(),
-                    country, radius, gigsMatchOnly, GIGS_PAGE, 0,
-                    NdlbSettings.INSTANCE.gigsLoc(ctx));
-            onPage(gen, () -> {
-                gigsMonthBusy = false;
-                if (destroyed || gigsBody == null || !"gigs".equals(page)) return;
-                NdlbGigsResponse resp = ok(out);
-                if (resp == null) return;
-                List<NdlbGigEvent> evs = resp.getEvents() == null
+            final java.util.List<NdlbGigEvent> got = new java.util.ArrayList<>();
+            int offset = 0;
+            int total = -1;
+            for (int pg = 0; pg < 8; pg++) {                 // hard cap 1600 events in one month
+                final NdlbOutcome<NdlbGigsResponse> out = NdlbApi.INSTANCE.gigsEvents(
+                        ctx, from, to, "date", q, country, radius, gigsMatchOnly, 200, offset,
+                        NdlbSettings.INSTANCE.gigsLoc(ctx));
+                final NdlbGigsResponse resp = ok(out);
+                if (resp == null) break;
+                final java.util.List<NdlbGigEvent> evs = resp.getEvents() == null
                         ? java.util.Collections.<NdlbGigEvent>emptyList() : resp.getEvents();
-                for (NdlbGigEvent e : evs) if (!hasGig(e)) gigsEvents.add(e);
-                if ("calendar".equals(gigsMode)) renderGigsCalendar();
+                got.addAll(evs);
+                total = resp.getTotal();
+                offset += evs.size();
+                if (evs.isEmpty() || evs.size() < 200 || (total > 0 && offset >= total)) break;
+            }
+            MAIN.post(() -> {
+                gigsMonthBusy.remove(m);
+                if (destroyed || gen != pageGen) return;
+                gigsCalendar.put(m, got);
+                if ("gigs".equals(page) && "calendar".equals(gigsMode) && m.equals(currentGigMonth())) {
+                    renderGigsCalendar();
+                }
             });
         });
     }
@@ -2871,29 +2894,29 @@ public final class NdlbDiscoverFragment extends Fragment {
     /**
      * The gigs as a month calendar (owner, 2026-12-21: "no calendar view or toggle between").
      * 7 columns, Monday first; a day with events is accent + bold and tapping it lists that day's
-     * events below the grid (tap again to go back to the whole month).
+     * events below the grid (tap again to go back to the whole month). Counts come from the
+     * month's OWN paged fetch ({@link #gigsCalendar}); the list window is too short to count from.
+     * Swipe left/right through the months.
      */
     private void renderGigsCalendar() {
         if (gigsBody == null) return;
-        // Without this the month nav / day taps APPENDED another grid below the old one and the
-        // screen looked frozen (owner, 2026-12-21: "it doesn't update itself ... didn't update
-        // its fields").
+        // Clearing first is what makes a redraw REPLACE the grid instead of appending a second
+        // one below it (ndlb.55 fix).
         gigsBody.removeAllViews();
+        final String m = currentGigMonth();
+        gigMonth = m;
         java.util.Map<String, java.util.List<NdlbGigEvent>> byDay = new java.util.HashMap<>();
-        String earliest = "";
-        for (NdlbGigEvent e : gigsEvents) {
-            String d = gigDateKey(e.getStart());
-            if (d.length() < 10) continue;
-            byDay.computeIfAbsent(d, k -> new java.util.ArrayList<>()).add(e);
-            if (earliest.isEmpty() || d.compareTo(earliest) < 0) earliest = d;
-        }
-        if (gigMonth == null || gigMonth.length() != 7) {
-            gigMonth = earliest.length() >= 10 ? earliest.substring(0, 7) : isoDay(0).substring(0, 7);
+        java.util.List<NdlbGigEvent> monthEvents = gigsCalendar.get(m);
+        if (monthEvents != null) {
+            for (NdlbGigEvent e : monthEvents) {
+                String d = gigDateKey(e.getStart());
+                if (d.length() >= 10) byDay.computeIfAbsent(d, k -> new java.util.ArrayList<>()).add(e);
+            }
         }
         int year, month;
         try {
-            year = Integer.parseInt(gigMonth.substring(0, 4));
-            month = Integer.parseInt(gigMonth.substring(5, 7)) - 1;
+            year = Integer.parseInt(m.substring(0, 4));
+            month = Integer.parseInt(m.substring(5, 7)) - 1;
         } catch (Exception exc) {  // noqa: BLE001
             year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR);
             month = java.util.Calendar.getInstance().get(java.util.Calendar.MONTH);
@@ -2902,15 +2925,15 @@ public final class NdlbDiscoverFragment extends Fragment {
         // month navigation
         LinearLayout nav = new LinearLayout(ctx);
         nav.setOrientation(LinearLayout.HORIZONTAL);
-        TextView prev = actionText("\u2039 " + monthLabel(gigMonth, -1));
+        TextView prev = actionText("\u2039 " + monthLabel(m, -1));
         prev.setTextSize(13f);
         prev.setOnClickListener(v -> changeGigMonth(-1));
         TextView title = new TextView(ctx);
-        title.setText(monthLabel(gigMonth, 0));
+        title.setText(monthLabel(m, 0));
         title.setTextSize(15f);
         title.setTypeface(title.getTypeface(), Typeface.BOLD);
         title.setPadding(dp(12), 0, dp(12), 0);
-        TextView next = actionText(monthLabel(gigMonth, 1) + " \u203a");
+        TextView next = actionText(monthLabel(m, 1) + " \u203a");
         next.setTextSize(13f);
         next.setOnClickListener(v -> changeGigMonth(1));
         nav.addView(prev);
@@ -2918,26 +2941,39 @@ public final class NdlbDiscoverFragment extends Fragment {
         nav.addView(next);
         gigsBody.addView(nav);
 
-        // 7-column grid, Monday first. Swipe left/right through the months (owner, 2026-12-21:
-        // "Would be fine if you could swipe left or right instead too").
-        final android.view.GestureDetector swiper = new android.view.GestureDetector(ctx,
-                new android.view.GestureDetector.SimpleOnGestureListener() {
-                    @Override
-                    public boolean onFling(android.view.MotionEvent e1, android.view.MotionEvent e2,
-                                           float vx, float vy) {
-                        if (e1 == null || e2 == null) return false;
-                        float dx = e2.getX() - e1.getX();
-                        float dy = e2.getY() - e1.getY();
-                        if (Math.abs(dx) > 90 && Math.abs(dx) > Math.abs(dy) * 1.5f) {
+        // swipe tracker: raw finger travel (not GestureDetector fling velocity, which a normal
+        // phone swipe often misses). A swipe that the ScrollView steals arrives as ACTION_CANCEL,
+        // so that ends the gesture too.
+        final float dens = ctx.getResources().getDisplayMetrics().density;
+        final float[] down = new float[2];
+        final View.OnTouchListener swipe = new View.OnTouchListener() {
+            @Override
+            public boolean onTouch(View v, android.view.MotionEvent ev) {
+                switch (ev.getActionMasked()) {
+                    case android.view.MotionEvent.ACTION_DOWN:
+                        down[0] = ev.getRawX();
+                        down[1] = ev.getRawY();
+                        return false;
+                    case android.view.MotionEvent.ACTION_UP:
+                    case android.view.MotionEvent.ACTION_CANCEL: {
+                        float dx = ev.getRawX() - down[0];
+                        float dy = ev.getRawY() - down[1];
+                        if (Math.abs(dx) > 56f * dens && Math.abs(dx) > Math.abs(dy) * 1.25f) {
                             changeGigMonth(dx < 0 ? 1 : -1);
-                            return true;
+                            return ev.getActionMasked() == android.view.MotionEvent.ACTION_UP;
                         }
                         return false;
                     }
-                });
+                    default:
+                        return false;
+                }
+            }
+        };
+
+        // 7-column grid, Monday first
         GridLayout grid = new GridLayout(ctx);
         grid.setColumnCount(7);
-        grid.setOnTouchListener((v, ev) -> swiper.onTouchEvent(ev));
+        grid.setOnTouchListener(swipe);
         String[] weekdays = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
         for (String w : weekdays) {
             TextView h = new TextView(ctx);
@@ -2960,6 +2996,7 @@ public final class NdlbDiscoverFragment extends Fragment {
             lp.columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f);
             lp.height = dp(40);
             blank.setLayoutParams(lp);
+            blank.setOnTouchListener(swipe);
             grid.addView(blank);
         }
         int days = cal.getActualMaximum(java.util.Calendar.DAY_OF_MONTH);
@@ -2987,17 +3024,38 @@ public final class NdlbDiscoverFragment extends Fragment {
                 gigDayPick = key.equals(gigDayPick) ? null : key;
                 renderGigsCalendar();
             });
-            cell.setOnTouchListener((v, ev) -> swiper.onTouchEvent(ev));
+            cell.setOnTouchListener(swipe);
             grid.addView(cell);
         }
         gigsBody.addView(grid);
 
-        // the picked day (or the whole month) as event rows
-        List<NdlbGigEvent> shown = new java.util.ArrayList<>();
-        for (NdlbGigEvent e : gigsEvents) {
-            String k = gigDateKey(e.getStart());
-            if (gigDayPick != null ? gigDayPick.equals(k) : k.startsWith(gigMonth)) shown.add(e);
+        // the month is fetched per month; while it is in flight (or if the fetch came back empty)
+        // say so instead of drawing an empty month as if it were real.
+        if (monthEvents == null) {
+            ensureGigsMonth(m);
+            TextView loading = new TextView(ctx);
+            loading.setText(getString(R.string.ndlb_gigs_loading));
+            loading.setAlpha(0.6f);
+            loading.setTextSize(13f);
+            loading.setPadding(0, dp(8), 0, 0);
+            gigsBody.addView(loading);
+            return;
         }
+
+        java.util.List<NdlbGigEvent> shown = new java.util.ArrayList<>();
+        for (NdlbGigEvent e : monthEvents) {
+            if (gigDayPick != null) {
+                if (gigDayPick.equals(gigDateKey(e.getStart()))) shown.add(e);
+            } else {
+                shown.add(e);
+            }
+        }
+        TextView count = new TextView(ctx);
+        count.setText(getString(R.string.ndlb_gigs_month_count, monthEvents.size(), monthLabel(m, 0)));
+        count.setTextSize(12f);
+        count.setAlpha(0.6f);
+        count.setPadding(0, dp(6), 0, dp(2));
+        gigsBody.addView(count);
         if (shown.isEmpty()) {
             TextView none = new TextView(ctx);
             none.setText(R.string.ndlb_gigs_none);
@@ -3008,18 +3066,8 @@ public final class NdlbDiscoverFragment extends Fragment {
             return;
         }
         for (NdlbGigEvent e : shown) gigsBody.addView(gigRow(e));
-        if (gigsEvents.size() < gigsTotal) {
-            TextView more = actionText(getString(R.string.ndlb_gigs_show_more, gigsEvents.size(), gigsTotal));
-            more.setTextSize(13f);
-            more.setOnClickListener(v -> {
-                more.setVisibility(View.GONE);
-                loadGigs(false);
-            });
-            gigsBody.addView(more);
-        }
     }
 
-    /** True when an event with this id is already in the accumulated list (page overlap guard). */
     private boolean hasGig(NdlbGigEvent e) {
         String id = nz(e.getId());
         if (id.isEmpty()) return false;
