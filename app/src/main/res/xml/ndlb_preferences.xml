@@ -41,7 +41,6 @@
             app:title="@string/ndlb_settings_mix_source_title"
             app:summary="@string/ndlb_settings_mix_source_summary"
             app:singleLineTitle="false"
-            app:defaultValue="youtube"
             app:entries="@array/ndlb_mix_source_titles"
             app:entryValues="@array/ndlb_mix_source_values" />
 

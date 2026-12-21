@@ -88,8 +88,13 @@ object NdlbText {
         val b = baseTitle(candTitle)
         if (b.isEmpty()) return false
         if (b == wantedBase) return true
+        if (!b.startsWith(wantedBase)) return false
+        // "No Fun2" (glued) is a different word, not "our title plus something": the remainder
+        // must start with a space or punctuation ("For An Angel 2009", "No Fun 2") — audit N7
+        val next = b.getOrNull(wantedBase.length)
+        if (next != null && next.isLetterOrDigit()) return false
         val src = norm(artistFull)
-        return src.isNotEmpty() && b.startsWith(wantedBase) && norm(candArtist).contains(src)
+        return src.isNotEmpty() && norm(candArtist).contains(src)
     }
 }
 
