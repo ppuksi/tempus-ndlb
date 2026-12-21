@@ -63,7 +63,9 @@ public final class NdlbDownloads {
     private static final String TAB_TRACKS = "tracks";
     private static final String TAB_ALBUMS = "albums";
     private static final String TAB_DJSETS = "djsets";
-    private static final String[] TABS = {TAB_BRIDGE, TAB_TRACKS, TAB_ALBUMS, TAB_DJSETS};
+    // Tracks in front, Bridge last (owner, 2026-12-21: "Tracks should be the front one.
+    // And bridge should be moved to right").
+    private static final String[] TABS = {TAB_TRACKS, TAB_ALBUMS, TAB_DJSETS, TAB_BRIDGE};
 
     /** Which sub-tab was open last (kept for the process, not a persisted pref). */
     private static String selectedTab = TAB_TRACKS;
