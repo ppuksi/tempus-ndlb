@@ -427,4 +427,28 @@
         <item>@string/la_backups_section_automatic_dropdown_item_weekly</item>
     </string-array>
 
+    <!-- ndlb settings page: the bridge client's default mix source (mirrors the bridge engines) -->
+    <string-array name="ndlb_mix_source_titles">
+        <item>YouTube</item>
+        <item>Mixcloud</item>
+        <item>SoundCloud</item>
+        <item>Podcast RSS</item>
+        <item>Apple Podcasts</item>
+        <item>hearthis.at</item>
+        <item>NTS Radio</item>
+        <item>House-Mixes</item>
+        <item>Mixed bag</item>
+    </string-array>
+    <string-array name="ndlb_mix_source_values" translatable="false">
+        <item>youtube</item>
+        <item>mixcloud</item>
+        <item>soundcloud</item>
+        <item>podcast</item>
+        <item>itunes</item>
+        <item>hearthis</item>
+        <item>nts</item>
+        <item>house-mixes</item>
+        <item>mixed</item>
+    </string-array>
+
 </resources>

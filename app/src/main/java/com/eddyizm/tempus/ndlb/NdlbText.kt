@@ -1,5 +1,6 @@
 package com.eddyizm.tempus.ndlb
 
+import android.content.Context
 import java.text.Normalizer
 
 /**
@@ -54,5 +55,49 @@ object NdlbText {
             if (norm(h.name) == want && !h.mbid.isNullOrEmpty()) return h
         }
         return null
+    }
+
+    /**
+     * "Armin van Buuren; Avalan" -> "Armin van Buuren": the primary credit of a Navidrome line.
+     *
+     * Navidrome joins a track's artists with "; ". Sent whole to a text search (`/remixes`) that
+     * string matches NOTHING — live 2026-12-21: "Sucker For Love" + "Armin van Buuren; Avalan"
+     * answered 0 items while the same title + "Armin van Buuren" answered the remixes. Keep '&'
+     * and 'feat.' intact: those still search fine and are part of the credited act.
+     */
+    @JvmStatic
+    fun primaryCredit(artist: String?): String {
+        val a = artist?.trim() ?: return ""
+        val cut = a.indexOf(';')
+        return if (cut > 0) a.substring(0, cut).trim() else a
+    }
+}
+
+/**
+ * The local "a fetch landed here" set (`ndlb_fetched` prefs file, keys from [NdlbText.fetchKey]).
+ *
+ * OR it with the bridge's `owned` flag at render time: a payload the sidecar caches can flip the
+ * derived flag back, and the row would offer Fetch again for a track that just landed. Shared by
+ * the Discover tab, the artist page and the Remixes dialog — one reader/writer, not three copies.
+ */
+object NdlbFetched {
+    private const val PREFS = "ndlb_fetched"
+    private const val KEY = "keys"
+
+    @JvmStatic
+    fun isFetched(context: Context, artist: String?, title: String?): Boolean {
+        if (title.isNullOrEmpty()) return false
+        val set = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet(KEY, null)
+        return set != null && set.contains(NdlbText.fetchKey(artist, title))
+    }
+
+    @JvmStatic
+    fun mark(context: Context, artist: String?, title: String?) {
+        if (title.isNullOrEmpty()) return
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val set = HashSet(prefs.getStringSet(KEY, HashSet()) ?: HashSet())
+        set.add(NdlbText.fetchKey(artist, title))
+        // copy: SharedPreferences must never be handed a mutated set instance
+        prefs.edit().putStringSet(KEY, HashSet(set)).apply()
     }
 }

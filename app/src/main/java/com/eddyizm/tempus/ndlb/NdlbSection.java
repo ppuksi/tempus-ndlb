@@ -73,6 +73,8 @@ public final class NdlbSection {
 
     private final Context context;
     private final Context appContext;
+    /** The same 30 s preview player the Discover rows use (release()d in detach()). */
+    private final NdlbPreviewer previewer;
     private final String artistId;
     private final View sector;
     private final LinearLayout rowsLayout;
@@ -103,6 +105,7 @@ public final class NdlbSection {
                         TextView hintView, TextView grabAllView) {
         this.context = context;
         this.appContext = context.getApplicationContext();
+        this.previewer = new NdlbPreviewer(context);
         this.artistId = artistId;
         this.sector = sector;
         this.rowsLayout = rowsLayout;
@@ -115,6 +118,7 @@ public final class NdlbSection {
         destroyed = true;
         pageGen++;
         NdlbApi.cancelPageReads();
+        previewer.release();
     }
 
     /**
@@ -496,10 +500,7 @@ public final class NdlbSection {
 
 
     private static final String PREF_FETCHED = "ndlb_fetched";
-
-    private static String fetchKey(String artist, String title) {
-        return NdlbText.fetchKey(artist, title);
-    }
+    // (reads/writes of that set live in NdlbFetched, shared with the Discover tab + Remixes)
 
     /** Artist name, or the artist id when the /missing envelope had no name (no key collisions). */
     private String ownerKey() {
@@ -507,29 +508,19 @@ public final class NdlbSection {
     }
 
     private boolean isFetchedLocally(String artist, String title) {
-        if (TextUtils.isEmpty(title)) return false;
-        SharedPreferences prefs = appContext.getSharedPreferences(PREF_FETCHED, Context.MODE_PRIVATE);
-        Set<String> set = prefs.getStringSet("keys", null);
-        return set != null && set.contains(fetchKey(artist, title));
+        return NdlbFetched.isFetched(appContext, artist, title);
     }
 
     private void markFetchedLocally(String artist, String title) {
-        if (TextUtils.isEmpty(title)) return;
-        SharedPreferences prefs = appContext.getSharedPreferences(PREF_FETCHED, Context.MODE_PRIVATE);
-        Set<String> set = new HashSet<>(prefs.getStringSet("keys", new HashSet<>()));
-        set.add(fetchKey(artist, title));
-        // copy: SharedPreferences must never be handed a mutated set instance
-        prefs.edit().putStringSet("keys", new HashSet<>(set)).apply();
+        NdlbFetched.mark(appContext, artist, title);
     }
 
-    /** After a Fetch lands: flip the row to Play and remember it (revisit/restart safe). */
+    /** After a Fetch lands: flip the row to the golden play button and remember it. */
     private void markRowPlayable(final NdlbTopSong song, final TextView action,
                                  @Nullable final TextView titleView) {
         markFetchedLocally(ownerKey(), song.getTitle());
         action.setEnabled(true);
-        action.setText(context.getString(R.string.ndlb_play));
-        action.setTextColor(accentColor());
-        action.setTypeface(action.getTypeface(), Typeface.BOLD);
+        NdlbActions.goldPlay(context, action);
         action.setOnClickListener(v -> playSong(song));
         // the title is a tap target as soon as the row is playable, not only when /top-songs
         // already flagged it owned (a fresh fetch left the title dead until the page was reopened)
@@ -788,26 +779,29 @@ public final class NdlbSection {
         }
         row.addView(text);
 
+        // The grey play glyph: the same 30 s preview the Discover rows offer (shared NdlbPreviewer).
+        if (!TextUtils.isEmpty(song.getPreview()) || !TextUtils.isEmpty(song.getDeezerId())) {
+            final TextView pv = new TextView(context);
+            NdlbActions.previewPlay(context, pv);
+            pv.setOnClickListener(v -> previewer.previewDeezer(context, song.getDeezerId(),
+                    song.getPreview(), pv));
+            row.addView(pv);
+        }
+
         TextView action = new TextView(context);
-        action.setPadding(dp(12), dp(6), dp(4), dp(6));
-        action.setTextSize(14f);
         boolean inLibrary = Boolean.TRUE.equals(song.getOwned())
                 || isFetchedLocally(ownerKey(), song.getTitle());
         if (inLibrary) {
             // Playable, not dead: a row in the library is one tap from the player (the desktop
             // Discover plays owned rows; the phone had no way in).
-            action.setText(context.getString(R.string.ndlb_play));
-            action.setTextColor(accentColor());
-            action.setTypeface(action.getTypeface(), Typeface.BOLD);
+            NdlbActions.goldPlay(context, action);
             action.setOnClickListener(v -> playSong(song));
             title.setOnClickListener(v -> playSong(song));
         } else if (canRequest()) {
-            action.setText(context.getString(R.string.ndlb_fetch));
-            action.setTextColor(accentColor());
-            action.setTypeface(action.getTypeface(), Typeface.BOLD);
+            NdlbActions.dlIcon(context, action);
             action.setOnClickListener(v -> fetchSong(song, action, title));
         } else {
-            action.setText(context.getString(R.string.ndlb_fetch));
+            NdlbActions.dlIcon(context, action);
             action.setAlpha(0.4f);
             action.setEnabled(false);
         }
@@ -820,8 +814,7 @@ public final class NdlbSection {
                            @Nullable final TextView titleView) {
         final String title = song.getTitle();
         if (TextUtils.isEmpty(title)) return;
-        action.setEnabled(false);
-        action.setText(context.getString(R.string.ndlb_fetching));
+        NdlbActions.fetching(context, action);
         final int gen = pageGen;
         EXECUTOR.execute(() -> {
             // the fourth Fetch site (cassandra, .22 audit): top songs on the artist page carry
@@ -843,7 +836,7 @@ public final class NdlbSection {
                     return;
                 }
                 action.setEnabled(true);
-                action.setText(context.getString(R.string.ndlb_fetch));
+                NdlbActions.resetDl(context, action);
                 toast(context.getString(R.string.ndlb_request_failed, NdlbUi.describe(outcome)));
             });
         });
@@ -854,7 +847,7 @@ public final class NdlbSection {
         if (destroyed || attempt >= POLL_MAX) {
             if (!destroyed) {
                 action.setEnabled(true);
-                action.setText(context.getString(R.string.ndlb_fetch));
+                NdlbActions.resetDl(context, action);
                 // The POST succeeded: the job is still running server-side, so do not claim the
                 // download failed just because the poll ran out.
                 toast(context.getString(R.string.ndlb_fetch_slow));
@@ -874,7 +867,7 @@ public final class NdlbSection {
                     // button for two minutes: it is terminal, reset now.
                     if (NdlbOutcome.isNotFound(jobOutcome)) {
                         action.setEnabled(true);
-                        action.setText(context.getString(R.string.ndlb_fetch));
+                        NdlbActions.resetDl(context, action);
                         toast(context.getString(R.string.ndlb_request_failed, "job gone"));
                         return;
                     }
@@ -886,7 +879,7 @@ public final class NdlbSection {
                     markRowPlayable(song, action, titleView);
                 } else if (job.isTerminal()) {
                     action.setEnabled(true);
-                    action.setText(context.getString(R.string.ndlb_fetch));
+                    NdlbActions.resetDl(context, action);
                     toast(context.getString(R.string.ndlb_request_failed,
                             job.getError() != null ? job.getError() : st));
                 } else {

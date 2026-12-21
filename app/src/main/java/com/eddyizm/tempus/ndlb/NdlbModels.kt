@@ -126,6 +126,10 @@ data class NdlbTopSong(
     val cover: String? = null,
     val durationMs: Int? = null,
     val owned: Boolean? = null,
+    /** Deezer track id: `GET /preview?deezerId=` mints a fresh 30 s preview for the row. */
+    val deezerId: String? = null,
+    /** Signed preview URL inside the payload; expires in ~15 min, so mint fresh at play time. */
+    val preview: String? = null,
 )
 
 /** `GET /top-songs?mbid=&name=&limit=` — Deezer top tracks. */
@@ -207,6 +211,10 @@ data class NdlbRemixItem(
     val album: String? = null,
     val durationMs: Int? = null,
     val owned: Boolean? = null,
+    /** Deezer track id + signed preview URL: the dialog's grey play glyph auditions the variant. */
+    val deezerId: String? = null,
+    val preview: String? = null,
+    val songId: String? = null,
 )
 
 data class NdlbRemixes(
@@ -298,6 +306,14 @@ data class NdlbReleaseGroup(
     val owned: Boolean? = null,
     val albumId: String? = null,
     val partial: Boolean? = null,
+)
+
+/** `GET /status` — the bridge's own health line (settings page's "Test connection"). */
+data class NdlbStatus(
+    val healthy: Boolean? = null,
+    val artists: Int? = null,
+    val last_sync: String? = null,
+    val last_error: String? = null,
 )
 
 /** `GET /preview?deezerId=` — a FRESH 30 s preview URL (the signed ones inside /charts expire ~15 min). */
@@ -536,6 +552,23 @@ data class NdlbRecentAlbum(
     val created: String? = null,
 )
 
+/**
+ * One row of `GET /recent`'s `tracks` array: the library track that was actually added.
+ *
+ * The album list alone read as "album name only" on the phone (owner, 2026-12-21): a run of
+ * single-track releases all carried the same album title. `tracks` carries the real track names.
+ */
+data class NdlbRecentTrack(
+    val songId: String? = null,
+    val title: String? = null,
+    val artist: String? = null,
+    val album: String? = null,
+    val albumId: String? = null,
+    val durationMs: Int? = null,
+    val owned: Boolean? = null,
+)
+
 data class NdlbRecent(
     val albums: List<NdlbRecentAlbum>? = null,
+    val tracks: List<NdlbRecentTrack>? = null,
 )

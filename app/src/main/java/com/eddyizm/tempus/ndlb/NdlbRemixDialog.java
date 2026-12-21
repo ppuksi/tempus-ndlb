@@ -7,7 +7,6 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
 import android.view.Gravity;
-import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -30,6 +29,9 @@ import java.util.concurrent.Executors;
  * (Uone & Jamie Stevens Remix)" by Beacon Bloom). Rows are therefore filtered on the BASE title
  * (brackets dropped, lowercased) before they are shown: only actual variants of this track survive.
  * A variant by another remixer is kept (that is what a remix is); a different song is not.
+ *
+ * Row actions are the shared glyphs (owner, 2026-12-21): grey play = 30 s preview, grey download
+ * icon = Fetch, round golden play button = already in the library (plays it).
  */
 public final class NdlbRemixDialog {
 
@@ -54,6 +56,8 @@ public final class NdlbRemixDialog {
                 .setView(scroll)
                 .setPositiveButton(android.R.string.ok, null)
                 .create();
+        final NdlbPreviewer previewer = new NdlbPreviewer(ctx);
+        dialog.setOnDismissListener(d -> previewer.release());
         dialog.show();
 
         TextView loading = new TextView(ctx);
@@ -61,7 +65,10 @@ public final class NdlbRemixDialog {
         list.addView(loading);
 
         EXECUTOR.execute(() -> {
-            final NdlbOutcome<NdlbRemixes> out = NdlbApi.INSTANCE.remixes(ctx, title, artist, 12);
+            // Navidrome credit lines are "Artist; Featured": the semicolon-joined string matches
+            // nothing in a text search, so the primary credit is what gets sent.
+            final String searchArtist = NdlbText.primaryCredit(artist);
+            final NdlbOutcome<NdlbRemixes> out = NdlbApi.INSTANCE.remixes(ctx, title, searchArtist, 12);
             MAIN.post(() -> {
                 list.removeAllViews();
                 NdlbRemixes rm = null;
@@ -69,7 +76,7 @@ public final class NdlbRemixDialog {
                 List<NdlbRemixItem> kept = new ArrayList<>();
                 if (rm != null && rm.getItems() != null) {
                     String wantedBase = NdlbText.baseTitle(title);
-                    String srcArtist = norm(artist);
+                    String srcArtist = norm(searchArtist);
                     for (NdlbRemixItem it : rm.getItems()) {
                         String b = NdlbText.baseTitle(it.getTitle());
                         if (b.isEmpty()) continue;
@@ -123,18 +130,34 @@ public final class NdlbRemixDialog {
                     text.addView(a);
                     row.addView(text);
 
+                    final String rowArtist = it.getArtist() == null ? artist : it.getArtist();
+                    final String rowTitle = it.getTitle() == null ? "" : it.getTitle();
+
+                    // Grey play glyph: audition the variant before fetching it. The bridge's
+                    // /remixes rows carry deezerId + a signed preview URL like the charts do.
+                    if (!TextUtils.isEmpty(it.getPreview()) || !TextUtils.isEmpty(it.getDeezerId())) {
+                        final TextView pv = new TextView(ctx);
+                        NdlbActions.previewPlay(ctx, pv);
+                        pv.setOnClickListener(v -> previewer.previewDeezer(ctx, it.getDeezerId(),
+                                it.getPreview(), pv));
+                        row.addView(pv);
+                    }
+
                     final TextView act = new TextView(ctx);
-                    act.setText(R.string.ndlb_fetch);
                     act.setTextSize(13f);
                     act.setTypeface(act.getTypeface(), Typeface.BOLD);
-                    act.setPadding(pad / 2, pad / 4, pad / 4, pad / 4);
-                    if (Boolean.TRUE.equals(it.getOwned())) {
-                        act.setText(R.string.ndlb_in_library);
-                        act.setAlpha(0.5f);
-                        act.setEnabled(false);
+                    final boolean inLib = Boolean.TRUE.equals(it.getOwned())
+                            || NdlbFetched.isFetched(ctx, rowArtist, rowTitle);
+                    if (inLib) {
+                        // In the library = plays it (was a dead "In library" label).
+                        NdlbActions.goldPlay(ctx, act);
+                        act.setOnClickListener(v -> play(ctx, rowArtist, rowTitle, it.getSongId()));
+                        row.setOnClickListener(v -> play(ctx, rowArtist, rowTitle, it.getSongId()));
                     } else if (NdlbSettings.INSTANCE.canPost(ctx)) {
-                        act.setOnClickListener(v -> fetch(ctx, it, act));
+                        NdlbActions.dlIcon(ctx, act);
+                        act.setOnClickListener(v -> fetch(ctx, it, act, row));
                     } else {
+                        NdlbActions.dlIcon(ctx, act);
                         act.setAlpha(0.4f);
                         act.setEnabled(false);
                     }
@@ -145,9 +168,17 @@ public final class NdlbRemixDialog {
         });
     }
 
-    private static void fetch(final Context ctx, final NdlbRemixItem it, final TextView act) {
+    /** Play a variant that is already in the library (by songId when the row carries it). */
+    private static void play(final Context ctx, final String artist, final String title,
+                             final String songId) {
+        if (!TextUtils.isEmpty(songId)) NdlbPlay.playById(ctx, songId, artist, title);
+        else NdlbPlay.play(ctx, artist, title);
+    }
+
+    private static void fetch(final Context ctx, final NdlbRemixItem it, final TextView act,
+                              final LinearLayout row) {
         act.setEnabled(false);
-        act.setText(R.string.ndlb_fetching);
+        NdlbActions.fetching(ctx, act);
         final String artist = it.getArtist() == null ? "" : it.getArtist();
         final String title = it.getTitle() == null ? "" : it.getTitle();
         final double wantSec = it.getDurationMs() == null || it.getDurationMs() <= 0
@@ -158,15 +189,15 @@ public final class NdlbRemixDialog {
                 NdlbTrackJob job = null;
                 if (out instanceof NdlbOutcome.Ok) job = ((NdlbOutcome.Ok<NdlbTrackJob>) out).getValue();
                 if (job != null && (Boolean.TRUE.equals(job.getAlready()) || "done".equals(job.getStatus()))) {
-                    act.setText(R.string.ndlb_fetch_done);
+                    NdlbFetched.mark(ctx, artist, title);
+                    markPlayable(ctx, act, row, artist, title);
                     Toast.makeText(ctx, landed(job), Toast.LENGTH_LONG).show();
                 } else if (job != null && job.getId() != null && !job.isTerminal()) {
                     // 202: a real job. Poll it like every other Fetch site does — the dialog used to
                     // stamp "Added" on the accepted response and never learn the outcome.
-                    poll(ctx, job.getId(), act, 0);
+                    poll(ctx, job.getId(), it, act, row, 0);
                 } else {
-                    act.setEnabled(true);
-                    act.setText(R.string.ndlb_fetch);
+                    NdlbActions.resetDl(ctx, act);
                     String why = NdlbUi.describe(out);
                     Toast.makeText(ctx, why.isEmpty() ? ctx.getString(R.string.ndlb_discover_no_hits) : why,
                             Toast.LENGTH_SHORT).show();
@@ -175,11 +206,20 @@ public final class NdlbRemixDialog {
         });
     }
 
+    /** The row just landed in the library: golden play button, and the row plays too. */
+    private static void markPlayable(final Context ctx, final TextView act, final LinearLayout row,
+                                     final String artist, final String title) {
+        NdlbActions.goldPlay(ctx, act);
+        act.setEnabled(true);
+        act.setOnClickListener(v -> NdlbPlay.play(ctx, artist, title));
+        if (row != null) row.setOnClickListener(v -> NdlbPlay.play(ctx, artist, title));
+    }
+
     /** Poll GET /track/<id> (2.5 s x 40) to a terminal state; toast what landed. */
-    private static void poll(final Context ctx, final String jobId, final TextView act, final int attempt) {
+    private static void poll(final Context ctx, final String jobId, final NdlbRemixItem it,
+                             final TextView act, final LinearLayout row, final int attempt) {
         if (attempt >= 40) {
-            act.setEnabled(true);
-            act.setText(R.string.ndlb_fetch);
+            NdlbActions.resetDl(ctx, act);
             return;
         }
         MAIN.postDelayed(() -> EXECUTOR.execute(() -> {
@@ -189,25 +229,26 @@ public final class NdlbRemixDialog {
                 if (out instanceof NdlbOutcome.Ok) job = ((NdlbOutcome.Ok<NdlbTrackJob>) out).getValue();
                 if (job == null) {
                     if (NdlbOutcome.isNotFound(out)) {
-                        act.setEnabled(true);
-                        act.setText(R.string.ndlb_fetch);
+                        NdlbActions.resetDl(ctx, act);
                         return;
                     }
-                    poll(ctx, jobId, act, attempt + 1);
+                    poll(ctx, jobId, it, act, row, attempt + 1);
                     return;
                 }
                 if ("done".equals(job.getStatus())) {
-                    act.setText(R.string.ndlb_fetch_done);
+                    String a = job.getArtist() == null ? "" : job.getArtist();
+                    String t = job.getTitle() == null ? "" : job.getTitle();
+                    NdlbFetched.mark(ctx, a, t);
+                    markPlayable(ctx, act, row, a, t);
                     Toast.makeText(ctx, landed(job), Toast.LENGTH_LONG).show();
                 } else if (job.isTerminal()) {
-                    act.setEnabled(true);
-                    act.setText(R.string.ndlb_fetch);
+                    NdlbActions.resetDl(ctx, act);
                     String why = job.getError() != null ? job.getError() : NdlbUi.describe(out);
                     Toast.makeText(ctx, why.isEmpty() ? ctx.getString(R.string.ndlb_discover_no_hits) : why,
                             Toast.LENGTH_SHORT).show();
                 } else {
                     act.setText(R.string.ndlb_fetching);
-                    poll(ctx, jobId, act, attempt + 1);
+                    poll(ctx, jobId, it, act, row, attempt + 1);
                 }
             });
         }), 2500);

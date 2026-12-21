@@ -1,0 +1,65 @@
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <PreferenceCategory app:title="@string/ndlb_settings_bridge_category">
+        <EditTextPreference
+            app:key="ndlb_base_url"
+            app:title="@string/ndlb_base_url_title"
+            app:summary="@string/ndlb_base_url_summary"
+            app:singleLineTitle="false"
+            android:singleLine="true"
+            app:defaultValue="" />
+
+        <EditTextPreference
+            app:key="ndlb_token"
+            app:title="@string/ndlb_token_title"
+            app:summary="@string/ndlb_token_summary"
+            app:singleLineTitle="false"
+            android:singleLine="true"
+            app:defaultValue="" />
+
+        <Preference
+            app:key="ndlb_test_connection"
+            app:title="@string/ndlb_settings_test_title"
+            app:summary="@string/ndlb_settings_test_summary"
+            app:persistent="false" />
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="@string/ndlb_settings_gigs_category">
+        <EditTextPreference
+            app:key="ndlb_gigs_url"
+            app:title="@string/ndlb_gigs_url_title"
+            app:summary="@string/ndlb_gigs_url_summary"
+            app:singleLineTitle="false"
+            android:singleLine="true"
+            app:defaultValue="" />
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="@string/ndlb_settings_mixes_category">
+        <ListPreference
+            app:key="ndlb_mix_source"
+            app:title="@string/ndlb_settings_mix_source_title"
+            app:summary="@string/ndlb_settings_mix_source_summary"
+            app:singleLineTitle="false"
+            app:defaultValue="youtube"
+            app:entries="@array/ndlb_mix_source_titles"
+            app:entryValues="@array/ndlb_mix_source_values" />
+
+        <Preference
+            app:key="ndlb_mix_persource"
+            app:title="@string/ndlb_settings_persource_title"
+            app:persistent="false" />
+
+        <Preference
+            app:key="ndlb_mix_bag_info"
+            app:title="@string/ndlb_settings_bag_title"
+            app:persistent="false" />
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="@string/ndlb_settings_about_category">
+        <Preference
+            app:key="ndlb_version"
+            app:title="@string/ndlb_settings_version_title"
+            app:selectable="false" />
+    </PreferenceCategory>
+</PreferenceScreen>

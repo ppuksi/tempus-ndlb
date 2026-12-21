@@ -1109,4 +1109,30 @@
     <string name="ndlb_recent_title">Latest tracks</string>
     <string name="ndlb_collab_title">Labels &amp; collabs</string>
 
+    <!-- ndlb settings page -->
+    <string name="ndlb_settings_title">Music requests &amp; Discover</string>
+    <string name="ndlb_settings_open_title">Music requests &amp; Discover</string>
+    <string name="ndlb_settings_open_summary">Bridge URL, gigs host, DJ set sources</string>
+    <string name="ndlb_settings_bridge_category">Bridge</string>
+    <string name="ndlb_settings_gigs_category">Gigs &amp; Festivals</string>
+    <string name="ndlb_settings_mixes_category">DJ sets &amp; mixes</string>
+    <string name="ndlb_settings_about_category">About</string>
+    <string name="ndlb_settings_test_title">Test connection</string>
+    <string name="ndlb_settings_test_summary">Ask the bridge for its status</string>
+    <string name="ndlb_settings_test_running">Contacting the bridge…</string>
+    <string name="ndlb_settings_test_ok">bridge ok · %1$d artists</string>
+    <string name="ndlb_settings_test_ok_plain">bridge answers</string>
+    <string name="ndlb_settings_test_unhealthy">bridge answers but reports unhealthy</string>
+    <string name="ndlb_settings_not_set">not set</string>
+    <string name="ndlb_settings_token_set">set (hidden)</string>
+    <string name="ndlb_settings_gigs_unset">not set — the Gigs tab is hidden</string>
+    <string name="ndlb_settings_mix_source_title">Default DJ-set source</string>
+    <string name="ndlb_settings_mix_source_summary">The source the DJ Sets page and the artist page search when you arrive</string>
+    <string name="ndlb_settings_persource_title">Rows per engine (mixed bag)</string>
+    <string name="ndlb_settings_persource_summary">%1$d</string>
+    <string name="ndlb_settings_persource_default">bridge default</string>
+    <string name="ndlb_settings_persource_dialog">Rows per engine</string>
+    <string name="ndlb_settings_bag_title">Mixed bag engines</string>
+    <string name="ndlb_settings_version_title">Bridge client</string>
+
 </resources>

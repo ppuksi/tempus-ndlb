@@ -78,10 +78,9 @@ public final class NdlbDiscoverFragment extends Fragment {
     private EditText query;
     private volatile boolean destroyed;
     private Runnable typeSearch;
-    private MediaPlayer preview;
-    private String previewUrl;
+    /** The 30 s preview player (shared class: the artist page's top songs use the same one). */
+    private NdlbPreviewer previewer;
     private NdlbArtistHit lastArtist;
-    private TextView previewNow;
 
     /* ---------- page chrome + Gigs page state (the gigs service has its own base URL) ---------- */
 
@@ -151,6 +150,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                              @Nullable Bundle savedInstanceState) {
         ctx = requireContext();
         destroyed = false;   // the fragment can come back after onDestroyView (back stack)
+        previewer = new NdlbPreviewer(ctx);
         if (savedInstanceState != null) {
             page = savedInstanceState.getString("ndlb_page", "discover");
             gigsWhen = savedInstanceState.getString("ndlb_gigs_when", "3m");
@@ -322,134 +322,30 @@ public final class NdlbDiscoverFragment extends Fragment {
         pageGen++;
         NdlbApi.cancelPageReads();
         stopPreview();
+        if (previewer != null) previewer.release();
         super.onDestroyView();
     }
 
+    /** Stop the preview; the player itself (and its one-at-a-time rules) lives in NdlbPreviewer. */
     private void stopPreview() {
-        stopPreview(true);
-    }
-
-    /** Stop whatever is playing or preparing; `restoreLabel` leaves a pending row's label alone. */
-    private void stopPreview(boolean restoreLabel) {
-        MediaPlayer old = preview;
-        preview = null;
-        previewUrl = null;
-        if (old != null) {
-            try {
-                old.setOnPreparedListener(null);
-                old.setOnCompletionListener(null);
-                old.setOnErrorListener(null);
-                old.release();
-            } catch (Exception ignored) {
-            }
-        }
-        if (restoreLabel && previewNow != null) {
-            previewNow.setText(getString(R.string.ndlb_preview));
-        }
-        if (restoreLabel) previewNow = null;
-    }
-
-    /**
-     * 30 s Deezer preview: play/stop toggle, ONE audio at a time.
-     *
-     * The player is claimed BEFORE prepareAsync (cassandra HIGH, 2026-12-19): with the claim inside
-     * onPrepared a second tap could not stop a still-preparing first one -> two audios, one
-     * untracked, both labels lying. Same row stops; another row kills the previous player first.
-     */
-    /** Pause whatever the app is playing (the MediaBrowser) before a preview starts. */
-    private void pauseAppPlayback() {
-        try {
-            if (ctx instanceof com.eddyizm.tempus.ui.activity.base.BaseActivity) {
-                com.google.common.util.concurrent.ListenableFuture<androidx.media3.session.MediaBrowser> fut =
-                        ((com.eddyizm.tempus.ui.activity.base.BaseActivity) ctx).getMediaBrowserListenableFuture();
-                if (fut != null) {
-                    fut.addListener(() -> {
-                        try {
-                            if (fut.isDone()) fut.get().pause();
-                        } catch (Exception ignored) {
-                        }
-                    }, com.google.common.util.concurrent.MoreExecutors.directExecutor());
-                }
-            }
-        } catch (Exception ignored) {
-            // never block a preview on the player's state
-        }
-    }
-
-    private void togglePreview(final String key, final String url, final TextView action) {
-        if (TextUtils.isEmpty(url) && TextUtils.isEmpty(key)) return;
-        if (key != null && key.equals(previewUrl)) {
-            stopPreview();
-            return;
-        }
-        if (previewNow != null && previewNow != action) {
-            previewNow.setText(getString(R.string.ndlb_preview));
-        }
-        stopPreview(false);
-        // Owner, 2026-12-19: the preview ran on top of the app's own playback -> two audio feeds.
-        // Pause the MediaBrowser first, so only one thing is ever audible.
-        pauseAppPlayback();
-        previewUrl = key != null ? key : url;
-        previewNow = action;
-        action.setText(getString(R.string.ndlb_preview_stop));
-        final MediaPlayer mp = new MediaPlayer();
-        preview = mp;
-        try {
-            mp.setDataSource(ctx, Uri.parse(url));
-            mp.setOnPreparedListener(pr -> {
-                if (destroyed || preview != pr) {
-                    try {
-                        pr.release();
-                    } catch (Exception ignored) {
-                    }
-                    return;
-                }
-                pr.start();
-            });
-            mp.setOnCompletionListener(pr -> stopPreview());
-            mp.setOnErrorListener((pr, what, extra) -> {
-                stopPreview();
-                return true;
-            });
-            mp.prepareAsync();
-        } catch (Exception e) {
-            stopPreview();
-            toast(getString(R.string.ndlb_preview_failed));
-        }
+        if (previewer != null) previewer.stop();
     }
 
     /**
      * A chart row's Preview: the `/charts` URL is a signed Deezer link that expires in ~15 min, so
-     * ask the bridge for a fresh one (`GET /preview?deezerId=`, another lane added it while this was
-     * being built) and fall back to the embedded URL.
+     * NdlbPreviewer mints a fresh one (`GET /preview?deezerId=`) at play time and falls back to the
+     * embedded URL. The button is the grey play/pause glyph (owner, 2026-12-21: "the preview text
+     * should be simple gray play button").
      */
     private void previewChartItem(final NdlbChartItem it, final TextView action) {
-        final String embedded = it.getPreview() == null ? "" : it.getPreview();
-        final String deezerId = it.getDeezerId() == null ? "" : it.getDeezerId();
-        final String key = "dz:" + deezerId;
-        if (key.equals(previewUrl)) {
-            stopPreview();
-            return;
-        }
-        if (TextUtils.isEmpty(deezerId)) {
-            togglePreview(embedded, embedded, action);
-            return;
-        }
-        action.setText(getString(R.string.ndlb_discover_searching));
-        final int gen = pageGen;
-        EXECUTOR.execute(() -> {
-            final NdlbOutcome<NdlbPreview> out = NdlbApi.INSTANCE.freshPreview(ctx, deezerId);
-            onPage(gen, () -> {
-                if (destroyed) return;
-                NdlbPreview pv = ok(out);
-                String url = pv != null && !TextUtils.isEmpty(pv.getPreview()) ? pv.getPreview() : embedded;
-                if (TextUtils.isEmpty(url)) {
-                    action.setText(getString(R.string.ndlb_preview));
-                    return;
-                }
-                togglePreview(key, url, action);
-            });
-        });
+        if (previewer != null) previewer.previewDeezer(ctx, it.getDeezerId(), it.getPreview(), action);
+    }
+
+    /** The grey preview toggle a track row shows beside its download / play action. */
+    private TextView previewAction() {
+        TextView t = actionText("");
+        NdlbActions.previewPlay(ctx, t);
+        return t;
     }
 
     /** A square thumbnail (Glide scales it; no extra library). */
@@ -492,21 +388,12 @@ public final class NdlbDiscoverFragment extends Fragment {
         return NdlbSettings.INSTANCE.canPost(ctx);
     }
 
-    private static final String PREF_FETCHED = "ndlb_fetched";
-
     private boolean isFetched(String artist, String title) {
-        if (TextUtils.isEmpty(title)) return false;
-        java.util.Set<String> set = ctx.getSharedPreferences(PREF_FETCHED, Context.MODE_PRIVATE)
-                .getStringSet("keys", null);
-        return set != null && set.contains(NdlbText.fetchKey(artist, title));
+        return NdlbFetched.isFetched(ctx, artist, title);
     }
 
     private void markFetched(String artist, String title) {
-        if (TextUtils.isEmpty(title)) return;
-        android.content.SharedPreferences prefs = ctx.getSharedPreferences(PREF_FETCHED, Context.MODE_PRIVATE);
-        java.util.Set<String> set = new java.util.HashSet<>(prefs.getStringSet("keys", new java.util.HashSet<>()));
-        set.add(NdlbText.fetchKey(artist, title));
-        prefs.edit().putStringSet("keys", new java.util.HashSet<>(set)).apply();
+        NdlbFetched.mark(ctx, artist, title);
     }
 
     /** True when the query text and this artist name share the words (both directions, lenient). */
@@ -765,9 +652,7 @@ public final class NdlbDiscoverFragment extends Fragment {
         LinearLayout r = row(title, sub, null);
         r.addView(thumb(it.getCover(), 48), 0);
         if (!TextUtils.isEmpty(it.getPreview()) || !TextUtils.isEmpty(it.getDeezerId())) {
-            TextView pv = actionText(getString(R.string.ndlb_preview));
-            pv.setTextSize(12f);
-            pv.setTextColor(NEUTRAL_INK);  // "that gray play button" (owner) beside the golden ▶
+            TextView pv = previewAction();  // grey play glyph beside the download / gold play
             pv.setOnClickListener(v -> previewChartItem(it, pv));
             r.addView(pv);
         }
@@ -834,9 +719,7 @@ public final class NdlbDiscoverFragment extends Fragment {
         LinearLayout r = row(rank + ". " + (it.getTitle() == null ? "" : it.getTitle()), sub, null);
         r.addView(thumb(it.getCover(), 48), 0);
         if (!TextUtils.isEmpty(it.getPreview()) || !TextUtils.isEmpty(it.getDeezerId())) {
-            TextView pv = actionText(getString(R.string.ndlb_preview));
-            pv.setTextSize(12f);
-            pv.setTextColor(NEUTRAL_INK);  // "that gray play button" (owner) beside the golden ▶
+            TextView pv = previewAction();  // grey play glyph beside the download / gold play
             pv.setOnClickListener(v -> previewChartItem(it, pv));
             r.addView(pv);
         }
@@ -889,85 +772,28 @@ public final class NdlbDiscoverFragment extends Fragment {
         return t;
     }
 
-    private static final int GOLD_TOP = 0xFFF6D365;
-    private static final int GOLD_BOT = 0xFFD99A1E;
-    private static final int GOLD_INK = 0xFF241A00;
-    /** Neutral grey for the Preview text and the download icon (the golden play is the accent). */
-    private static final int NEUTRAL_INK = 0xFF9AA0A6;
+    private static final int NEUTRAL_INK = NdlbActions.NEUTRAL_INK;
 
-    /** Round golden play button background — the desktop library play button's gradient. */
-    private android.graphics.drawable.GradientDrawable goldBg() {
-        android.graphics.drawable.GradientDrawable g =
-                new android.graphics.drawable.GradientDrawable(
-                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                        new int[]{GOLD_TOP, GOLD_BOT});
-        g.setShape(android.graphics.drawable.GradientDrawable.OVAL);
-        g.setStroke(dp(1), GOLD_BOT);
-        int s = dp(28);
-        g.setSize(s, s);
-        return g;
-    }
-
-    /** Paint an action TextView as the golden round ▶ (owner, 2026-12-20: "golden play button").
-     *  The triangle is the app's own ic_play vector tinted dark — the "▶" character renders as a
-     *  colour emoji on Android (blue square) and sat on the gold circle like a sticker. */
+    /** Round golden play button — the shared helper (Downloads and the Remixes dialog use it too). */
     private void paintGoldPlay(final TextView act) {
-        act.setBackground(goldBg());
-        act.setAlpha(1f);
-        act.setText("");
-        act.setGravity(Gravity.CENTER);
-        android.graphics.drawable.Drawable d = ctx.getDrawable(R.drawable.ic_play);
-        if (d != null) {
-            int s = dp(14);
-            d = d.mutate();
-            d.setTint(GOLD_INK);
-            d.setBounds(0, 0, s, s);
-        }
-        act.setCompoundDrawablesWithIntrinsicBounds(null, null, null, null);
-        act.setCompoundDrawables(d, null, null, null);  // plain setCompoundDrawables honours the bounds
-        act.setMinWidth(dp(32));
-        act.setMinHeight(dp(32));
-        act.setPadding(dp(9), dp(4), dp(9), dp(4));
-        act.setContentDescription(getString(R.string.ndlb_play));
+        NdlbActions.goldPlay(ctx, act);
     }
 
-    /** The Fetch action as a small download icon instead of the word (owner, 2026-12-20: "instead
-     *  of saying fetch there is small dl icon there which turns to golden play button then").
-     *  paintGoldPlay() swaps it for the golden ▶ once the track is in the library. */
+    /** The Fetch action as a small grey download icon instead of the word. */
     private TextView dlAction() {
         TextView t = actionText("");
-        t.setPadding(dp(12), dp(6), dp(4), dp(6));
-        t.setContentDescription(getString(R.string.ndlb_fetch));
-        t.setCompoundDrawables(dlDrawable(), null, null, null);
+        NdlbActions.dlIcon(ctx, t);
         return t;
-    }
-
-    /** ic_download in neutral grey, 22dp. */
-    private android.graphics.drawable.Drawable dlDrawable() {
-        android.graphics.drawable.Drawable d = ctx.getDrawable(R.drawable.ic_download);
-        if (d != null) {
-            int s = dp(22);
-            d = d.mutate();
-            d.setTint(NEUTRAL_INK);
-            d.setBounds(0, 0, s, s);
-        }
-        return d;
     }
 
     /** In flight: the icon stays, a "…" beside it, dimmed. */
     private void markFetching(final TextView act) {
-        act.setEnabled(false);
-        act.setAlpha(0.5f);
-        act.setText("…");
+        NdlbActions.fetching(ctx, act);
     }
 
     /** Back to the download icon (fetch failed, timed out or the job vanished). */
     private void resetFetchAction(final TextView act) {
-        act.setEnabled(true);
-        act.setAlpha(1f);
-        act.setText("");
-        act.setBackground(null);
-        act.setCompoundDrawables(dlDrawable(), null, null, null);
+        NdlbActions.resetDl(ctx, act);
     }
 
     private TextView header(String text) {
@@ -1328,6 +1154,14 @@ public final class NdlbDiscoverFragment extends Fragment {
             for (final NdlbTopSong s : top.getSongs()) {
                 final String st = s.getTitle() == null ? "" : s.getTitle();
                 LinearLayout r = row(st, s.getAlbum(), null);
+                if (!TextUtils.isEmpty(s.getPreview()) || !TextUtils.isEmpty(s.getDeezerId())) {
+                    // /top-songs carries deezerId + the signed preview: the same grey play glyph as
+                    // the charts and search rows (owner, 2026-12-21: preview must actually show).
+                    TextView pv = previewAction();
+                    pv.setOnClickListener(v ->
+                            previewer.previewDeezer(ctx, s.getDeezerId(), s.getPreview(), pv));
+                    r.addView(pv);
+                }
                 TextView act = dlAction();
                 r.addView(act);
                 final boolean owned = Boolean.TRUE.equals(s.getOwned()) || isFetched(name, st);

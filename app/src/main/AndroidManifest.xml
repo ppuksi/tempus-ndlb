@@ -50,6 +50,8 @@
 
         <activity android:name=".lan.LanPlaybackActivity" android:exported="false"
             android:theme="@style/AppTheme" />
+        <activity android:name=".ndlb.NdlbSettingsActivity" android:exported="false"
+            android:theme="@style/AppTheme" />
         <service android:name=".lan.LanReceiverService" android:exported="false"
             android:foregroundServiceType="connectedDevice" />
 
