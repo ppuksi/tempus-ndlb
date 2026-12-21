@@ -1185,5 +1185,11 @@
     <string name="ndlb_djsets_none_filter">Nothing matches that filter.</string>
     <string name="ndlb_gigs_rail_title">Gigs &amp; Festivals</string>
     <string name="ndlb_gigs_rail_none">No gigs or festivals near %1$s in the next months.</string>
-
+    <!-- gigs view: custom search, list/calendar toggle, price field, custom location -->
+    <string name="ndlb_gigs_search_hint">Search artist or keyword</string>
+    <string name="ndlb_gigs_mode_list">List</string>
+    <string name="ndlb_gigs_mode_calendar">Calendar</string>
+    <string name="ndlb_gigs_price">Ticket price</string>
+    <string name="ndlb_gigs_loc_custom_hint">City or place (e.g. Tampere)</string>
+    <string name="ndlb_gigs_loc_not_found">Could not find %1$s</string>
 </resources>

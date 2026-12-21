@@ -161,11 +161,60 @@ class NdlbSettingsFragment : PreferenceFragmentCompat() {
         builder.show()
     }
 
+    /**
+     * Custom location: type any place name (owner, 2026-12-21: "I would prefer simple custom
+     * field" over the service's hardcoded city list). The name is geocoded to lat/lon - first
+     * against the service's own /gigs/cities list (instant, exact/prefix match), then Android's
+     * Geocoder for anything else - and POSTed as a normal saved location.
+     */
     private fun openCityPicker() {
-        val app = (context ?: return).applicationContext
-        io.execute {
-            val out = NdlbApi.gigsCities(app)
-            main.post { if (isAdded) showCityPicker(out) }
+        val ctx = context ?: return
+        val input = android.widget.EditText(ctx)
+        input.hint = getString(R.string.ndlb_gigs_loc_custom_hint)
+        input.inputType = InputType.TYPE_CLASS_TEXT
+        input.setSingleLine(true)
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        val wrap = android.widget.FrameLayout(ctx)
+        wrap.setPadding(pad, pad / 2, pad, 0)
+        wrap.addView(input)
+        AlertDialog.Builder(ctx)
+            .setTitle(R.string.ndlb_gigs_loc_add)
+            .setView(wrap)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isEmpty()) return@setPositiveButton
+                val app = ctx.applicationContext
+                io.execute {
+                    val coords = resolvePlace(app, name)
+                    main.post {
+                        if (!isAdded) return@post
+                        if (coords == null) {
+                            toast(getString(R.string.ndlb_gigs_loc_not_found, name))
+                        } else {
+                            addLocation(name, coords.first, coords.second)
+                        }
+                    }
+                }
+            }
+            .show()
+    }
+
+    /** Place name -> (lat, lon): the service's city list first, then Android's Geocoder. */
+    @Suppress("DEPRECATION")
+    private fun resolvePlace(app: android.content.Context, name: String): Pair<Double, Double>? {
+        val cities = (NdlbApi.gigsCities(app) as? NdlbOutcome.Ok<NdlbGigsCities>)?.value
+            ?.cities.orEmpty()
+        val hit = cities.firstOrNull { it.name?.equals(name, ignoreCase = true) == true }
+            ?: cities.firstOrNull { it.name?.startsWith(name, ignoreCase = true) == true }
+        if (hit?.lat != null && hit.lon != null) return hit.lat to hit.lon
+        return try {
+            val found = android.location.Geocoder(app, java.util.Locale.getDefault())
+                .getFromLocationName(name, 1)
+            val g = found?.firstOrNull()
+            if (g != null) g.latitude to g.longitude else null
+        } catch (e: Exception) {
+            null
         }
     }
 
