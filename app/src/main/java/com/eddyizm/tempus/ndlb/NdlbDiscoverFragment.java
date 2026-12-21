@@ -329,6 +329,17 @@ public final class NdlbDiscoverFragment extends Fragment {
         backCb = new androidx.activity.OnBackPressedCallback(false) {
             @Override
             public void handleOnBackPressed() {
+                // The big player screen is the activity's bottom sheet. Back there must do what
+                // a swipe-down does: collapse the sheet and leave the tab you were reading alone.
+                // (owner, 2026-12-21: "when track is on big screen clicking back it reverts to
+                // discover main page instead of the open tab; swiping track down keeps the right
+                // tab page" - this callback was eating that Back press.)
+                android.app.Activity act = getActivity();
+                if (act instanceof com.eddyizm.tempus.ui.activity.MainActivity
+                        && ((com.eddyizm.tempus.ui.activity.MainActivity) act).isBottomSheetExpanded()) {
+                    ((com.eddyizm.tempus.ui.activity.MainActivity) act).collapseBottomSheetDelayed();
+                    return;
+                }
                 // Back inside the gigs tab walks back one level (detail -> gigs list) instead of
                 // jumping to the Discover landing page (owner, 2026-12-21: "if I click back from
                 // that opened view it reverts back to discover tab and not on the gig view").
