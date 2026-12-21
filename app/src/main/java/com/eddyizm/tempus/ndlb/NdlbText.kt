@@ -71,6 +71,26 @@ object NdlbText {
         val cut = a.indexOf(';')
         return if (cut > 0) a.substring(0, cut).trim() else a
     }
+
+    /**
+     * Does a `/remixes` row belong to this track? Kept as ONE pure function so the admission rule
+     * is unit-tested (audit M1, 2026-12-21: the search artist and the filter artist are not the
+     * same string — the search gets [primaryCredit], the admission check gets the FULL credit line,
+     * otherwise any title that merely starts with the base title by the primary artist slipped in).
+     *
+     * A row passes when its base title equals ours (any remixer), or when its base title is ours
+     * plus something (e.g. "For An Angel 2009 …") AND the row's artist credits the searched artist.
+     */
+    @JvmStatic
+    fun remixMatches(artistFull: String?, title: String?, candTitle: String?, candArtist: String?): Boolean {
+        val wantedBase = baseTitle(title)
+        if (wantedBase.isEmpty()) return false
+        val b = baseTitle(candTitle)
+        if (b.isEmpty()) return false
+        if (b == wantedBase) return true
+        val src = norm(artistFull)
+        return src.isNotEmpty() && b.startsWith(wantedBase) && norm(candArtist).contains(src)
+    }
 }
 
 /**

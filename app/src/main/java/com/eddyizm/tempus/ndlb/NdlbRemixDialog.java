@@ -57,7 +57,14 @@ public final class NdlbRemixDialog {
                 .setPositiveButton(android.R.string.ok, null)
                 .create();
         final NdlbPreviewer previewer = new NdlbPreviewer(ctx);
-        dialog.setOnDismissListener(d -> previewer.release());
+        // The rows live in this dialog's own view tree: once it is dismissed the poll chains must
+        // stop touching them (audit M2, 2026-12-21: a poll could Toast ~100 s after the dialog closed).
+        final java.util.concurrent.atomic.AtomicBoolean alive =
+                new java.util.concurrent.atomic.AtomicBoolean(true);
+        dialog.setOnDismissListener(d -> {
+            alive.set(false);
+            previewer.release();
+        });
         dialog.show();
 
         TextView loading = new TextView(ctx);
@@ -75,22 +82,13 @@ public final class NdlbRemixDialog {
                 if (out instanceof NdlbOutcome.Ok) rm = ((NdlbOutcome.Ok<NdlbRemixes>) out).getValue();
                 List<NdlbRemixItem> kept = new ArrayList<>();
                 if (rm != null && rm.getItems() != null) {
-                    String wantedBase = NdlbText.baseTitle(title);
-                    String srcArtist = norm(searchArtist);
                     for (NdlbRemixItem it : rm.getItems()) {
-                        String b = NdlbText.baseTitle(it.getTitle());
-                        if (b.isEmpty()) continue;
                         // The endpoint is a Deezer TEXT search, so it returns other artists' songs
-                        // that merely share the words. Keep a row only when the base title is the
-                        // SAME, or when it is the same title plus something (e.g. "For An Angel
-                        // 2009 …") AND the artist is the one we searched for. No loose `contains`,
-                        // which is what let "Dream for an Angel with Buddha Love" by Atlas Archer
-                        // through (cassandra HIGH, 2026-12-19).
-                        if (b.equals(wantedBase)) {
-                            kept.add(it);
-                        } else if (srcArtist.length() > 0 && !srcArtist.isEmpty()
-                                && b.startsWith(wantedBase)
-                                && norm(it.getArtist()).contains(srcArtist)) {
+                        // that merely share the words. The admission rule is NdlbText.remixMatches
+                        // (unit-tested) and takes the FULL credit line, while the SEARCH above gets
+                        // only the primary credit (audit M1, 2026-12-21: using the reduced string on
+                        // both sides admitted any same-artist title that merely starts with ours).
+                        if (NdlbText.remixMatches(artist, title, it.getTitle(), it.getArtist())) {
                             kept.add(it);
                         }
                     }
@@ -155,7 +153,7 @@ public final class NdlbRemixDialog {
                         row.setOnClickListener(v -> play(ctx, rowArtist, rowTitle, it.getSongId()));
                     } else if (NdlbSettings.INSTANCE.canPost(ctx)) {
                         NdlbActions.dlIcon(ctx, act);
-                        act.setOnClickListener(v -> fetch(ctx, it, act, row));
+                        act.setOnClickListener(v -> fetch(ctx, it, act, row, alive));
                     } else {
                         NdlbActions.dlIcon(ctx, act);
                         act.setAlpha(0.4f);
@@ -176,7 +174,8 @@ public final class NdlbRemixDialog {
     }
 
     private static void fetch(final Context ctx, final NdlbRemixItem it, final TextView act,
-                              final LinearLayout row) {
+                              final LinearLayout row,
+                              final java.util.concurrent.atomic.AtomicBoolean alive) {
         act.setEnabled(false);
         NdlbActions.fetching(ctx, act);
         final String artist = it.getArtist() == null ? "" : it.getArtist();
@@ -186,6 +185,7 @@ public final class NdlbRemixDialog {
         EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbTrackJob> out = NdlbApi.INSTANCE.track(ctx, artist, title, wantSec);
             MAIN.post(() -> {
+                if (!alive.get()) return;
                 NdlbTrackJob job = null;
                 if (out instanceof NdlbOutcome.Ok) job = ((NdlbOutcome.Ok<NdlbTrackJob>) out).getValue();
                 if (job != null && (Boolean.TRUE.equals(job.getAlready()) || "done".equals(job.getStatus()))) {
@@ -195,7 +195,7 @@ public final class NdlbRemixDialog {
                 } else if (job != null && job.getId() != null && !job.isTerminal()) {
                     // 202: a real job. Poll it like every other Fetch site does — the dialog used to
                     // stamp "Added" on the accepted response and never learn the outcome.
-                    poll(ctx, job.getId(), it, act, row, 0);
+                    poll(ctx, job.getId(), it, act, row, 0, alive);
                 } else {
                     NdlbActions.resetDl(ctx, act);
                     String why = NdlbUi.describe(out);
@@ -217,14 +217,18 @@ public final class NdlbRemixDialog {
 
     /** Poll GET /track/<id> (2.5 s x 40) to a terminal state; toast what landed. */
     private static void poll(final Context ctx, final String jobId, final NdlbRemixItem it,
-                             final TextView act, final LinearLayout row, final int attempt) {
+                             final TextView act, final LinearLayout row, final int attempt,
+                             final java.util.concurrent.atomic.AtomicBoolean alive) {
+        if (!alive.get()) return;
         if (attempt >= 40) {
             NdlbActions.resetDl(ctx, act);
+            Toast.makeText(ctx, ctx.getString(R.string.ndlb_fetch_slow), Toast.LENGTH_SHORT).show();
             return;
         }
         MAIN.postDelayed(() -> EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbTrackJob> out = NdlbApi.INSTANCE.trackJob(ctx, jobId);
             MAIN.post(() -> {
+                if (!alive.get()) return;
                 NdlbTrackJob job = null;
                 if (out instanceof NdlbOutcome.Ok) job = ((NdlbOutcome.Ok<NdlbTrackJob>) out).getValue();
                 if (job == null) {
@@ -232,12 +236,14 @@ public final class NdlbRemixDialog {
                         NdlbActions.resetDl(ctx, act);
                         return;
                     }
-                    poll(ctx, jobId, it, act, row, attempt + 1);
+                    poll(ctx, jobId, it, act, row, attempt + 1, alive);
                     return;
                 }
                 if ("done".equals(job.getStatus())) {
-                    String a = job.getArtist() == null ? "" : job.getArtist();
-                    String t = job.getTitle() == null ? "" : job.getTitle();
+                    // Re-key with the ROW's artist/title (the pair the ownership check reads), not
+                    // the job's echo: a punctuation difference re-offered Download on reopen (M2).
+                    String a = it.getArtist() == null ? "" : it.getArtist();
+                    String t = it.getTitle() == null ? "" : it.getTitle();
                     NdlbFetched.mark(ctx, a, t);
                     markPlayable(ctx, act, row, a, t);
                     Toast.makeText(ctx, landed(job), Toast.LENGTH_LONG).show();
@@ -247,8 +253,8 @@ public final class NdlbRemixDialog {
                     Toast.makeText(ctx, why.isEmpty() ? ctx.getString(R.string.ndlb_discover_no_hits) : why,
                             Toast.LENGTH_SHORT).show();
                 } else {
-                    act.setText(R.string.ndlb_fetching);
-                    poll(ctx, jobId, it, act, row, attempt + 1);
+                    NdlbActions.fetching(ctx, act);   // glyph only, no text label (audit M2)
+                    poll(ctx, jobId, it, act, row, attempt + 1, alive);
                 }
             });
         }), 2500);
@@ -259,10 +265,6 @@ public final class NdlbRemixDialog {
         if (TextUtils.isEmpty(p)) return "done";
         int i = p.lastIndexOf('/');
         return "Landed: " + (i >= 0 ? p.substring(i + 1) : p);
-    }
-
-    private static String norm(String s) {
-        return s == null ? "" : s.trim().toLowerCase();
     }
 
     private static int dp(Context ctx, int v) {

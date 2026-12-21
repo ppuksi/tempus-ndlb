@@ -60,6 +60,7 @@
         <Preference
             app:key="ndlb_version"
             app:title="@string/ndlb_settings_version_title"
+            app:persistent="false"
             app:selectable="false" />
     </PreferenceCategory>
 </PreferenceScreen>

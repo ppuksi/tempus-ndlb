@@ -114,20 +114,24 @@ class NdlbSettingsFragment : PreferenceFragmentCompat() {
         findPreference<EditTextPreference>(NdlbSettings.KEY_GIGS_URL)?.summary =
             NdlbSettings.gigsUrl(app) ?: getString(R.string.ndlb_settings_gigs_unset)
         findPreference<ListPreference>(NdlbSettings.KEY_MIX_SOURCE)?.let { p ->
-            if (p.value.isNullOrBlank()) p.value = "youtube"
-            p.summary = p.entry ?: p.value ?: ""
+            // Read-only summary: do NOT write the default into the pref from a render (audit M3) —
+            // an unset pref means "bridge default" and stays that way until the user picks one.
+            p.summary = p.entry ?: p.value
+                ?: p.entries.firstOrNull()?.toString() ?: ""
         }
         findPreference<Preference>("ndlb_mix_persource")?.summary =
             NdlbSettings.mixPerSource(app).let { n ->
                 if (n <= 0) getString(R.string.ndlb_settings_persource_default) else n.toString()
             }
         findPreference<Preference>("ndlb_mix_bag_info")?.summary =
-            NdlbSettings.mixBag(app).ifBlank { "all engines (bridge default)" }
+            NdlbSettings.mixBag(app).ifBlank { getString(R.string.ndlb_settings_bag_default) }
         findPreference<Preference>("ndlb_version")?.summary = BuildConfig.VERSION_NAME
     }
 
-    override fun onDestroyView() {
+    override fun onDestroy() {
+        // onDestroy, not onDestroyView: a PreferenceFragmentCompat instance can get its view
+        // recreated (back stack) and a shut-down executor would break the next Test connection (M3).
         io.shutdownNow()
-        super.onDestroyView()
+        super.onDestroy()
     }
 }

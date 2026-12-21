@@ -130,9 +130,12 @@ public final class NdlbDownloads {
                 if (tracks != null && !tracks.isEmpty()) {
                     int shown = 0;
                     for (final NdlbRecentTrack t : tracks) {
-                        if (shown++ >= RECENT_ROWS_CAP) break;
+                        // skip before the cap: a null element or an empty title must not eat a row
+                        // of the 60 (audit M5, 2026-12-21)
+                        if (t == null) continue;
                         String title = t.getTitle() == null ? "" : t.getTitle();
                         if (TextUtils.isEmpty(title)) continue;
+                        if (shown++ >= RECENT_ROWS_CAP) break;
                         StringBuilder sub = new StringBuilder();
                         if (!TextUtils.isEmpty(t.getArtist())) sub.append(credits(t.getArtist()));
                         if (!TextUtils.isEmpty(t.getAlbum())) {
@@ -150,7 +153,7 @@ public final class NdlbDownloads {
                 for (final NdlbRecentAlbum ra : albums) {
                     if (shown++ >= 20) break;
                     StringBuilder sub = new StringBuilder();
-                    if (!TextUtils.isEmpty(ra.getArtist())) sub.append(ra.getArtist());
+                    if (!TextUtils.isEmpty(ra.getArtist())) sub.append(credits(ra.getArtist()));
                     if (ra.getSongCount() != null && ra.getSongCount() > 1) {
                         sub.append(sub.length() > 0 ? " · " : "").append(ra.getSongCount()).append(" tracks");
                     }

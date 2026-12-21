@@ -27,6 +27,8 @@ public final class NdlbPlay {
 
     public static void play(final Context ctx, final String artist, final String title) {
         if (ctx == null || TextUtils.isEmpty(title)) return;
+        // The app's own playback is about to start: silence any 30 s preview first (audit H2).
+        NdlbPreviewer.stopActive();
         final Handler main = new Handler(Looper.getMainLooper());
         EXECUTOR.execute(() -> {
             com.eddyizm.tempus.subsonic.models.Child found = null;
@@ -72,6 +74,7 @@ public final class NdlbPlay {
             play(ctx, artist, title);
             return;
         }
+        NdlbPreviewer.stopActive();
         final Handler main = new Handler(Looper.getMainLooper());
         EXECUTOR.execute(() -> {
             com.eddyizm.tempus.subsonic.models.Child found = null;
@@ -86,7 +89,18 @@ public final class NdlbPlay {
                 // fall through to the name search below
             }
             if (found == null && !TextUtils.isEmpty(title)) {
-                found = searchOwnSong(artist == null ? "" : artist, title);
+                // Navidrome needs a moment to index a file that just landed: retry like play() does.
+                for (int attempt = 0; attempt < 3 && found == null; attempt++) {
+                    if (attempt > 0) {
+                        try {
+                            Thread.sleep(800);
+                        } catch (InterruptedException ie) {
+                            Thread.currentThread().interrupt();
+                            break;
+                        }
+                    }
+                    found = searchOwnSong(artist == null ? "" : artist, title);
+                }
             }
             final com.eddyizm.tempus.subsonic.models.Child song = found;
             main.post(() -> {
