@@ -585,9 +585,16 @@ public final class NdlbDiscoverFragment extends Fragment {
     private void loadSimilarRail(final int gen) {
         final String seedId = NdlbNowPlaying.artistId(ctx);
         if (TextUtils.isEmpty(seedId)) return;   // nothing has played yet: no rail
+        // The +5 s prefetch (NdlbPrefetch) already warmed this seed: paint it now, no read.
+        final NdlbOutcome<NdlbSimilarSongs> cached = NdlbLandingCache.similarFor(seedId);
+        if (cached != null) {
+            renderSimilarRail(cached, NdlbNowPlaying.artistName(ctx));
+            return;
+        }
         EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbSimilarSongs> out =
                     NdlbApi.INSTANCE.similarSongs(ctx, seedId, SIMILAR_ROWS, false);
+            NdlbLandingCache.putSimilar(seedId, out);
             onPage(gen, () -> {
                 if (destroyed || !"discover".equals(page)) return;
                 renderSimilarRail(out, NdlbNowPlaying.artistName(ctx));
@@ -618,6 +625,7 @@ public final class NdlbDiscoverFragment extends Fragment {
         EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbSimilarSongs> out =
                     NdlbApi.INSTANCE.similarSongs(ctx, seedId, SIMILAR_ROWS, true);
+            NdlbLandingCache.putSimilar(seedId, out);
             onPage(gen, () -> {
                 if (destroyed || !"discover".equals(page)) return;
                 renderSimilarRail(out, name);
@@ -730,6 +738,14 @@ public final class NdlbDiscoverFragment extends Fragment {
         if (TextUtils.isEmpty(NdlbSettings.INSTANCE.baseUrl(ctx))) return;
         final String[] genres = {"all", "trance"};
         final int gen = pageGen;
+        // Instant path (owner, 2026-12-22: "can it load on background so that discover page is
+        // instant?"): NdlbPrefetch keeps the landing's payloads warm in NdlbLandingCache, so when
+        // both the charts and the rails are fresh the page paints from memory and no read is made.
+        if (NdlbLandingCache.charts() != null && NdlbLandingCache.railsFresh()) {
+            paintLandingFromCache();
+            loadSimilarRail(gen);
+            return;
+        }
         loadSimilarRail(gen);   // top of the page; lands after the charts and inserts itself at 0
         EXECUTOR.execute(() -> {
             final java.util.LinkedHashMap<String, NdlbChart> loaded = new java.util.LinkedHashMap<>();
@@ -747,6 +763,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                     why.set(NdlbUi.describe(out));
                 }
             }
+            if (!loaded.isEmpty()) NdlbLandingCache.putCharts(loaded);
             onPage(gen, () -> {
                 if (destroyed) return;
                 if (loaded.isEmpty()) {
@@ -763,20 +780,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                     });
                     content.addView(again);
                 }
-                for (java.util.Map.Entry<String, NdlbChart> e : loaded.entrySet()) {
-                    final String genre = e.getKey();
-                    NdlbChart c = e.getValue();
-                    LinearLayout head = row(c.getLabel() == null ? genre : c.getLabel(), "",
-                            getString(R.string.ndlb_see_all));
-                    TextView all = actionOf(head);
-                    if (all != null) all.setOnClickListener(v -> openTopChart(genre));
-                    content.addView(head);
-                    int rank = 0;
-                    for (NdlbChartItem it : c.getItems()) {
-                        rank++;
-                        content.addView(chartRow(rank, it));
-                    }
-                }
+                renderChartSections(loaded);
                 EXECUTOR.execute(() -> {
                     if (gen != pageGen) return;
                     final NdlbOutcome<NdlbDjSets> setsOut = NdlbApi.INSTANCE.djSets(ctx, 12);
@@ -787,6 +791,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                             ? NdlbApi.INSTANCE.gigsEvents(ctx, isoDay(0), isoDay(120), "date",
                             null, null, null, false, 6, 0, NdlbSettings.INSTANCE.gigsLoc(ctx))
                             : null;
+                    NdlbLandingCache.putRails(ctx, setsOut, latestOut, gigsOut);
                     onPage(gen, () -> {
                         if (destroyed) return;
                         renderRails(setsOut, latestOut, gigsOut);
@@ -794,6 +799,35 @@ public final class NdlbDiscoverFragment extends Fragment {
                 });
             });
         });
+    }
+
+    /** The chart top-5 blocks of the landing (shared by the fresh path and the cached paint). */
+    private void renderChartSections(final java.util.LinkedHashMap<String, NdlbChart> loaded) {
+        for (java.util.Map.Entry<String, NdlbChart> e : loaded.entrySet()) {
+            final String genre = e.getKey();
+            NdlbChart c = e.getValue();
+            LinearLayout head = row(c.getLabel() == null ? genre : c.getLabel(), "",
+                    getString(R.string.ndlb_see_all));
+            TextView all = actionOf(head);
+            if (all != null) all.setOnClickListener(v -> openTopChart(genre));
+            content.addView(head);
+            int rank = 0;
+            for (NdlbChartItem it : c.getItems()) {
+                rank++;
+                content.addView(chartRow(rank, it));
+            }
+        }
+    }
+
+    /**
+     * Paint the whole landing from NdlbLandingCache: charts, the DJ-set rail, New & fresh and the
+     * gigs rail (the last one only when it was cached for the same saved location). No network.
+     */
+    private void paintLandingFromCache() {
+        java.util.LinkedHashMap<String, NdlbChart> charts = NdlbLandingCache.charts();
+        if (charts != null) renderChartSections(charts);
+        renderRails(NdlbLandingCache.setsOut(), NdlbLandingCache.latestOut(),
+                NdlbLandingCache.gigsOut(ctx));
     }
 
     /** The landing page rails, drawn after the charts (see loadFrontPage): DJ sets + New & fresh.

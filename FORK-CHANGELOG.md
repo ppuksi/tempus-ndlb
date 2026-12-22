@@ -4,6 +4,27 @@ Fork builds add the `-ndlb.N` suffix to the upstream `versionName` (`4.34.0-ndlb
 v4.34.0 + fork build 52). `versionCode` stays upstream's. This file lists the fork's own changes;
 upstream's `CHANGELOG.md` is left exactly as upstream ships it.
 
+## ndlb.68 — 2026-12-22
+
+`4.34.0-ndlb.68` · 49 ndlb unit tests · source delta `ndlb-tempus.patch`.
+
+**The Discover landing paints from cache**
+
+- The landing (two chart top-5s, the DJ-set rail, New & fresh, the gigs rail, the similar rail) is
+  kept in memory for five minutes (`NdlbLandingCache`): reopening the tab paints it in one frame
+  with no read at all, and only when the cache is missing or stale is the network asked.
+- The similar rail is cached per seed artist, so switching back to the tab with the same artist
+  playing costs nothing.
+
+**A +5 s background warm-up per track**
+
+- Five seconds after the playing track settles, one worker warms what the app will show next:
+  the landing's own reads into the cache, the similar-songs rail for that artist, and the remix
+  fan-out for that track (so the R chip and the track menu's Remixes row answer at once).
+- Fast track changes do nothing: a new track cancels the pending timer and the timer only re-arms
+  for a *different* track (the player re-emits metadata on play/pause, which must not push it
+  forward forever). A newer track's warm-up also stops an older one between steps.
+
 ## ndlb.66 — 2026-12-22
 
 `4.34.0-ndlb.66` · 49 ndlb unit tests · source delta `ndlb-tempus.patch`.

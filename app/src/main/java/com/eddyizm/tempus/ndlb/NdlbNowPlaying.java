@@ -39,17 +39,24 @@ public final class NdlbNowPlaying {
             String id = md.extras.getString("artistId");
             String name = md.extras.getString("artist");
             if (TextUtils.isEmpty(name) && md.artist != null) name = String.valueOf(md.artist);
+            String title = md.extras.getString("title");
+            if (TextUtils.isEmpty(title) && md.title != null) title = String.valueOf(md.title);
             if (TextUtils.isEmpty(id)) return;
-            if (id.equals(artistId) && name != null && name.equals(artistName)) return;
+            boolean unchanged = id.equals(artistId) && name != null && name.equals(artistName);
             artistId = id;
             artistName = name == null ? "" : name;
-            try {
-                SharedPreferences p = ctx.getApplicationContext()
-                        .getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-                p.edit().putString(KEY_ID, artistId).putString(KEY_NAME, artistName).apply();
-            } catch (Exception ignored) {
-                // a failed prefs write must never break playback
+            if (!unchanged) {
+                try {
+                    SharedPreferences p = ctx.getApplicationContext()
+                            .getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+                    p.edit().putString(KEY_ID, artistId).putString(KEY_NAME, artistName).apply();
+                } catch (Exception ignored) {
+                    // a failed prefs write must never break playback
+                }
             }
+            // Every music metadata change (an artist's next track too) re-arms the +5 s warm-up:
+            // the landing's payloads, the similar rail for this artist, the remixes of this track.
+            NdlbPrefetch.onTrack(ctx, artistId, artistName, title == null ? "" : title);
         }
     }
 
