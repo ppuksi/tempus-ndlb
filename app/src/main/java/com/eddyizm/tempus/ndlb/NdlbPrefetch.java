@@ -50,8 +50,17 @@ public final class NdlbPrefetch {
     private static volatile int token;
     /** The track the timer is armed for: the same track re-observed never re-arms (see below). */
     private static volatile String lastKey = "";
+    /** When the timer for `lastKey` was armed: lets a long-playing track re-warm once the
+     *  landing cache has gone stale (audit F4, 2026-12-22). */
+    private static volatile long lastWarmAt = 0L;
 
     private NdlbPrefetch() {
+    }
+
+    /** Called when the bridge base URL changes: the next track observation must arm again. */
+    public static void reset() {
+        lastKey = "";
+        lastWarmAt = 0L;
     }
 
     /** Called on every metadata change of a music track (see NdlbNowPlaying.observe). */
@@ -62,10 +71,14 @@ public final class NdlbPrefetch {
         final String tr = title == null ? "" : title;
         // The player re-emits its metadata for reasons that are not a track change (play/pause, a
         // notification update). Re-arming on those would push the 5 s timer forward forever, so
-        // only a different track arms it.
+        // the same track never re-arms inside the landing TTL — but once that cache has gone stale
+        // the same track DOES re-warm (a track that plays for an hour must not leave Discover
+        // cold), and a different track always arms.
         final String key = id + "|" + tr + "|" + name;
-        if (key.equals(lastKey)) return;
+        final long now = System.currentTimeMillis();
+        if (key.equals(lastKey) && now - lastWarmAt < NdlbLandingCache.TTL_MS) return;
         lastKey = key;
+        lastWarmAt = now;
         final Context app = ctx.getApplicationContext();
         final int mine = ++token;
         if (pending != null) MAIN.removeCallbacks(pending);

@@ -219,7 +219,12 @@ public final class NdlbFetches {
             schedulePoll(e, 0);
             return;
         }
-        fail(e, NdlbUi.describe(out));
+        // The lane's own error word beats a generic describe() (an Ok terminal answer that is not
+        // "done" describes to "" — audit F9): prefer job.getError(), keep describe() as fallback.
+        String why = job != null && job.getError() != null && !job.getError().isEmpty()
+                ? job.getError()
+                : NdlbUi.describe(out);
+        fail(e, why);
     }
 
     private static void schedulePoll(final Entry e, final int attempt) {

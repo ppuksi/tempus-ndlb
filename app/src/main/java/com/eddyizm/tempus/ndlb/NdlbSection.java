@@ -426,9 +426,10 @@ public final class NdlbSection {
     @Nullable
     private String resolveMbidByName(String name) {
         if (TextUtils.isEmpty(name)) return null;
-        // the playing artist's page was warmed with this resolve (NdlbPrefetch → NdlbArtistCache)
-        String cached = NdlbArtistCache.mbid(name);
-        if (cached != null && !cached.isEmpty()) return cached;
+        // Answer from the search, NEVER from NdlbArtistCache.mbid(name): that map is a folded-name
+        // hint filled from whatever was playing, so two artists sharing a name would serve each
+        // other's discography (audit F1, 2026-12-22). The bridge caches /search itself, and the
+        // prefetch keeps it warm, so this read is cheap.
         try {
             NdlbSearchResult r = okValue(NdlbApi.INSTANCE.searchArtists(context, name, 5));
             if (r == null) return null;
@@ -449,6 +450,11 @@ public final class NdlbSection {
     public static void seedCache(String artistId, NdlbMissing data) {
         if (TextUtils.isEmpty(artistId) || data == null) return;
         CACHE.put(artistId, new CacheEntry(System.currentTimeMillis(), data));
+    }
+
+    /** Drop the per-artist missing-albums cache: called when the bridge base URL changes. */
+    public static void clearCache() {
+        CACHE.clear();
     }
 
     private void fetchExtras(final String mbid, final String name, final boolean includeAlbums) {

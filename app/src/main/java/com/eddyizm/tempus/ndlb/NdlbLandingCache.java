@@ -40,6 +40,26 @@ public final class NdlbLandingCache {
     private NdlbLandingCache() {
     }
 
+    /* ---------- invalidation ---------- */
+
+    /**
+     * Drop everything: called when the bridge base URL changes (audit F3, 2026-12-22). The caches
+     * are process-wide and were not keyed by the URL, so the first frame after pointing at another
+     * bridge could otherwise paint the previous bridge's charts and rails.
+     */
+    public static void clear() {
+        charts = null;
+        chartsAt = 0L;
+        setsOut = null;
+        latestOut = null;
+        gigsOut = null;
+        gigsLoc = "";
+        railsAt = 0L;
+        simOut = null;
+        simSeed = "";
+        simAt = 0L;
+    }
+
     private static boolean fresh(long at) {
         return at > 0 && System.currentTimeMillis() - at < TTL_MS;
     }
@@ -64,11 +84,20 @@ public final class NdlbLandingCache {
                                 @Nullable NdlbOutcome<NdlbDjSets> sets,
                                 @Nullable NdlbOutcome<NdlbLatest> latest,
                                 @Nullable NdlbOutcome<NdlbGigsResponse> gigs) {
-        setsOut = sets;
-        latestOut = latest;
-        gigsOut = gigs;
+        // Only an Ok answer is worth remembering: a failed one stored as "fresh" made the landing
+        // fast path keep an empty rail for the whole TTL with no retry (audit F2, 2026-12-22).
+        setsOut = okOnly(sets);
+        latestOut = okOnly(latest);
+        gigsOut = okOnly(gigs);
         gigsLoc = gigsLocOf(ctx);
-        railsAt = System.currentTimeMillis();
+        if (setsOut != null || latestOut != null || gigsOut != null) {
+            railsAt = System.currentTimeMillis();
+        }
+    }
+
+    @Nullable
+    private static <T> NdlbOutcome<T> okOnly(@Nullable NdlbOutcome<T> out) {
+        return out instanceof NdlbOutcome.Ok ? out : null;
     }
 
     public static boolean railsFresh() {

@@ -65,6 +65,13 @@ object NdlbSettings {
 
     fun setBaseUrl(context: Context, value: String?) {
         prefs(context).edit { putString(KEY_BASE_URL, value?.trim().orEmpty()) }
+        // Another bridge means another library: the process-wide caches of the landing and the
+        // artist page must not survive the switch (audit F3, 2026-12-22), and the next track
+        // observation has to arm the warm-up again.
+        NdlbLandingCache.clear()
+        NdlbArtistCache.clear()
+        NdlbSection.clearCache()
+        NdlbPrefetch.reset()
     }
 
     fun setToken(context: Context, value: String?) {
