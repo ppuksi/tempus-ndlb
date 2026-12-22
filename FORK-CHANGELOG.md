@@ -4,6 +4,59 @@ Fork builds add the `-ndlb.N` suffix to the upstream `versionName` (`4.34.0-ndlb
 v4.34.0 + fork build 52). `versionCode` stays upstream's. This file lists the fork's own changes;
 upstream's `CHANGELOG.md` is left exactly as upstream ships it.
 
+## ndlb.74 — 2026-12-22
+
+`4.34.0-ndlb.74` · 49 ndlb unit tests · audit fixes for ndlb.73 (cassandra, FIX FIRST).
+
+- **The list sweep cannot freeze the player any more.** `NdlbPlay.playList` runs on its own
+  worker, resolves the tapped row first, has one 8 s deadline for the whole list (a row that does
+  not answer is dropped), and a newest-tap-wins token so a late sweep can never start its queue on
+  top of a newer tap. It also refuses a song with no id.
+- **Album Back goes home.** `lastArtist` is cleared when the landing renders or any top-level page
+  opens, so an album opened from New & fresh no longer sends Back to whatever artist was visited
+  earlier that session; `gigDetailOpen`/`discoverDeep` are cleared with the view so the rebuild
+  after a tab switch does not eat the next Back.
+- **The "More like" rail can no longer cache a dead answer**: only an Ok answer with rows is kept
+  (a Fail or an empty pending used to stick for the session with no retry), and a bridge change now
+  cancels an in-flight warm instead of writing the old bridge's charts back into the cleared cache.
+- **New & fresh**: the 15-row cap counts rendered rows only (filtered rows used to eat slots), a
+  cover is removed only on a real 404 (an offline read no longer empties the rail) and only after
+  the row is attached, the whole rail goes when nothing is left under its header, and the dl button
+  is only drawn when the session can actually post.
+- **The 1 s start-up warm and the +5 s track warm no longer fight**: `NdlbPrefetch` keeps the
+  playing track's title too, so both arm under the same key and the restored track's first metadata
+  emission is a no-op instead of aborting the start warm.
+
+## ndlb.73 — 2026-12-22
+
+`4.34.0-ndlb.73` · 49 ndlb unit tests · source delta `ndlb-tempus.patch`.
+
+**The list you see is the queue; the bottom of every list is reachable; the "More like" rail is
+ready and stays put; New & fresh loses the broken rows and gains its dl button**
+
+- **Downloads (Tracks and Bridge): tapping a track plays the whole visible list as the queue.**
+  The top row is the first track and the bottom row the last, so previous walks up the list and next
+  walks down it. Every row is resolved to its library song in the background (a small pool, so a
+  60-row list answers in a fraction of a second); rows that resolve nothing are skipped and the
+  tapped row keeps its place.
+- **Bottom room for the overlays.** The peek player bar and the bottom navigation bar used to sit on
+  top of the last rows: the Downloads list had no bottom padding at all and the Discover reserve was
+  ~40 dp short. One shared reserve (`NdlbUi.bottomReserve`: player bar + nav bar + system bars) now
+  pads both, so the last row of any list can be scrolled clear of both.
+- **"More like <artist>" loads in the background at app start** (not only five seconds after a track
+  settles) and **stays constant** for as long as the same artist is the seed: the time-based expiry
+  that reshuffled the rail every few minutes is gone, and the +5 s warm no longer re-fetches a rail
+  that is already there. The rail's own reload glyph and a new playing artist are the only things
+  that change it.
+- **Discover → New & fresh**: every album row has its **dl button** on the right (posts the album
+  request). Rows the store cannot identify (no real MusicBrainz id, empty title) are not drawn, and
+  a row whose cover art 404s is removed instead of showing the grey placeholder.
+- **Album page**: a cold MusicBrainz answer (`pending`) now waits and re-fetches itself instead of
+  drawing "Album · 0 tracks"; a genuinely empty release group says so instead of showing an album
+  with no info; the in-page **‹ Back works everywhere** (it did nothing when the album was opened
+  from the landing) and **system Back returns to the Discover landing** instead of leaving the tab
+  for whatever tab was open before.
+
 ## ndlb.72 — 2026-12-22
 
 `4.34.0-ndlb.72` · 49 ndlb unit tests · source delta `ndlb-tempus.patch`.
