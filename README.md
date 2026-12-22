@@ -63,7 +63,9 @@ track menu and the settings activity. Five unit test files (49 tests) sit under
 
 ## It needs the bridge
 
-Same bridge as the desktop client (the `ndlb` repo). Field-level contract:
+Same bridge as the desktop client (the `ndlb` repo: https://github.com/ppuksi/ndlb).
+Start the bridge first (its README has the install: clone, fill in `.env`, `docker compose up
+-d --build`), then set the bridge URL and token below. Field-level contract:
 `docs/DISCOVER-CONTRACT.md` in the bridge repo.
 
 ## Configuration
