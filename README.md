@@ -104,10 +104,10 @@ prerelease builds).
 
 ## Versioning and changelog
 
-- `versionName` is the upstream base plus the fork suffix: **`4.34.0-ndlb.69`** = upstream v4.34.0,
-  fork build 69. `versionCode` stays upstream's, so a fork build installs over the same upstream
+- `versionName` is the upstream base plus the fork suffix: **`4.34.0-ndlb.70`** = upstream v4.34.0,
+  fork build 70. `versionCode` stays upstream's, so a fork build installs over the same upstream
   build and back.
-- Every public cut is a tag/release `ndlb.N` (e.g. `ndlb.69`) carrying its APK; the release notes
+- Every public cut is a tag/release `ndlb.N` (e.g. `ndlb.70`) carrying its APK; the release notes
   name the APK, its sha256 and the test count.
 - **`FORK-CHANGELOG.md`** lists what each fork build changed. Upstream's `CHANGELOG.md` is
   untouched and still describes upstream's own releases.

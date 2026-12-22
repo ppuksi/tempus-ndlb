@@ -46,12 +46,31 @@ public final class NdlbArtistCache {
     private NdlbArtistCache() {
     }
 
+    /** Drop everything: called when the bridge base URL changes (audit F3, 2026-12-22). */
+    public static void clear() {
+        synchronized (MBIDS) {
+            MBIDS.clear();
+        }
+        synchronized (INFOS) {
+            INFOS.clear();
+        }
+        synchronized (TOPS) {
+            TOPS.clear();
+        }
+    }
+
     /** Names are compared folded: "Armin van Buuren" and "armin van buuren" are one artist. */
     private static String key(@Nullable String name) {
         return name == null ? "" : name.trim().toLowerCase(java.util.Locale.ROOT);
     }
 
     /* ---------- name -> MusicBrainz id ---------- */
+
+    /**
+     * A WARM-UP HINT only: the prefetch uses it to avoid re-resolving the playing artist. It is
+     * keyed by folded NAME, so two artists sharing a name collide — never answer a page from it
+     * (audit F1, 2026-12-22: `NdlbSection.resolveMbidByName` must use the /search exact hit).
+     */
 
     public static void putMbid(@Nullable String name, @Nullable String mbid) {
         if (mbid == null || mbid.isEmpty()) return;

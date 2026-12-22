@@ -4,6 +4,24 @@ Fork builds add the `-ndlb.N` suffix to the upstream `versionName` (`4.34.0-ndlb
 v4.34.0 + fork build 52). `versionCode` stays upstream's. This file lists the fork's own changes;
 upstream's `CHANGELOG.md` is left exactly as upstream ships it.
 
+## ndlb.70 — 2026-12-22
+
+`4.34.0-ndlb.70` · 49 ndlb unit tests · source delta `ndlb-tempus.patch`.
+
+**Audit fixes (independent audit of ndlb.60–.69; no crash or stuck row was found, the defects were
+about what the screen told the truth about)**
+
+- The artist page's name → MusicBrainz id is answered by `/search` again, never from the folded-name
+  warm-up hint (two artists sharing a name could show each other's discography for up to 10 min).
+- A failed background warm-up is no longer remembered as a fresh answer: only successful rail answers
+  are cached, so a bridge hiccup shows the rails error with its retry instead of a chart-only page.
+- Changing the bridge URL in Settings drops the process-wide caches (landing, artist page,
+  missing-albums) and re-arms the warm-up, so another bridge's data cannot leak across the switch.
+- The "+5 s after the track settles" warm-up re-arms for the same track once the landing cache has
+  gone stale (a long track no longer leaves Discover cold), while metadata re-emits still do not
+  re-arm it.
+- A terminal fetch answer that is not "done" reports the lane's own error word.
+
 ## ndlb.69 — 2026-12-22
 
 `4.34.0-ndlb.69` · 49 ndlb unit tests · source delta `ndlb-tempus.patch`.
