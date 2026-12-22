@@ -665,8 +665,9 @@ Shortcuts are displayed only if the function is selected from root level:
 ## The ndlb tabs (this fork)
 
 This fork adds a Discover tab host on top of the `ndlb` bridge (`navidrome-lidarr-bridge`). The
-tabs only appear once a bridge URL is set in the settings; without one the app behaves like
-upstream Tempus.
+Discover tab is a permanent bottom-nav item; with no bridge URL set in the settings its landing
+stays empty and makes no read, and everything else behaves like upstream Tempus. The Gigs page
+says the service is not configured until a gigs URL is set.
 
 ### Discover
 
@@ -675,7 +676,8 @@ The landing page, top to bottom:
 - **"More like <artist>"** — a similar-songs rail built from the artist that is playing right now.
   Every row can be previewed, fetched, or played once it is in the library; the artist line opens
   that artist. The grey refresh glyph in the header forces a fresh fan-out.
-- **The charts** (two genre top-5s) with **See all** to open the full chart in Top Lists.
+- **The charts** — the Global Top and Trance charts (10 rows each), with **See all** to open the
+  full chart in Top Lists.
 - **The rails**: DJ sets, New & fresh, and the gigs rail (when a gigs service URL is set).
 
 The whole landing is kept in memory for five minutes and repainted from there, and a background
@@ -687,7 +689,16 @@ that warm-up, so skipping through a queue does nothing in the background.
 
 - **Top Lists** — monthly charts with the in-library rows already marked as owned.
 - **DJ Sets** — DJ-set search for artists you own, with several engines and a "mixed bag" mode.
-- **Gigs & Festivals** — events near the configured location from the optional gigs service.
+- **Gigs & Festivals** — events near the configured location from the optional gigs service, in a
+  list or a calendar view. Ticket prices show on the rows (cheap green to dear red) where a
+  source carries one. Opening an event and coming back keeps the month, the picked day, the rows
+  and your scroll position; the month you are reading survives tab switches and rotation.
+
+### Downloads
+
+The fork's section sits under the toolbar in four sub-tabs: **Tracks** (the bridge's latest
+tracks; tapping one plays the list as a queue, top row first), **Albums**, **DJ sets**, and
+**Bridge** (the tracks fetched with the bridge lane).
 
 ### Fetching a track
 
@@ -709,9 +720,10 @@ The Remixes row (and the small badge in the player) opens a dialog that asks the
 track's remix variants across several sources. Its header carries a reload glyph that forces a
 fresh fan-out; while the bridge is still searching it says so and keeps re-asking.
 
-### Settings -> Music requests & Discover
+### Settings -> ndlb
 
-One row in Tempus Settings opens the fork's own page: the bridge URL and token (with a **Test
+One row at the bottom of Tempus Settings opens the fork's own page (titled "Music requests &
+Discover"): the bridge URL and token (with a **Test
 connection** row), the gigs service URL and location, the DJ-set source and mixed-bag size, the
 weekly-shows follow list, **Clear fetched markers**, and an **About** row naming the running fork
 build.
