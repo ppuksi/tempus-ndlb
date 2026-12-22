@@ -6,11 +6,9 @@
 |---|---|
 | upstream | eddyizm/tempus, tag `v4.34.0` (upstream `main` HEAD at fork time) |
 | branch | `ndlb` |
-| delta | 51 files, +11,236 lines, -165 against the tag (`ndlb-tempus.patch`, about 11,900 lines,
-51 file headers, `git diff v4.34.0..HEAD`; the patch file itself and `docs/screenshots/` are
-excluded from it) |
+| delta | 52 files, +12,133 lines, -165 against the tag at build `ndlb.74` (`ndlb-tempus.patch`, about 12,800 lines, 52 file headers, `git diff v4.34.0..HEAD` regenerated at that build's source commit; the patch file itself and `docs/screenshots/` are excluded from it) |
 | licence | GPL-3.0, upstream's, unchanged |
-| new code | `app/src/main/java/com/eddyizm/tempus/ndlb/` — 20 files, about 9,180 lines |
+| new code | `app/src/main/java/com/eddyizm/tempus/ndlb/` — 20 files, about 9,970 lines |
 
 ## What the diff touches
 
@@ -31,10 +29,13 @@ page's in-memory payloads), `NdlbDeepLink.java`, `NdlbImages.java`, and the Kotl
 
 Upstream edits: the artist page (fragment + layout sector), the player controller (the Remixes
 badge) and the player bottom sheet (the playing-artist hand-off), the 3-dot track menu
-(`SongBottomSheetDialog` + its layout, the fork's Remixes / DJ sets / Gigs rows), `strings.xml`,
-`global_preferences.xml` (one row that opens the ndlb settings page),
-manifest/build wiring. `UPSTREAM.md` sits in the clone's `.git/info/exclude` and is not part of
-the patch.
+(`SongBottomSheetDialog` + its layout, the fork's Remixes / DJ sets / Gigs rows), the downloads
+fragment + its layout (the fork's section), `AlbumArtContentProvider` (the cover-art deadlock
+fix), `MainActivity` / `NavigationHelper` / `nav_graph.xml` and `bottom_nav_menu.xml` (the
+Discover destination), `SettingsContainerFragment` + `global_preferences.xml` (one row that opens
+the ndlb settings page), `strings.xml` and `arrays.xml`, the manifest and build wiring, and
+`.gitattributes`. `UPSTREAM.md` sits in the clone's `.git/info/exclude` and is not part of the
+patch.
 
 ## Rebase recipe
 
