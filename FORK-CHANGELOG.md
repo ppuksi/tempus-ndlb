@@ -4,6 +4,20 @@ Fork builds add the `-ndlb.N` suffix to the upstream `versionName` (`4.34.0-ndlb
 v4.34.0 + fork build 52). `versionCode` stays upstream's. This file lists the fork's own changes;
 upstream's `CHANGELOG.md` is left exactly as upstream ships it.
 
+## ndlb.69 — 2026-12-22
+
+`4.34.0-ndlb.69` · 49 ndlb unit tests · source delta `ndlb-tempus.patch`.
+
+**The playing artist's page is warmed in the background too**
+
+- Five seconds after the playing track settles, the same warm-up also resolves that artist's
+  MusicBrainz id (exact name hit) and pulls its discography, its top songs (both limits the two
+  artist screens ask for) and the library page's missing-albums answer. `NdlbArtistCache` keeps
+  them for ten minutes; the missing-albums section's own cache is seeded, so the library artist
+  page renders it before any read.
+- Both artist screens read the cache first (the Discover artist page paints the discography and
+  the top songs synchronously; a tap on the partial/unavailable notice still asks the bridge).
+
 ## ndlb.68 — 2026-12-22
 
 `4.34.0-ndlb.68` · 49 ndlb unit tests · source delta `ndlb-tempus.patch`.
