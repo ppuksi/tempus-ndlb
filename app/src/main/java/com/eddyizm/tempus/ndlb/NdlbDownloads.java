@@ -192,7 +192,7 @@ public final class NdlbDownloads {
             final String title = bar < 0 ? key : key.substring(bar + 1);
             // The stored key is lowercased (NdlbText.fetchKey); title-case it back for the screen.
             box.addView(trackRow(ctx, pretty(title), pretty(artist),
-                    v -> NdlbPlay.play(ctx, artist, title)));
+                    v -> NdlbPlay.play(ctx, artist, title), artist, NdlbDownloads.pretty(title), null));
         }
     }
 
@@ -239,7 +239,8 @@ public final class NdlbDownloads {
                         }
                         final String artist = t.getArtist() == null ? "" : t.getArtist();
                         box.addView(trackRow(ctx, title, sub.toString(),
-                                v -> NdlbPlay.playById(ctx, t.getSongId(), artist, title)));
+                                v -> NdlbPlay.playById(ctx, t.getSongId(), artist, title),
+                                artist, title, t.getSongId()));
                     }
                     return;
                 }
@@ -430,6 +431,17 @@ public final class NdlbDownloads {
      */
     private static LinearLayout trackRow(final Context ctx, String title, String sub,
                                          final View.OnClickListener onPlay) {
+        return trackRow(ctx, title, sub, onPlay, null, null, null);
+    }
+
+    /**
+     * Same row, with the 3-dot track menu to the right of the golden play button when
+     * menuArtist/menuTitle are given (a track row; album rows pass null and stay as they were).
+     */
+    private static LinearLayout trackRow(final Context ctx, String title, String sub,
+                                         final View.OnClickListener onPlay,
+                                         @Nullable String menuArtist, @Nullable String menuTitle,
+                                         @Nullable String songId) {
         LinearLayout r = new LinearLayout(ctx);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
@@ -457,6 +469,10 @@ public final class NdlbDownloads {
         NdlbActions.goldPlay(ctx, act);
         act.setOnClickListener(onPlay);
         r.addView(act);
+        if (!TextUtils.isEmpty(menuTitle)) {
+            r.addView(NdlbActions.menuButton(ctx, songId,
+                    menuArtist == null ? "" : menuArtist, menuTitle));
+        }
         r.setOnClickListener(onPlay);
         return r;
     }

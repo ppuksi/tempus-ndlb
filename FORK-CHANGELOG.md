@@ -4,6 +4,27 @@ Fork builds add the `-ndlb.N` suffix to the upstream `versionName` (`4.34.0-ndlb
 v4.34.0 + fork build 52). `versionCode` stays upstream's. This file lists the fork's own changes;
 upstream's `CHANGELOG.md` is left exactly as upstream ships it.
 
+## ndlb.65 — 2026-12-22
+
+`4.34.0-ndlb.65` · 49 ndlb unit tests · source delta `ndlb-tempus.patch`.
+
+**The 3-dot track menu is reachable from every in-library row**
+
+- The fork's Discover and Downloads rows showed the golden play button and nothing else, so the
+  track menu (with its Remixes / DJ sets / Gigs rows) was unreachable from them. Every row that is
+  in the library now carries a **⋮** immediately to the right of the golden play
+  (`NdlbActions.menuButton`): Discover charts (landing + Top Lists), search track rows, artist
+  top songs, the artist page's album tracklist, the artist-page missing-albums section's top
+  songs, and the Downloads tab's **Tracks** and **Bridge** rows.
+- Tapping it opens the app's own track menu (`SongBottomSheetDialog`): `NdlbPlay.openMenu`
+  resolves the library `Child` (by `songId` when the row has one, else the same name search play
+  uses) and navigates to `R.id.songBottomSheetDialog` with it.
+- Models read the bridge's `songId` where it is sent: `NdlbChartItem`, `NdlbTopSong`,
+  `NdlbRGTrack` (it was already on `NdlbRemixItem` and `NdlbRecentTrack`).
+- A row that lands from a Fetch grows its ⋮ too (the landed row is a library row now).
+- Not changed: the Remixes dialog's own golden play rows (a modal inside a modal) and the DJ-set
+  / mix rows (they are not library tracks).
+
 ## ndlb.64 — 2026-12-22 (supersedes .62/.63)
 
 `4.34.0-ndlb.64` · 49 ndlb unit tests · source delta `ndlb-tempus.patch`.

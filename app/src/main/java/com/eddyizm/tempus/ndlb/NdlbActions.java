@@ -91,6 +91,29 @@ public final class NdlbActions {
         act.setContentDescription(ctx.getString(R.string.ndlb_fetch));
     }
 
+    /**
+     * The 3-dot overflow that opens the app's track menu (SongBottomSheetDialog: instant mix, play
+     * next, add to queue, rate, download, playlists, go to album/artist, and the fork's Remixes /
+     * DJ sets / Gigs rows). It sits to the RIGHT of the golden play button on every ndlb row that
+     * is in the library (owner, 2026-12-22: "we want that menu openable everywhere we have golden
+     * play button ... sit there on right of it").
+     */
+    public static TextView menuButton(Context ctx, @Nullable final String songId,
+                                      final String artist, final String title) {
+        TextView m = new TextView(ctx);
+        m.setTag("action");
+        m.setBackground(null);
+        m.setEnabled(true);
+        m.setAlpha(1f);
+        m.setText("");
+        m.setCompoundDrawablesWithIntrinsicBounds(null, null, null, null);
+        m.setCompoundDrawables(glyph(ctx, R.drawable.ic_more_vert, 20, NEUTRAL_INK), null, null, null);
+        m.setPadding(dp(ctx, 6), dp(ctx, 6), dp(ctx, 6), dp(ctx, 6));
+        m.setContentDescription(ctx.getString(R.string.ndlb_track_menu));
+        m.setOnClickListener(v -> NdlbPlay.openMenu(ctx, songId, artist, title));
+        return m;
+    }
+
     /** The preview toggle at rest: a simple grey play triangle. */
     public static void previewPlay(Context ctx, TextView act) {
         act.setTag("action");

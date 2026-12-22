@@ -121,6 +121,63 @@ public final class NdlbPlay {
         });
     }
 
+    /**
+     * Open the app's own track menu (SongBottomSheetDialog) for an ndlb row. The sheet wants the
+     * library's Child; an ndlb row only carries artist/title (and sometimes a songId), so resolve
+     * it by id first and fall back to the same name search play() uses. Without a library copy
+     * there is no menu to show: toast, like play does.
+     */
+    public static void openMenu(final Context ctx, final String songId,
+                                final String artist, final String title) {
+        if (ctx == null || TextUtils.isEmpty(title)) return;
+        final Handler main = new Handler(Looper.getMainLooper());
+        EXECUTOR.execute(() -> {
+            com.eddyizm.tempus.subsonic.models.Child found = null;
+            if (!TextUtils.isEmpty(songId)) {
+                try {
+                    retrofit2.Response<com.eddyizm.tempus.subsonic.base.ApiResponse> r =
+                            com.eddyizm.tempus.App.getSubsonicClientInstance(false).getBrowsingClient()
+                                    .getSong(songId).execute();
+                    if (r.isSuccessful() && r.body() != null && r.body().getSubsonicResponse() != null) {
+                        found = r.body().getSubsonicResponse().getSong();
+                    }
+                } catch (Exception ignored) {
+                    // fall through to the name search
+                }
+            }
+            if (found == null) found = searchOwnSong(artist == null ? "" : artist, title);
+            final com.eddyizm.tempus.subsonic.models.Child song = found;
+            main.post(() -> showTrackMenu(ctx, song, artist, title));
+        });
+    }
+
+    private static void showTrackMenu(Context ctx, com.eddyizm.tempus.subsonic.models.Child song,
+                                      String artist, String title) {
+        if (song == null) {
+            Toast.makeText(ctx, ctx.getString(R.string.ndlb_play_not_found,
+                    NdlbDownloads.pretty(title)), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        android.app.Activity act = null;
+        Context c = ctx;
+        while (c instanceof android.content.ContextWrapper && act == null) {
+            if (c instanceof android.app.Activity) act = (android.app.Activity) c;
+            c = ((android.content.ContextWrapper) c).getBaseContext();
+        }
+        if (act == null) return;
+        if (!(act instanceof com.eddyizm.tempus.ui.activity.MainActivity)) return;
+        androidx.navigation.NavController nc =
+                ((com.eddyizm.tempus.ui.activity.MainActivity) act).navController;
+        if (nc == null) return;
+        android.os.Bundle b = new android.os.Bundle();
+        b.putParcelable(com.eddyizm.tempus.util.Constants.TRACK_OBJECT, song);
+        try {
+            nc.navigate(R.id.songBottomSheetDialog, b);
+        } catch (Exception e) {
+            android.util.Log.w("NdlbPlay", "track menu failed: " + e);
+        }
+    }
+
     /** One Navidrome search for a library copy of (artist, title); null when nothing matches. */
     private static com.eddyizm.tempus.subsonic.models.Child searchOwnSong(String artist, String title) {
         try {
