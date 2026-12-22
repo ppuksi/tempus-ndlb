@@ -7,15 +7,54 @@ index 00000000..947f1206
 +*.png binary
 diff --git a/FORK-CHANGELOG.md b/FORK-CHANGELOG.md
 new file mode 100644
-index 00000000..cc93155b
+index 00000000..979e7f50
 --- /dev/null
 +++ b/FORK-CHANGELOG.md
-@@ -0,0 +1,109 @@
+@@ -0,0 +1,148 @@
 +# Fork changelog — tempus-ndlb
 +
 +Fork builds add the `-ndlb.N` suffix to the upstream `versionName` (`4.34.0-ndlb.52` = upstream
 +v4.34.0 + fork build 52). `versionCode` stays upstream's. This file lists the fork's own changes;
 +upstream's `CHANGELOG.md` is left exactly as upstream ships it.
++
++## ndlb.61 — 2026-12-22
++
++`4.34.0-ndlb.61` · 48 ndlb unit tests · source delta `ndlb-tempus.patch`.
++
++**The `ndlb` row on the Settings page looks like every other row**
++
++- It was a bare `<Preference>`: no chevron, a thinner row, no divider, brighter text. It is now a
++  childless `ClickablePreferenceCategory` (the same shape the `lan_playback` row uses), so it has
++  the chevron on the left, the same row height and the same divider, and it keeps the chevron
++  when the Settings search filters the list.
++- Tapping it still opens *Music requests & Discover*.
++
++**Settings → Local state → Clear fetched markers**
++
++- The phone keeps a local set of tracks it fetched (`ndlb_fetched` prefs, the key a landed fetch
++  marks before the bridge catches up). Nothing ever cleared it, so a file removed by hand left its
++  row reading Play. The row now shows how many tracks are marked and wipes them after a confirm;
++  rows fall back to the bridge's own `owned` state.
++
++## ndlb.60 — 2026-12-22
++
++`4.34.0-ndlb.60` · 48 ndlb unit tests · source delta `ndlb-tempus.patch`.
++
++**A fetch's state is no longer a view's private business**
++
++- A single-song fetch used to live on the row's own action view (the download icon turned into
++  "…"): leave the chart and come back and the row offered the plain download icon again while the
++  lane was still working, and the poll that finally landed painted a row nobody could see.
++- The in-flight state now lives in ONE process-wide registry (`NdlbFetches`), keyed like the
++  fetched prefs, with one POST and one poll loop shared by the Discover rows, the artist page's
++  top songs and the Remixes dialog. A row rebuilt by a re-render, or another screen showing the
++  same track, draws the live state instead of a fresh button.
++- The row shows the lane's own status word beside the download icon — **Queued…**, **Searching…**,
++  **Downloading…** — through one renderer (`NdlbActions.fetching`), so every screen reads the same.
++- Tapping a track that is already in flight joins the running job instead of POSTing again; when
++  the job lands the row flips to the golden Play button wherever it is visible and the fetched
++  prefs are marked once, in the registry (the landed / failed / slow notice goes to the screen that
++  is alive).
 +
 +## ndlb.52 — 2026-12-21
 +
@@ -424,7 +463,7 @@ index 96b0a095..52bfb633 100644
 +Issues and patches for the ndlb layer go here; player bugs that this diff does not touch belong
 +upstream. `FORK-NOTES.md` has the diff map and the rebase recipe.
 diff --git a/app/build.gradle b/app/build.gradle
-index 14093f98..52c8f837 100644
+index 14093f98..75b58814 100644
 --- a/app/build.gradle
 +++ b/app/build.gradle
 @@ -17,6 +17,9 @@ android {
@@ -433,7 +472,7 @@ index 14093f98..52c8f837 100644
          versionName '4.34.0'
 +        // ndlb fork: makes the fork's build identifiable on the phone (Settings/About) and in the
 +        // APK metadata. Bump the number for every build handed out.
-+        versionNameSuffix '-ndlb.60'
++        versionNameSuffix '-ndlb.61'
          testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
  
          javaCompileOptions {
@@ -8007,10 +8046,10 @@ index 00000000..92a662b9
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbSettingsFragment.kt b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbSettingsFragment.kt
 new file mode 100644
-index 00000000..b8cb8b26
+index 00000000..80875b40
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbSettingsFragment.kt
-@@ -0,0 +1,421 @@
+@@ -0,0 +1,457 @@
 +package com.eddyizm.tempus.ndlb
 +
 +import android.os.Bundle
@@ -8122,6 +8161,38 @@ index 00000000..b8cb8b26
 +                true
 +            }
 +        }
++
++        findPreference<Preference>("ndlb_clear_fetched")?.apply {
++            setOnPreferenceClickListener {
++                confirmClearFetched()
++                true
++            }
++        }
++    }
++
++    /**
++     * The local fetched-markers set (`ndlb_fetched` prefs) is what makes a row read Play when the
++     * bridge has not caught up yet. It is the one piece of state this phone owns and nothing else
++     * clears it, so a file removed by hand kept its row reading Play. Show how many, offer a wipe.
++     */
++    private fun confirmClearFetched() {
++        val ctx = context ?: return
++        val n = NdlbFetched.count(ctx)
++        if (n == 0) {
++            toast(getString(R.string.ndlb_clear_fetched_summary_none))
++            return
++        }
++        AlertDialog.Builder(ctx)
++            .setTitle(getString(R.string.ndlb_clear_fetched_confirm, n))
++            .setMessage(R.string.ndlb_clear_fetched_body)
++            .setPositiveButton(R.string.ndlb_clear_fetched_title) { _, _ ->
++                val app = ctx.applicationContext
++                val dropped = NdlbFetched.clear(app)
++                toast(getString(R.string.ndlb_clear_fetched_done, dropped))
++                bindSummaries()
++            }
++            .setNegativeButton(android.R.string.cancel, null)
++            .show()
 +    }
 +
 +    private fun toast(msg: String) {
@@ -8423,6 +8494,10 @@ index 00000000..b8cb8b26
 +        findPreference<Preference>("ndlb_gigs_locations")?.summary =
 +            NdlbSettings.gigsLocLabel(app) ?: getString(R.string.ndlb_gigs_loc_summary)
 +        findPreference<Preference>("ndlb_version")?.summary = BuildConfig.VERSION_NAME
++        findPreference<Preference>("ndlb_clear_fetched")?.summary = NdlbFetched.count(app).let { n ->
++            if (n <= 0) getString(R.string.ndlb_clear_fetched_summary_none)
++            else getString(R.string.ndlb_clear_fetched_summary, n)
++        }
 +    }
 +
 +    override fun onDestroy() {
@@ -8434,10 +8509,10 @@ index 00000000..b8cb8b26
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbText.kt b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbText.kt
 new file mode 100644
-index 00000000..126aa906
+index 00000000..21d9a2cc
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbText.kt
-@@ -0,0 +1,128 @@
+@@ -0,0 +1,149 @@
 +package com.eddyizm.tempus.ndlb
 +
 +import android.content.Context
@@ -8564,6 +8639,27 @@ index 00000000..126aa906
 +        set.add(NdlbText.fetchKey(artist, title))
 +        // copy: SharedPreferences must never be handed a mutated set instance
 +        prefs.edit().putStringSet(KEY, HashSet(set)).apply()
++    }
++
++    /** How many tracks this phone is remembering as fetched (the settings page shows it). */
++    @JvmStatic
++    fun count(context: Context): Int {
++        val set = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet(KEY, null)
++        return set?.size ?: 0
++    }
++
++    /**
++     * Forget every local marker and return how many were dropped. The bridge's `owned` flag is
++     * the truth; the markers only cover what it cannot see yet, and a file deleted by hand would
++     * otherwise leave a row reading Play forever.
++     */
++    @JvmStatic
++    fun clear(context: Context): Int {
++        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
++        val set = prefs.getStringSet(KEY, null)
++        val n = set?.size ?: 0
++        prefs.edit().remove(KEY).apply()
++        return n
 +    }
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/provider/AlbumArtContentProvider.java b/app/src/main/java/com/eddyizm/tempus/provider/AlbumArtContentProvider.java
@@ -8822,7 +8918,7 @@ index 99b65cdb..5684bdd1 100644
          if (Objects.equals(type, Constants.MEDIA_TYPE_RADIO)) {
              // For radio: always read from extras first (radioArtist, radioTitle,
 diff --git a/app/src/main/java/com/eddyizm/tempus/ui/fragment/SettingsContainerFragment.java b/app/src/main/java/com/eddyizm/tempus/ui/fragment/SettingsContainerFragment.java
-index 319a4068..543fbf14 100644
+index 319a4068..25e0a7ed 100644
 --- a/app/src/main/java/com/eddyizm/tempus/ui/fragment/SettingsContainerFragment.java
 +++ b/app/src/main/java/com/eddyizm/tempus/ui/fragment/SettingsContainerFragment.java
 @@ -218,6 +218,7 @@ public class SettingsContainerFragment extends PreferenceFragmentCompat {
@@ -8833,28 +8929,54 @@ index 319a4068..543fbf14 100644
          actionShortcutsRecentPlaylists();
          actionShortcutsManage();
  
-@@ -310,6 +311,21 @@ public class SettingsContainerFragment extends PreferenceFragmentCompat {
+@@ -280,6 +281,11 @@ public class SettingsContainerFragment extends PreferenceFragmentCompat {
+                             startActivity(new Intent(requireContext(), com.eddyizm.tempus.lan.LanPlaybackActivity.class));
+                             return;
+                         }
++                        if (NDLB_KEY.equals(key)) {
++                            startActivity(new Intent(requireContext(),
++                                    com.eddyizm.tempus.ndlb.NdlbSettingsActivity.class));
++                            return;
++                        }
+                         if (expandedCategories.contains(key)) {
+                             expandedCategories.remove(key);
+                         } else {
+@@ -310,6 +316,24 @@ public class SettingsContainerFragment extends PreferenceFragmentCompat {
          }
      }
  
 +    /**
 +     * The fork's own settings page (bridge URL + token, gigs host, DJ-set defaults) lives in
-+     * NdlbSettingsActivity. The row is deliberately bare — just "ndlb" at the bottom of Settings
-+     * (owner, 2026-12-21: it had grown a URL summary and looked like a footer instead of a row).
++     * NdlbSettingsActivity. Its row is a childless ClickablePreferenceCategory (the lan_playback
++     * precedent) so it looks like every other row here: chevron, same height, same divider
++     * (owner, 2026-12-22: "needs that arrow and right height"). The click is wired in
++     * onCreatePreferences, which is where the other launcher category is handled.
 +     */
++    private static final String NDLB_KEY = "ndlb_settings_open";
++
++    /** Categories that open a screen instead of expanding (lan playback, the fork's settings). */
++    private static boolean isLauncherCategory(String key) {
++        return "lan_playback".equals(key) || NDLB_KEY.equals(key);
++    }
++
 +    private void actionNdlbSettings() {
-+        Preference open = findPreference("ndlb_settings_open");
-+        if (open == null) return;
-+        open.setOnPreferenceClickListener(pref -> {
-+            startActivity(new Intent(requireContext(),
-+                    com.eddyizm.tempus.ndlb.NdlbSettingsActivity.class));
-+            return true;
-+        });
++        // Nothing left to wire here: the row is a launcher category now (see NDLB_KEY).
 +    }
 +
      private void applyAccordionState() {
          PreferenceScreen screen = getPreferenceScreen();
          if (screen == null) return;
+@@ -389,7 +413,9 @@ public class SettingsContainerFragment extends PreferenceFragmentCompat {
+                 boolean groupVisible = (matches || childMatches) && wasVisible;
+                 pref.setVisible(groupVisible);
+                 if (pref instanceof PreferenceCategory && isRoot) {
+-                    pref.setIcon(R.drawable.ic_arrow_down);
++                    // A launcher category never expands: it keeps its chevron in a filtered view too.
++                    pref.setIcon(isLauncherCategory(pref.getKey())
++                            ? R.drawable.ic_navigate_next : R.drawable.ic_arrow_down);
+                 }
+                 if (groupVisible) {
+                     hasVisibleChild = true;
 diff --git a/app/src/main/res/drawable/ndlb_circle_badge.xml b/app/src/main/res/drawable/ndlb_circle_badge.xml
 new file mode 100644
 index 00000000..5b1300c5
@@ -9061,10 +9183,10 @@ index cdae4b22..ceef0abb 100644
  </resources>
 \ No newline at end of file
 diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
-index 1a52822b..36480a7b 100644
+index 1a52822b..7f542942 100644
 --- a/app/src/main/res/values/strings.xml
 +++ b/app/src/main/res/values/strings.xml
-@@ -987,5 +987,215 @@
+@@ -987,5 +987,223 @@
  
      <!-- TODO: Remove or change this placeholder text -->
      <string name="hello_blank_fragment">Hello blank fragment</string>
@@ -9220,6 +9342,14 @@ index 1a52822b..36480a7b 100644
 +    <string name="ndlb_settings_bag_title">Mixed bag engines</string>
 +    <string name="ndlb_settings_bag_default">all engines (bridge default)</string>
 +    <string name="ndlb_settings_version_title">Bridge client</string>
++    <!-- The fetched-markers set (ndlb_fetched prefs): how many rows this phone thinks it fetched -->
++    <string name="ndlb_settings_local_category">Local state</string>
++    <string name="ndlb_clear_fetched_title">Clear fetched markers</string>
++    <string name="ndlb_clear_fetched_summary_none">Nothing marked as fetched</string>
++    <string name="ndlb_clear_fetched_summary">%1$d tracks marked as fetched</string>
++    <string name="ndlb_clear_fetched_confirm">Clear %1$d fetched markers?</string>
++    <string name="ndlb_clear_fetched_body">Rows go back to the bridge\'s own library state (Fetch or Play). A track that really is in the library still reads Play from the bridge.</string>
++    <string name="ndlb_clear_fetched_done">Cleared %1$d fetched markers</string>
 +
 +    <!-- Downloads: 4 sub-tabs (Bridge / Tracks / Albums / DJ sets) -->
 +    <string name="ndlb_dl_tab_bridge">Bridge</string>
@@ -9283,24 +9413,29 @@ index 1a52822b..36480a7b 100644
 +    <string name="ndlb_gigs_month_count">%1$d events in %2$s</string>
 +</resources>
 diff --git a/app/src/main/res/xml/global_preferences.xml b/app/src/main/res/xml/global_preferences.xml
-index ce7803be..c16c3a21 100644
+index ce7803be..48e18349 100644
 --- a/app/src/main/res/xml/global_preferences.xml
 +++ b/app/src/main/res/xml/global_preferences.xml
-@@ -723,4 +723,8 @@
+@@ -723,4 +723,13 @@
                  android:data="@string/undraw_url" />
          </Preference>
      </com.eddyizm.tempus.util.ClickablePreferenceCategory>
 +
-+    <Preference
-+        app:key="ndlb_settings_open"
++    <!-- The fork's own settings page: a category-shaped launcher (same shape as lan_playback
++         above) so the row reads like every other row on this screen: the chevron on the left, the
++         same row height, the same divider. A bare <Preference> rendered as a thin, arrowless line
++         (owner, 2026-12-22). -->
++    <com.eddyizm.tempus.util.ClickablePreferenceCategory
++        android:key="ndlb_settings_open"
++        android:icon="@drawable/ic_navigate_next"
 +        app:title="@string/ndlb_settings_open_title" />
  </PreferenceScreen>
 diff --git a/app/src/main/res/xml/ndlb_preferences.xml b/app/src/main/res/xml/ndlb_preferences.xml
 new file mode 100644
-index 00000000..edf1dc5e
+index 00000000..4f61c633
 --- /dev/null
 +++ b/app/src/main/res/xml/ndlb_preferences.xml
-@@ -0,0 +1,79 @@
+@@ -0,0 +1,87 @@
 +<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
 +    xmlns:app="http://schemas.android.com/apk/res-auto">
 +
@@ -9369,6 +9504,14 @@ index 00000000..edf1dc5e
 +            app:key="ndlb_shows_follow"
 +            app:title="@string/ndlb_shows_title"
 +            app:summary="@string/ndlb_shows_summary"
++            app:persistent="false" />
++    </PreferenceCategory>
++
++    <PreferenceCategory app:title="@string/ndlb_settings_local_category">
++        <Preference
++            app:key="ndlb_clear_fetched"
++            app:title="@string/ndlb_clear_fetched_title"
++            app:summary="@string/ndlb_clear_fetched_summary_none"
 +            app:persistent="false" />
 +    </PreferenceCategory>
 +
