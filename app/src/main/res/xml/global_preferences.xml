@@ -740,7 +740,12 @@
         </Preference>
     </com.eddyizm.tempus.util.ClickablePreferenceCategory>
 
-    <Preference
-        app:key="ndlb_settings_open"
+    <!-- The fork's own settings page: a category-shaped launcher (same shape as lan_playback
+         above) so the row reads like every other row on this screen: the chevron on the left, the
+         same row height, the same divider. A bare <Preference> rendered as a thin, arrowless line
+         (owner, 2026-12-22). -->
+    <com.eddyizm.tempus.util.ClickablePreferenceCategory
+        android:key="ndlb_settings_open"
+        android:icon="@drawable/ic_navigate_next"
         app:title="@string/ndlb_settings_open_title" />
 </PreferenceScreen>

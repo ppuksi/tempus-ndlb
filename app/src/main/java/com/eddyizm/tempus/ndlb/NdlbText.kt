@@ -125,4 +125,25 @@ object NdlbFetched {
         // copy: SharedPreferences must never be handed a mutated set instance
         prefs.edit().putStringSet(KEY, HashSet(set)).apply()
     }
+
+    /** How many tracks this phone is remembering as fetched (the settings page shows it). */
+    @JvmStatic
+    fun count(context: Context): Int {
+        val set = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet(KEY, null)
+        return set?.size ?: 0
+    }
+
+    /**
+     * Forget every local marker and return how many were dropped. The bridge's `owned` flag is
+     * the truth; the markers only cover what it cannot see yet, and a file deleted by hand would
+     * otherwise leave a row reading Play forever.
+     */
+    @JvmStatic
+    fun clear(context: Context): Int {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val set = prefs.getStringSet(KEY, null)
+        val n = set?.size ?: 0
+        prefs.edit().remove(KEY).apply()
+        return n
+    }
 }

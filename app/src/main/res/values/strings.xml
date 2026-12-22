@@ -1151,6 +1151,14 @@
     <string name="ndlb_settings_bag_title">Mixed bag engines</string>
     <string name="ndlb_settings_bag_default">all engines (bridge default)</string>
     <string name="ndlb_settings_version_title">Bridge client</string>
+    <!-- The fetched-markers set (ndlb_fetched prefs): how many rows this phone thinks it fetched -->
+    <string name="ndlb_settings_local_category">Local state</string>
+    <string name="ndlb_clear_fetched_title">Clear fetched markers</string>
+    <string name="ndlb_clear_fetched_summary_none">Nothing marked as fetched</string>
+    <string name="ndlb_clear_fetched_summary">%1$d tracks marked as fetched</string>
+    <string name="ndlb_clear_fetched_confirm">Clear %1$d fetched markers?</string>
+    <string name="ndlb_clear_fetched_body">Rows go back to the bridge\'s own library state (Fetch or Play). A track that really is in the library still reads Play from the bridge.</string>
+    <string name="ndlb_clear_fetched_done">Cleared %1$d fetched markers</string>
 
     <!-- Downloads: 4 sub-tabs (Bridge / Tracks / Albums / DJ sets) -->
     <string name="ndlb_dl_tab_bridge">Bridge</string>
