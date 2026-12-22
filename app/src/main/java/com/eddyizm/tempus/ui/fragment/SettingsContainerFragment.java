@@ -281,6 +281,11 @@ public class SettingsContainerFragment extends PreferenceFragmentCompat {
                             startActivity(new Intent(requireContext(), com.eddyizm.tempus.lan.LanPlaybackActivity.class));
                             return;
                         }
+                        if (NDLB_KEY.equals(key)) {
+                            startActivity(new Intent(requireContext(),
+                                    com.eddyizm.tempus.ndlb.NdlbSettingsActivity.class));
+                            return;
+                        }
                         if (expandedCategories.contains(key)) {
                             expandedCategories.remove(key);
                         } else {
@@ -313,17 +318,20 @@ public class SettingsContainerFragment extends PreferenceFragmentCompat {
 
     /**
      * The fork's own settings page (bridge URL + token, gigs host, DJ-set defaults) lives in
-     * NdlbSettingsActivity. The row is deliberately bare — just "ndlb" at the bottom of Settings
-     * (owner, 2026-12-21: it had grown a URL summary and looked like a footer instead of a row).
+     * NdlbSettingsActivity. Its row is a childless ClickablePreferenceCategory (the lan_playback
+     * precedent) so it looks like every other row here: chevron, same height, same divider
+     * (owner, 2026-12-22: "needs that arrow and right height"). The click is wired in
+     * onCreatePreferences, which is where the other launcher category is handled.
      */
+    private static final String NDLB_KEY = "ndlb_settings_open";
+
+    /** Categories that open a screen instead of expanding (lan playback, the fork's settings). */
+    private static boolean isLauncherCategory(String key) {
+        return "lan_playback".equals(key) || NDLB_KEY.equals(key);
+    }
+
     private void actionNdlbSettings() {
-        Preference open = findPreference("ndlb_settings_open");
-        if (open == null) return;
-        open.setOnPreferenceClickListener(pref -> {
-            startActivity(new Intent(requireContext(),
-                    com.eddyizm.tempus.ndlb.NdlbSettingsActivity.class));
-            return true;
-        });
+        // Nothing left to wire here: the row is a launcher category now (see NDLB_KEY).
     }
 
     private void applyAccordionState() {
@@ -405,7 +413,9 @@ public class SettingsContainerFragment extends PreferenceFragmentCompat {
                 boolean groupVisible = (matches || childMatches) && wasVisible;
                 pref.setVisible(groupVisible);
                 if (pref instanceof PreferenceCategory && isRoot) {
-                    pref.setIcon(R.drawable.ic_arrow_down);
+                    // A launcher category never expands: it keeps its chevron in a filtered view too.
+                    pref.setIcon(isLauncherCategory(pref.getKey())
+                            ? R.drawable.ic_navigate_next : R.drawable.ic_arrow_down);
                 }
                 if (groupVisible) {
                     hasVisibleChild = true;

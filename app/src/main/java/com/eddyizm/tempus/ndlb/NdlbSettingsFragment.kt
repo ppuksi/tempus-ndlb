@@ -109,6 +109,38 @@ class NdlbSettingsFragment : PreferenceFragmentCompat() {
                 true
             }
         }
+
+        findPreference<Preference>("ndlb_clear_fetched")?.apply {
+            setOnPreferenceClickListener {
+                confirmClearFetched()
+                true
+            }
+        }
+    }
+
+    /**
+     * The local fetched-markers set (`ndlb_fetched` prefs) is what makes a row read Play when the
+     * bridge has not caught up yet. It is the one piece of state this phone owns and nothing else
+     * clears it, so a file removed by hand kept its row reading Play. Show how many, offer a wipe.
+     */
+    private fun confirmClearFetched() {
+        val ctx = context ?: return
+        val n = NdlbFetched.count(ctx)
+        if (n == 0) {
+            toast(getString(R.string.ndlb_clear_fetched_summary_none))
+            return
+        }
+        AlertDialog.Builder(ctx)
+            .setTitle(getString(R.string.ndlb_clear_fetched_confirm, n))
+            .setMessage(R.string.ndlb_clear_fetched_body)
+            .setPositiveButton(R.string.ndlb_clear_fetched_title) { _, _ ->
+                val app = ctx.applicationContext
+                val dropped = NdlbFetched.clear(app)
+                toast(getString(R.string.ndlb_clear_fetched_done, dropped))
+                bindSummaries()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     private fun toast(msg: String) {
@@ -410,6 +442,10 @@ class NdlbSettingsFragment : PreferenceFragmentCompat() {
         findPreference<Preference>("ndlb_gigs_locations")?.summary =
             NdlbSettings.gigsLocLabel(app) ?: getString(R.string.ndlb_gigs_loc_summary)
         findPreference<Preference>("ndlb_version")?.summary = BuildConfig.VERSION_NAME
+        findPreference<Preference>("ndlb_clear_fetched")?.summary = NdlbFetched.count(app).let { n ->
+            if (n <= 0) getString(R.string.ndlb_clear_fetched_summary_none)
+            else getString(R.string.ndlb_clear_fetched_summary, n)
+        }
     }
 
     override fun onDestroy() {

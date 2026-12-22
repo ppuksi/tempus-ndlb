@@ -4,6 +4,25 @@ Fork builds add the `-ndlb.N` suffix to the upstream `versionName` (`4.34.0-ndlb
 v4.34.0 + fork build 52). `versionCode` stays upstream's. This file lists the fork's own changes;
 upstream's `CHANGELOG.md` is left exactly as upstream ships it.
 
+## ndlb.61 — 2026-12-22
+
+`4.34.0-ndlb.61` · 48 ndlb unit tests · source delta `ndlb-tempus.patch`.
+
+**The `ndlb` row on the Settings page looks like every other row**
+
+- It was a bare `<Preference>`: no chevron, a thinner row, no divider, brighter text. It is now a
+  childless `ClickablePreferenceCategory` (the same shape the `lan_playback` row uses), so it has
+  the chevron on the left, the same row height and the same divider, and it keeps the chevron
+  when the Settings search filters the list.
+- Tapping it still opens *Music requests & Discover*.
+
+**Settings → Local state → Clear fetched markers**
+
+- The phone keeps a local set of tracks it fetched (`ndlb_fetched` prefs, the key a landed fetch
+  marks before the bridge catches up). Nothing ever cleared it, so a file removed by hand left its
+  row reading Play. The row now shows how many tracks are marked and wipes them after a confirm;
+  rows fall back to the bridge's own `owned` state.
+
 ## ndlb.60 — 2026-12-22
 
 `4.34.0-ndlb.60` · 48 ndlb unit tests · source delta `ndlb-tempus.patch`.

@@ -69,6 +69,14 @@
             app:persistent="false" />
     </PreferenceCategory>
 
+    <PreferenceCategory app:title="@string/ndlb_settings_local_category">
+        <Preference
+            app:key="ndlb_clear_fetched"
+            app:title="@string/ndlb_clear_fetched_title"
+            app:summary="@string/ndlb_clear_fetched_summary_none"
+            app:persistent="false" />
+    </PreferenceCategory>
+
     <PreferenceCategory app:title="@string/ndlb_settings_about_category">
         <Preference
             app:key="ndlb_version"
