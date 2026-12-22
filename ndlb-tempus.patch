@@ -7,7 +7,7 @@ index 00000000..947f1206
 +*.png binary
 diff --git a/FORK-CHANGELOG.md b/FORK-CHANGELOG.md
 new file mode 100644
-index 00000000..af2f0717
+index 00000000..eec9980c
 --- /dev/null
 +++ b/FORK-CHANGELOG.md
 @@ -0,0 +1,252 @@
@@ -114,8 +114,8 @@ index 00000000..af2f0717
 +  saw for "Man On The Run". It now says it is still searching, re-asks every 4 s for up to 100 s,
 +  and only then shows an honest "still searching in the background" line.
 +- The dialog title carries a **reload glyph** that forces a fresh fan-out (`GET /remixes?refresh=1`).
-+  That also needed the bridge change on CT 114: `/remixes` now reads `refresh=1` and answers with
-+  a synchronous seven-source fan-out instead of the stored answer (`remixes(force=True)` skips the
++  That needs the bridge to honour `refresh=1` too: `/remixes` then answers with a synchronous
++  seven-source fan-out instead of the stored answer (`remixes(force=True)` skips the
 +  musicdb/stored path).
 +- The search artist is now the track's first artist as well: the dialog was sending the full
 +  credit line ("Armin van Buuren • Avalan"), which matched nothing on the bridge and was the
@@ -265,10 +265,10 @@ index 00000000..af2f0717
 +track fetch flow and the artist-page missing-albums section. 35 unit tests.
 diff --git a/FORK-NOTES.md b/FORK-NOTES.md
 new file mode 100644
-index 00000000..e3edd2f2
+index 00000000..1786afdf
 --- /dev/null
 +++ b/FORK-NOTES.md
-@@ -0,0 +1,44 @@
+@@ -0,0 +1,51 @@
 +# FORK-NOTES — tempus-ndlb
 +
 +## Identity
@@ -277,11 +277,11 @@ index 00000000..e3edd2f2
 +|---|---|
 +| upstream | eddyizm/tempus, tag `v4.34.0` (upstream `main` HEAD at fork time) |
 +| branch | `ndlb` |
-+| delta | 50 commits, 35 files, +8,417 lines, -1 for the source change (`ndlb-tempus.patch`,
-+8,769 lines, 35 file headers, `git diff v4.34.0..4fca637c`; the docs commit on top is not
-+in the patch) |
++| delta | 73 commits, 50 files, +11,142 lines, -156 for the source change (`ndlb-tempus.patch`,
++11,829 lines, 50 file headers, `git diff v4.34.0..HEAD`; the patch file itself and
++`docs/screenshots/` are excluded from it) |
 +| licence | GPL-3.0, upstream's, unchanged |
-+| new code | `app/src/main/java/com/eddyizm/tempus/ndlb/` — 13 files, about 6,300 lines |
++| new code | `app/src/main/java/com/eddyizm/tempus/ndlb/` — 20 files, about 9,180 lines |
 +
 +## What the diff touches
 +
@@ -289,14 +289,21 @@ index 00000000..e3edd2f2
 +Lists, DJ Sets, Gigs & Festivals), `NdlbSection.java` (artist-page section), `NdlbDownloads.java`
 +(Downloads tab bridge section, fetch flow, Latest tracks), `NdlbPlay.java`,
 +`NdlbRemixDialog.java`, `NdlbActions.java` (the shared row glyphs: golden play, grey download,
-+grey preview play/pause), `NdlbPreviewer.java` (the 30 s preview player), and the Kotlin pieces
++grey preview play/pause), `NdlbPreviewer.java` (the 30 s preview player), `NdlbFetches.java` (the
++process-wide in-flight fetch registry: one POST, one poll loop per track, one status word on every
++screen), `NdlbNowPlaying.java` (the playing artist, read from the player's MediaMetadata extras
++and remembered across starts), `NdlbPrefetch.java` (the +5 s background warm-up after a track
++settles), `NdlbLandingCache.java` / `NdlbArtistCache.java` (the Discover landing's and the artist
++page's in-memory payloads), `NdlbDeepLink.java`, `NdlbImages.java`, and the Kotlin pieces
 +`NdlbApi.kt` (bridge client), `NdlbModels.kt`, `NdlbSettings.kt`, `NdlbText.kt`,
 +`NdlbSettingsActivity.kt` + `NdlbSettingsFragment.kt` (the fork's own settings page,
 +`res/xml/ndlb_preferences.xml`). Unit tests for the models and text helpers are new files too
-+(`Ndlb*Test.kt`, 48 tests, all green).
++(`Ndlb*Test.kt`, 49 tests, all green).
 +
 +Upstream edits: the artist page (fragment + layout sector), the player controller (the Remixes
-+badge), `strings.xml`, `global_preferences.xml` (one row that opens the ndlb settings page),
++badge) and the player bottom sheet (the playing-artist hand-off), the 3-dot track menu
++(`SongBottomSheetDialog` + its layout, the fork's Remixes / DJ sets / Gigs rows), `strings.xml`,
++`global_preferences.xml` (one row that opens the ndlb settings page),
 +manifest/build wiring. `UPSTREAM.md` sits in the clone's `.git/info/exclude` and is not part of
 +the patch.
 +
@@ -314,10 +321,10 @@ index 00000000..e3edd2f2
 +This repo is published standalone, not as a GitHub fork: GitHub hides forks from repository search by default.
 +Push the branch as a normal repo, keep GPL-3.0, credit upstream in the first README line.
 diff --git a/README.md b/README.md
-index 96b0a095..52bfb633 100644
+index 96b0a095..18d853b8 100644
 --- a/README.md
 +++ b/README.md
-@@ -1,172 +1,105 @@
+@@ -1,172 +1,120 @@
 -<p align="center">
 -  <img alt="Tempus" title="Tempus" src="mockup/svg/tempus-horizontal-banner.png" width="250">
 -</p>
@@ -362,51 +369,23 @@ index 96b0a095..52bfb633 100644
 -[Changelog](CHANGELOG.md)  
 -[Wiki](USAGE.md)  
 -[Donate](https://github.com/eddyizm/tempus#donate)
-+# tempus-ndlb
- 
+-
 -**If you find Tempus useful, please consider starring the project on GitHub. It would mean a lot to me and help promote the app to a wider audience.**
-+Fork of [eddyizm/tempus](https://github.com/eddyizm/tempus) (Android Subsonic/OpenSubsonic player)
-+with the ndlb tabs added on top of the bridge: Discover, Top Lists, DJ Sets, Gigs & Festivals.
- 
+-
 -**Use the Github version of the app for full Android Auto and Chromecast support.**
-+- Upstream base: `v4.34.0`
-+- Branch: `ndlb` (50 commits, 35 files, +8,417 lines for the source change, `ndlb-tempus.patch`,
-+  i.e. `git diff v4.34.0..4fca637c`; the docs commit on top adds this README, FORK-NOTES,
-+  `FORK-CHANGELOG.md`, `docs/screenshots/` and the patch file itself)
-+- Licence: GPL-3.0 (upstream's licence, kept)
- 
+-
 -sha256 signing key fingerprint   
 -`B7:85:01:B9:34:D0:4E:0A:CA:8D:94:AF:D6:72:6A:4D:1D:CE:65:79:7F:1D:41:71:0F:64:3C:29:00:EB:1D:1D`  
-+## What this fork adds
- 
+-
 -### Releases  
-+A Discover tab host at the top level with four tabs:
- 
+-
 -Please note the two variants in the release assets include release/debug and 32/64 bit flavors.
-+| tab | what it does |
-+|---|---|
-+| **Discover** | similar artists and albums, top songs, artist catalogue, missing albums, album detail, artist image, request album / discography / artist |
-+| **Top Lists** | monthly charts (in-library vs not owned) |
-+| **DJ Sets** | DJ-set search and fetch for artists you own, with in-library detection |
-+| **Gigs & Festivals** | gigs and festivals from the optional `gigs` service |
- 
+-
 -🟥 `app-tempus` <- The github release with all the android auto/chromecast features 
-+Plus: a remix dialog on a track, a "request a song" (fetch) flow in the Downloads tab, and the
-+single-track lane hooked to the bridge's `POST /track`.
- 
+-
 -🟩`app-degoogled*` <- The izzyOnDroid release that goes without any of the google stuff. It is now available on izzyOnDroid (64bit) I am releasing the both 32/64bit apk's here on github for those who need a 32bit version.
-+Row actions are glyphs, not words: a small grey download icon for a fetch, the round golden play
-+button once a track is in the library, and a grey play/pause glyph for the 30-second preview.
-+Downloads' "Latest tracks" lists the actual tracks the bridge reports as newly added.
- 
-+The new code is the package `com.eddyizm.tempus.ndlb` (thirteen files, about 6,200 lines):
-+`NdlbDiscoverFragment.java`, `NdlbSection.java`, `NdlbDownloads.java`, `NdlbPlay.java`,
-+`NdlbRemixDialog.java`, `NdlbActions.java`, `NdlbPreviewer.java`, `NdlbApi.kt`, `NdlbModels.kt`,
-+`NdlbSettings.kt`, `NdlbText.kt`, `NdlbSettingsActivity.kt`, `NdlbSettingsFragment.kt`.
-+Small upstream edits wire the fragment, the layout sector, the strings, the settings entry and
-+the settings activity. Five unit test files (48 tests) sit under
-+`app/src/test/java/com/eddyizm/tempus/ndlb/`.
- 
+-
+-
 -## Features
 -
 -### 🟩F-droid & 🟥Github
@@ -434,26 +413,58 @@ index 96b0a095..52bfb633 100644
 -- **Android Auto Support**: Enjoy your favorite music on the go with full Android Auto integration, allowing you to seamlessly control and listen to your tracks directly from your mobile device while driving.
 - 
 -## Screenshot
--
--<p align="center">
--  <b>Light theme</b>
--</p>
--
--<p align="center">
--    <img src="mockup/1_light_tempus.png" width=200>
--    <img src="mockup/2_light_tempus.png" width=200>
--    <img src="mockup/3_light_tempus.png" width=200>
--    <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4_light.png" width=200>
--    <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/5_light.png" width=200>
--    <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/6_light.png" width=200>
--    <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/7_light.png" width=200>
--</p>
--
--<br>
++# tempus-ndlb
++
++Fork of [eddyizm/tempus](https://github.com/eddyizm/tempus) (Android Subsonic/OpenSubsonic player)
++with the ndlb tabs added on top of the bridge: Discover, Top Lists, DJ Sets, Gigs & Festivals.
++
++- Upstream base: `v4.34.0`
++- Branch: `ndlb` (73 commits, 50 files, +11,142/−156 for the source change; `ndlb-tempus.patch`
++  is `git diff v4.34.0..HEAD`, 11,829 lines over 50 file headers, the patch file itself and
++  `docs/screenshots/` excluded)
++- Licence: GPL-3.0 (upstream's licence, kept)
++
++## What this fork adds
++
++A Discover tab host at the top level with four tabs:
++
++| tab | what it does |
++|---|---|
++| **Discover** | a **"More like <artist>" rail** built from the artist that is playing, similar artists and albums, top songs, artist catalogue, missing albums, album detail, artist image, request album / discography / artist |
++| **Top Lists** | monthly charts (in-library vs not owned) |
++| **DJ Sets** | DJ-set search and fetch for artists you own, with in-library detection |
++| **Gigs & Festivals** | gigs and festivals from the optional `gigs` service |
++
++Plus: a remix dialog on a track, a "request a song" (fetch) flow in the Downloads tab, and the
++single-track lane hooked to the bridge's `POST /track`.
++
++Row actions are glyphs, not words: a small grey download icon for a fetch, the round golden play
++button once a track is in the library, and a grey play/pause glyph for the 30-second preview.
++Every row that shows the golden play also carries the app's **3-dot track menu** (the same one the
++player opens), with the fork's Remixes / DJ sets / Gigs rows on top. A fetch that is in flight
++shows the lane's own status word ("Queued…", "Fetching…") on every screen, not just on the row
++that started it. Downloads' "Latest tracks" lists the actual tracks the bridge reports as newly
++added.
++
++The Discover landing and the artist page **paint from memory**: their payloads are kept in a
++short-lived in-memory cache and a background warm-up refreshes them five seconds after the playing
++track settles (a fast track change cancels it), so opening the tab or the playing artist's page
++takes no read at all.
++
++The new code is the package `com.eddyizm.tempus.ndlb` (twenty files, about 9,180 lines):
++`NdlbDiscoverFragment.java`, `NdlbSection.java`, `NdlbDownloads.java`, `NdlbPlay.java`,
++`NdlbRemixDialog.java`, `NdlbActions.java`, `NdlbPreviewer.java`, `NdlbFetches.java`,
++`NdlbNowPlaying.java`, `NdlbPrefetch.java`, `NdlbLandingCache.java`, `NdlbArtistCache.java`,
++`NdlbDeepLink.java`, `NdlbImages.java`, `NdlbApi.kt`, `NdlbModels.kt`, `NdlbSettings.kt`,
++`NdlbText.kt`, `NdlbSettingsActivity.kt`, `NdlbSettingsFragment.kt`.
++Small upstream edits wire the fragment, the layout sector, the strings, the settings entry, the
++track menu and the settings activity. Five unit test files (49 tests) sit under
++`app/src/test/java/com/eddyizm/tempus/ndlb/`.
++
 +## Screenshots
  
  <p align="center">
--  <b>Dark theme</b>
+-  <b>Light theme</b>
 +  <img src="docs/screenshots/discover.png" width="22%" />
 +  <img src="docs/screenshots/toplists.png" width="22%" />
 +  <img src="docs/screenshots/djsets.png" width="22%" />
@@ -461,6 +472,26 @@ index 96b0a095..52bfb633 100644
  </p>
 -
  <p align="center">
+-    <img src="mockup/1_light_tempus.png" width=200>
+-    <img src="mockup/2_light_tempus.png" width=200>
+-    <img src="mockup/3_light_tempus.png" width=200>
+-    <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4_light.png" width=200>
+-    <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/5_light.png" width=200>
+-    <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/6_light.png" width=200>
+-    <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/7_light.png" width=200>
++  <img src="docs/screenshots/artist-discography.png" width="22%" />
++  <img src="docs/screenshots/artist-albums.png" width="22%" />
++  <img src="docs/screenshots/remixes.png" width="22%" />
++  <img src="docs/screenshots/player.png" width="22%" />
+ </p>
+ 
+-<br>
+-
+-<p align="center">
+-  <b>Dark theme</b>
+-</p>
+-
+-<p align="center">
 -    <img src="mockup/1_dark_tempus.png" width=200>
 -    <img src="mockup/2_dark_tempus.png" width=200>
 -    <img src="mockup/3_dark_tempus.png" width=200>
@@ -469,12 +500,8 @@ index 96b0a095..52bfb633 100644
 -    <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/6_dark.png" width=200>
 -    <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/7_dark.png" width=200>
 -    
-+  <img src="docs/screenshots/artist-discography.png" width="22%" />
-+  <img src="docs/screenshots/artist-albums.png" width="22%" />
-+  <img src="docs/screenshots/remixes.png" width="22%" />
-+  <img src="docs/screenshots/player.png" width="22%" />
- </p>
- 
+-</p>
+-
 -## 🟥Github (Android Auto)
 -<p>
 -    <p align="left">
@@ -517,13 +544,17 @@ index 96b0a095..52bfb633 100644
 +| `ndlb_base_url` | the bridge base URL, e.g. `http://your-bridge:8687` |
 +| `ndlb_token` | the `BRIDGE_TOKEN` value, sent as `X-NDLB-Token` |
 +| `ndlb_gigs_url` | the optional gigs service base URL (empty = the Gigs tab hides) |
++| `ndlb_gigs_locations` | the location the Gigs rail and the Gigs tab filter on (blank = the service's home) |
 +| `ndlb_mix_source` | default DJ-set search source (YouTube / Mixcloud / … / Mixed bag) |
 +| `ndlb_mix_persource` | rows per engine for the mixed bag (0 = bridge default) |
++| `ndlb_shows_follow` | the weekly-shows follow list |
++| `ndlb_clear_fetched` | drops the local "already fetched" markers (the library keeps the tracks) |
  
 -and everyone else who has helped move the fork forward with comments, feedback, testing and of course 
 -❤️ [contributors](https://github.com/eddyizm/tempus/graphs/contributors) ❤️
-+The same page has a **Test connection** row (`GET /status` on the bridge) and shows which mixed-bag
-+engines are ticked on the DJ Sets page.
++The same page has a **Test connection** row (`GET /status` on the bridge), an **About** row that
++names the running fork build, and a line showing which mixed-bag engines are ticked on the DJ
++Sets page.
  
 -## Donate
 +Without `ndlb_base_url` the Discover tabs hide themselves and the app behaves like upstream
@@ -539,7 +570,7 @@ index 96b0a095..52bfb633 100644
 -[**Buy me a Ko-Fi**](https://ko-fi.com/eddyizm)  
 +```bash
 +./gradlew assembleTempusDebug          # flavor names come from upstream's app/build.gradle
-+./gradlew :app:testTempusDebugUnitTest --tests "com.eddyizm.tempus.ndlb.*"   # 48 unit tests
++./gradlew :app:testTempusDebugUnitTest --tests "com.eddyizm.tempus.ndlb.*"   # 49 unit tests
 +```
  
 -## License
@@ -549,10 +580,10 @@ index 96b0a095..52bfb633 100644
 -Tempus is released under the [GNU General Public License v3.0](LICENSE). Feel free to modify, distribute, and use the app in accordance with the terms of the license. Contributions to the project are also welcome. 
 +## Versioning and changelog
  
-+- `versionName` is the upstream base plus the fork suffix: **`4.34.0-ndlb.52`** = upstream v4.34.0,
-+  fork build 52. `versionCode` stays upstream's, so a fork build installs over the same upstream
++- `versionName` is the upstream base plus the fork suffix: **`4.34.0-ndlb.69`** = upstream v4.34.0,
++  fork build 69. `versionCode` stays upstream's, so a fork build installs over the same upstream
 +  build and back.
-+- Every public cut is a tag/release `ndlb.N` (e.g. `ndlb.52`) carrying its APK; the release notes
++- Every public cut is a tag/release `ndlb.N` (e.g. `ndlb.69`) carrying its APK; the release notes
 +  name the APK, its sha256 and the test count.
 +- **`FORK-CHANGELOG.md`** lists what each fork build changed. Upstream's `CHANGELOG.md` is
 +  untouched and still describes upstream's own releases.
@@ -566,6 +597,87 @@ index 96b0a095..52bfb633 100644
 -[SeattleGuy](https://github.com/SeattleGuy) for the new logo design. 
 +Issues and patches for the ndlb layer go here; player bugs that this diff does not touch belong
 +upstream. `FORK-NOTES.md` has the diff map and the rebase recipe.
+diff --git a/USAGE.md b/USAGE.md
+index 8555ea93..e507e71a 100644
+--- a/USAGE.md
++++ b/USAGE.md
+@@ -47,6 +47,13 @@
+     - [Artists and Instant Mix](#artists-and-instant-mix)
+     - [A-Z and search](#a-z-and-search)
+     - [Shortcuts](#shortcuts)
++- [The ndlb tabs (this fork)](#the-ndlb-tabs-this-fork)
++    - [Discover](#discover)
++    - [Top Lists, DJ Sets, Gigs & Festivals](#top-lists-dj-sets-gigs--festivals)
++    - [Fetching a track](#fetching-a-track)
++    - [The 3-dot track menu](#the-3-dot-track-menu)
++    - [Remixes](#remixes)
++    - [Settings -> Music requests & Discover](#settings---music-requests--discover)
+ - [Known Issues](#known-issues)
+     - [Airsonic Distorted Playback](#airsonic-distorted-playback)
+     - [Support](#support)
+@@ -647,6 +654,62 @@ Shortcuts are displayed only if the function is selected from root level:
+ 
+ [Back to top](#table-of-contents)
+ 
++## The ndlb tabs (this fork)
++
++This fork adds a Discover tab host on top of the `ndlb` bridge (`navidrome-lidarr-bridge`). The
++tabs only appear once a bridge URL is set in the settings; without one the app behaves like
++upstream Tempus.
++
++### Discover
++
++The landing page, top to bottom:
++
++- **"More like <artist>"** — a similar-songs rail built from the artist that is playing right now.
++  Every row can be previewed, fetched, or played once it is in the library; the artist line opens
++  that artist. The grey refresh glyph in the header forces a fresh fan-out.
++- **The charts** (two genre top-5s) with **See all** to open the full chart in Top Lists.
++- **The rails**: DJ sets, New & fresh, and the gigs rail (when a gigs service URL is set).
++
++The whole landing is kept in memory for five minutes and repainted from there, and a background
++warm-up refreshes it (plus the similar rail for the playing artist, the remixes of the playing
++track and the playing artist's page) five seconds after a track settles. Fast track changes cancel
++that warm-up, so skipping through a queue does nothing in the background.
++
++### Top Lists, DJ Sets, Gigs & Festivals
++
++- **Top Lists** — monthly charts with the in-library rows already marked as owned.
++- **DJ Sets** — DJ-set search for artists you own, with several engines and a "mixed bag" mode.
++- **Gigs & Festivals** — events near the configured location from the optional gigs service.
++
++### Fetching a track
++
++A grey download glyph starts a fetch through the bridge's single-track lane. The row then shows
++the lane's live status word ("Queued…", "Fetching…") until the track lands, at which point the
++golden play button replaces it. The same status shows on every screen for that track, not only on
++the row where the fetch was started. A grey play glyph plays the 30-second preview, where the
++bridge has one.
++
++### The 3-dot track menu
++
++Every row that shows the golden play also carries the app's 3-dot track menu (the one the player
++opens), with three fork rows on top: **Remixes**, **DJ sets** and **Gigs**. DJ sets and Gigs open
++the matching tab with the track's first artist searched.
++
++### Remixes
++
++The Remixes row (and the small badge in the player) opens a dialog that asks the bridge for the
++track's remix variants across several sources. Its header carries a reload glyph that forces a
++fresh fan-out; while the bridge is still searching it says so and keeps re-asking.
++
++### Settings -> Music requests & Discover
++
++One row in Tempus Settings opens the fork's own page: the bridge URL and token (with a **Test
++connection** row), the gigs service URL and location, the DJ-set source and mixed-bag size, the
++weekly-shows follow list, **Clear fetched markers**, and an **About** row naming the running fork
++build.
++
++[Back to top](#table-of-contents)
++
+ ## Known Issues
+ 
+ ### Airsonic Distorted Playback
 diff --git a/app/build.gradle b/app/build.gradle
 index 14093f98..6472ecf8 100644
 --- a/app/build.gradle
