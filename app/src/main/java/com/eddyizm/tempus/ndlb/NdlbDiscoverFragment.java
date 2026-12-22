@@ -783,6 +783,8 @@ public final class NdlbDiscoverFragment extends Fragment {
             act.setVisibility(View.GONE);
         } else if (inLib) {
             bindPlayable(r, act, artist, title);
+            // the 3-dot track menu sits right of the golden play on every in-library row
+            r.addView(NdlbActions.menuButton(ctx, it.getSongId(), artist, title));
         } else if (attachFetch(artist, title, act, r, wantSec)) {
             // a fetch for this track is already in flight: the row shows its live status
         } else if (canPost()) {
@@ -858,6 +860,8 @@ public final class NdlbDiscoverFragment extends Fragment {
             act.setVisibility(View.GONE);
         } else if (inLib) {
             bindPlayable(r, act, artist, title);
+            // the 3-dot track menu sits right of the golden play on every in-library row
+            r.addView(NdlbActions.menuButton(ctx, it.getSongId(), artist, title));
         } else if (attachFetch(artist, title, act, r, wantSec)) {
             // a fetch for this track is already in flight: the row shows its live status
         } else if (canPost()) {
@@ -1288,6 +1292,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                 final double wantSec = secsOf(s.getDurationMs());
                 if (owned) {
                     bindPlayable(r, act, name, st);
+                    r.addView(NdlbActions.menuButton(ctx, s.getSongId(), name, st));
                 } else if (attachFetch(name, st, act, r, wantSec)) {
                     // in flight: the row shows the lane's live status
                 } else if (canPost()) {
@@ -1429,6 +1434,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                         if (Boolean.TRUE.equals(t.getOwned()) || isFetched(artistName, tt)) {
                             paintGoldPlay(act);
                             act.setOnClickListener(v -> playSong(artistName, tt));
+                            r.addView(NdlbActions.menuButton(ctx, t.getSongId(), artistName, tt));
                         } else if (attachFetch(artistName, tt, act, r, wantSec)) {
                             // in flight: the row shows the lane's live status
                         } else if (canPost()) {
@@ -1996,6 +2002,8 @@ public final class NdlbDiscoverFragment extends Fragment {
                                final String artist, final String title) {
         if (row != null) {
             bindPlayable(row, act, artist, title);
+            // a row that just landed gets its 3-dot menu too (it is a library row now)
+            row.addView(NdlbActions.menuButton(ctx, null, artist, title));
             return;
         }
         paintGoldPlay(act);

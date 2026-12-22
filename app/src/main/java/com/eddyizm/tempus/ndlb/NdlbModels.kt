@@ -130,6 +130,8 @@ data class NdlbTopSong(
     val deezerId: String? = null,
     /** Signed preview URL inside the payload; expires in ~15 min, so mint fresh at play time. */
     val preview: String? = null,
+    /** Subsonic id of the library copy, when the bridge sends one (row menu shortcut). */
+    val songId: String? = null,
 )
 
 /** `GET /top-songs?mbid=&name=&limit=` — Deezer top tracks. */
@@ -193,6 +195,8 @@ data class NdlbChartItem(
     val durationMs: Int? = null,
     val deezerId: String? = null,
     val rank: Int? = null,
+    /** Subsonic id of the library copy: the row's 3-dot menu resolves the track straight from it. */
+    val songId: String? = null,
 )
 
 data class NdlbChart(
@@ -289,6 +293,8 @@ data class NdlbRGTrack(
     val title: String? = null,
     val lengthMs: Int? = null,
     val owned: Boolean? = null,
+    /** Subsonic id of the library copy, when the bridge sends one (row 3-dot menu). */
+    val songId: String? = null,
 )
 
 data class NdlbRGAlbum(

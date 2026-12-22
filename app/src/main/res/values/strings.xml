@@ -1045,6 +1045,7 @@
     <string name="ndlb_menu_remixes">Remixes</string>
     <string name="ndlb_menu_djsets">DJ sets</string>
     <string name="ndlb_menu_gigs">Gigs</string>
+    <string name="ndlb_track_menu">Track menu</string>
     <string name="ndlb_preview">Preview</string>
     <string name="ndlb_preview_stop">Stop</string>
     <string name="ndlb_back">‹ Back</string>

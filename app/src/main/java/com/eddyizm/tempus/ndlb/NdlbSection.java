@@ -822,6 +822,12 @@ public final class NdlbSection {
             NdlbActions.goldPlay(context, action);
             action.setOnClickListener(v -> playSong(song));
             title.setOnClickListener(v -> playSong(song));
+            row.addView(action);
+            // the 3-dot track menu sits right of the golden play (owner, 2026-12-22)
+            row.addView(NdlbActions.menuButton(context, song.getSongId(),
+                    TextUtils.isEmpty(artistName) ? "" : artistName,
+                    song.getTitle() == null ? "" : song.getTitle()));
+            return row;
         } else if (attachFetch(song, action, title)) {
             // in flight: the row shows the lane's live status (NdlbFetches)
         } else if (canRequest()) {
