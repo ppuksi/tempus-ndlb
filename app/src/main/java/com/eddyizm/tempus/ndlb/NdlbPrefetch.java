@@ -61,6 +61,11 @@ public final class NdlbPrefetch {
     public static void reset() {
         lastKey = "";
         lastWarmAt = 0L;
+        // An in-flight warm belonged to the OLD bridge: without the bump it finished after the
+        // caches were cleared and wrote the old charts/similar back in (audit ndlb.73 LOW 8).
+        token++;
+        if (pending != null) MAIN.removeCallbacks(pending);
+        pending = null;
     }
 
     /** Called on every metadata change of a music track (see NdlbNowPlaying.observe). */
@@ -98,13 +103,18 @@ public final class NdlbPrefetch {
         final Context app = ctx.getApplicationContext();
         final String id = NdlbNowPlaying.artistId(app);
         final String name = NdlbNowPlaying.artistName(app);
+        final String tr = NdlbNowPlaying.trackTitle(app);
         if (TextUtils.isEmpty(id)) return;
         NdlbOutcome<NdlbSimilarSongs> have = NdlbLandingCache.similarFor(id);
         if (have instanceof NdlbOutcome.Ok && NdlbLandingCache.railsFresh()
                 && NdlbLandingCache.charts() != null) {
             return;   // already warm
         }
-        final String key = "start|" + id;
+        // The SAME key shape as onTrack: a restored track's first metadata emission then matches
+        // and does nothing. With its own "start|id" key it re-armed, bumped the token and aborted
+        // the 1 s warm mid-flight, only to start the same reads again at +5 s (audit ndlb.73
+        // MEDIUM 7) — and with title "" the remix warm was skipped too.
+        final String key = id + "|" + tr + "|" + name;
         if (key.equals(lastKey) && System.currentTimeMillis() - lastWarmAt < NdlbLandingCache.TTL_MS) {
             return;
         }
@@ -112,7 +122,7 @@ public final class NdlbPrefetch {
         lastWarmAt = System.currentTimeMillis();
         final int mine = ++token;
         if (pending != null) MAIN.removeCallbacks(pending);
-        pending = () -> WORKER.execute(() -> warm(app, mine, id, name, ""));
+        pending = () -> WORKER.execute(() -> warm(app, mine, id, name, tr));
         MAIN.postDelayed(pending, 1000L);
     }
 

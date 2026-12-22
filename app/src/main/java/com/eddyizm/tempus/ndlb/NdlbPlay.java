@@ -23,6 +23,18 @@ public final class NdlbPlay {
     /** One worker: every tap used to spawn a raw Thread (cassandra D10, 2026-12-20). */
     private static final java.util.concurrent.ExecutorService EXECUTOR =
             java.util.concurrent.Executors.newSingleThreadExecutor();
+    /**
+     * The list sweep runs on its OWN worker: it resolves up to a full screen of rows, and it must
+     * never sit in front of play()/playById()/openMenu() on EXECUTOR — one hung row used to freeze
+     * every tap for the 30 s read timeout (audit ndlb.73 HIGH 1).
+     */
+    private static final java.util.concurrent.ExecutorService SWEEP =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
+    /** Newest list tap wins: an older sweep finishing late must not start its queue on top. */
+    private static final java.util.concurrent.atomic.AtomicInteger PLAY_GEN =
+            new java.util.concurrent.atomic.AtomicInteger();
+    /** Hard ceiling for the whole sweep (the tapped row first), so a dead row cannot stall it. */
+    private static final long ROW_WAIT_MS = 8000L;
 
     private NdlbPlay() {
     }
@@ -94,28 +106,39 @@ public final class NdlbPlay {
         if (ctx == null || rows == null || rows.isEmpty()) return;
         NdlbPreviewer.stopActive();
         final int tapped = Math.max(0, Math.min(index, rows.size() - 1));
+        final int mine = PLAY_GEN.incrementAndGet();
         final Handler main = new Handler(Looper.getMainLooper());
-        EXECUTOR.execute(() -> {
+        SWEEP.execute(() -> {
             final int n = rows.size();
             final com.eddyizm.tempus.subsonic.models.Child[] got =
                     new com.eddyizm.tempus.subsonic.models.Child[n];
             java.util.concurrent.ExecutorService pool =
                     java.util.concurrent.Executors.newFixedThreadPool(Math.min(6, Math.max(1, n)));
-            java.util.List<java.util.concurrent.Future<?>> pending = new java.util.ArrayList<>(n);
+            // the tapped row goes to the pool first so its answer is never queued behind the rest
+            final int[] order = new int[n];
+            int k = 0;
+            order[k++] = tapped;
             for (int i = 0; i < n; i++) {
-                final int at = i;
-                pending.add(pool.submit(() -> {
-                    got[at] = resolveRow(rows.get(at));
-                }));
+                if (i != tapped) order[k++] = i;
             }
-            for (java.util.concurrent.Future<?> f : pending) {
+            final java.util.concurrent.Future<?>[] futures =
+                    new java.util.concurrent.Future<?>[n];
+            for (int j = 0; j < n; j++) {
+                final int at = order[j];
+                futures[at] = pool.submit(() -> got[at] = resolveRow(rows.get(at)));
+            }
+            // one deadline for the whole sweep: a row that never answers has no place in the queue
+            final long deadline = System.nanoTime() + ROW_WAIT_MS * 1_000_000L;
+            for (int j = 0; j < n; j++) {
+                final int at = order[j];
                 try {
-                    f.get();
+                    final long left = (deadline - System.nanoTime()) / 1_000_000L;
+                    futures[at].get(Math.max(1L, left), java.util.concurrent.TimeUnit.MILLISECONDS);
                 } catch (Exception ignored) {
-                    // a row that could not be resolved simply has no place in the queue
+                    futures[at].cancel(true);
                 }
             }
-            pool.shutdown();
+            pool.shutdownNow();
             final java.util.List<com.eddyizm.tempus.subsonic.models.Child> songs =
                     new java.util.ArrayList<>();
             int start = -1;
@@ -127,6 +150,7 @@ public final class NdlbPlay {
             final int startIndex = start;
             final String tappedTitle = rows.get(tapped).title == null ? "" : rows.get(tapped).title;
             main.post(() -> {
+                if (mine != PLAY_GEN.get()) return;   // a newer tap owns the player now
                 if (startIndex < 0 || songs.isEmpty()) {
                     Toast.makeText(ctx, ctx.getString(R.string.ndlb_play_not_found,
                             NdlbDownloads.pretty(tappedTitle)), Toast.LENGTH_SHORT).show();
@@ -152,6 +176,7 @@ public final class NdlbPlay {
         if (found == null && !TextUtils.isEmpty(r.title)) {
             found = searchOwnSong(r.artist == null ? "" : r.artist, r.title);
         }
+        if (found != null && TextUtils.isEmpty(found.getId())) found = null;
         return found;
     }
 

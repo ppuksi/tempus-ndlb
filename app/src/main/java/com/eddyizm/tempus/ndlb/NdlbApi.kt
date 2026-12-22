@@ -73,6 +73,9 @@ object NdlbUi {
                 sys = ins.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()).bottom
             }
         }
+        // No insets yet (view not attached): fall back to a gesture-nav-sized bar instead of 0, so
+        // the reserve can only be generous, never short (audit ndlb.73 LOW 12).
+        if (sys <= 0) sys = (24 * dm.density).toInt()
         // 84 dp labelled BottomNavigationView + a 16 dp gap.
         return peek + sys + (100 * dm.density).toInt()
     }
