@@ -4,6 +4,26 @@ Fork builds add the `-ndlb.N` suffix to the upstream `versionName` (`4.34.0-ndlb
 v4.34.0 + fork build 52). `versionCode` stays upstream's. This file lists the fork's own changes;
 upstream's `CHANGELOG.md` is left exactly as upstream ships it.
 
+## ndlb.60 — 2026-12-22
+
+`4.34.0-ndlb.60` · 48 ndlb unit tests · source delta `ndlb-tempus.patch`.
+
+**A fetch's state is no longer a view's private business**
+
+- A single-song fetch used to live on the row's own action view (the download icon turned into
+  "…"): leave the chart and come back and the row offered the plain download icon again while the
+  lane was still working, and the poll that finally landed painted a row nobody could see.
+- The in-flight state now lives in ONE process-wide registry (`NdlbFetches`), keyed like the
+  fetched prefs, with one POST and one poll loop shared by the Discover rows, the artist page's
+  top songs and the Remixes dialog. A row rebuilt by a re-render, or another screen showing the
+  same track, draws the live state instead of a fresh button.
+- The row shows the lane's own status word beside the download icon — **Queued…**, **Searching…**,
+  **Downloading…** — through one renderer (`NdlbActions.fetching`), so every screen reads the same.
+- Tapping a track that is already in flight joins the running job instead of POSTing again; when
+  the job lands the row flips to the golden Play button wherever it is visible and the fetched
+  prefs are marked once, in the registry (the landed / failed / slow notice goes to the screen that
+  is alive).
+
 ## ndlb.52 — 2026-12-21
 
 `4.34.0-ndlb.52` · 48 ndlb unit tests · APK on the `ndlb.52` release · source delta
