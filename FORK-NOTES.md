@@ -6,11 +6,11 @@
 |---|---|
 | upstream | eddyizm/tempus, tag `v4.34.0` (upstream `main` HEAD at fork time) |
 | branch | `ndlb` |
-| delta | 50 commits, 35 files, +8,417 lines, -1 for the source change (`ndlb-tempus.patch`,
-8,769 lines, 35 file headers, `git diff v4.34.0..4fca637c`; the docs commit on top is not
-in the patch) |
+| delta | 73 commits, 50 files, +11,142 lines, -156 for the source change (`ndlb-tempus.patch`,
+11,829 lines, 50 file headers, `git diff v4.34.0..HEAD`; the patch file itself and
+`docs/screenshots/` are excluded from it) |
 | licence | GPL-3.0, upstream's, unchanged |
-| new code | `app/src/main/java/com/eddyizm/tempus/ndlb/` — 13 files, about 6,300 lines |
+| new code | `app/src/main/java/com/eddyizm/tempus/ndlb/` — 20 files, about 9,180 lines |
 
 ## What the diff touches
 
@@ -18,14 +18,21 @@ New package `com.eddyizm.tempus.ndlb`: `NdlbDiscoverFragment.java` (the tab host
 Lists, DJ Sets, Gigs & Festivals), `NdlbSection.java` (artist-page section), `NdlbDownloads.java`
 (Downloads tab bridge section, fetch flow, Latest tracks), `NdlbPlay.java`,
 `NdlbRemixDialog.java`, `NdlbActions.java` (the shared row glyphs: golden play, grey download,
-grey preview play/pause), `NdlbPreviewer.java` (the 30 s preview player), and the Kotlin pieces
+grey preview play/pause), `NdlbPreviewer.java` (the 30 s preview player), `NdlbFetches.java` (the
+process-wide in-flight fetch registry: one POST, one poll loop per track, one status word on every
+screen), `NdlbNowPlaying.java` (the playing artist, read from the player's MediaMetadata extras
+and remembered across starts), `NdlbPrefetch.java` (the +5 s background warm-up after a track
+settles), `NdlbLandingCache.java` / `NdlbArtistCache.java` (the Discover landing's and the artist
+page's in-memory payloads), `NdlbDeepLink.java`, `NdlbImages.java`, and the Kotlin pieces
 `NdlbApi.kt` (bridge client), `NdlbModels.kt`, `NdlbSettings.kt`, `NdlbText.kt`,
 `NdlbSettingsActivity.kt` + `NdlbSettingsFragment.kt` (the fork's own settings page,
 `res/xml/ndlb_preferences.xml`). Unit tests for the models and text helpers are new files too
-(`Ndlb*Test.kt`, 48 tests, all green).
+(`Ndlb*Test.kt`, 49 tests, all green).
 
 Upstream edits: the artist page (fragment + layout sector), the player controller (the Remixes
-badge), `strings.xml`, `global_preferences.xml` (one row that opens the ndlb settings page),
+badge) and the player bottom sheet (the playing-artist hand-off), the 3-dot track menu
+(`SongBottomSheetDialog` + its layout, the fork's Remixes / DJ sets / Gigs rows), `strings.xml`,
+`global_preferences.xml` (one row that opens the ndlb settings page),
 manifest/build wiring. `UPSTREAM.md` sits in the clone's `.git/info/exclude` and is not part of
 the patch.
 

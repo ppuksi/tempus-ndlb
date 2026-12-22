@@ -101,8 +101,8 @@ upstream's `CHANGELOG.md` is left exactly as upstream ships it.
   saw for "Man On The Run". It now says it is still searching, re-asks every 4 s for up to 100 s,
   and only then shows an honest "still searching in the background" line.
 - The dialog title carries a **reload glyph** that forces a fresh fan-out (`GET /remixes?refresh=1`).
-  That also needed the bridge change on CT 114: `/remixes` now reads `refresh=1` and answers with
-  a synchronous seven-source fan-out instead of the stored answer (`remixes(force=True)` skips the
+  That needs the bridge to honour `refresh=1` too: `/remixes` then answers with a synchronous
+  seven-source fan-out instead of the stored answer (`remixes(force=True)` skips the
   musicdb/stored path).
 - The search artist is now the track's first artist as well: the dialog was sending the full
   credit line ("Armin van Buuren • Avalan"), which matched nothing on the bridge and was the
