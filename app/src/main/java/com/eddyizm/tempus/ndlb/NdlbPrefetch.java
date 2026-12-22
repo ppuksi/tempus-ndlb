@@ -1,0 +1,135 @@
+package com.eddyizm.tempus.ndlb;
+
+import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.TextUtils;
+import android.util.Log;
+
+import java.util.LinkedHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadFactory;
+
+/**
+ * Background warm-up for the Discover landing (owner, 2026-12-22: "can it load on background so
+ * that discover page is instant? ... let's say +5s so it doesn't start background things
+ * accidentally on fast song changes").
+ *
+ * Five seconds after the playing track settles — a new track cancels the pending run, so skipping
+ * through a queue does nothing — one worker warms what the app will show next:
+ *   1. the landing's own reads (two charts, the DJ-set rail, the newest albums, the gigs rail) into
+ *      {@link NdlbLandingCache}, so the Discover tab paints in one frame even on a cold start;
+ *   2. the similar-songs rail for the artist that is playing;
+ *   3. the remix fan-out for the playing track (the R chip and the track menu's Remixes row then
+ *      answer at once instead of saying "still searching").
+ *
+ * Everything goes through the bridge, which caches each answer itself, so a warm here is cheap and
+ * the user's later tap is a cache hit even when the app was killed in between. Requests are
+ * sequential on one thread: no burst against the bridge, and a newer track's run supersedes an
+ * older one mid-way.
+ */
+public final class NdlbPrefetch {
+    private static final String TAG = "NdlbPrefetch";
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    /** The owner's "+5 s": fast track changes must not start background work. */
+    private static final long DELAY_MS = 5000L;
+
+    private static final ExecutorService WORKER = Executors.newSingleThreadExecutor(
+            new ThreadFactory() {
+                @Override
+                public Thread newThread(Runnable r) {
+                    Thread t = new Thread(r, "ndlb-prefetch");
+                    t.setDaemon(true);
+                    return t;
+                }
+            });
+
+    private static Runnable pending;
+    /** Bumped by every track change: a worker run for an older track stops at the next step. */
+    private static volatile int token;
+    /** The track the timer is armed for: the same track re-observed never re-arms (see below). */
+    private static volatile String lastKey = "";
+
+    private NdlbPrefetch() {
+    }
+
+    /** Called on every metadata change of a music track (see NdlbNowPlaying.observe). */
+    public static void onTrack(Context ctx, String artistId, String artist, String title) {
+        if (ctx == null) return;
+        final String id = artistId == null ? "" : artistId;
+        final String name = artist == null ? "" : artist;
+        final String tr = title == null ? "" : title;
+        // The player re-emits its metadata for reasons that are not a track change (play/pause, a
+        // notification update). Re-arming on those would push the 5 s timer forward forever, so
+        // only a different track arms it.
+        final String key = id + "|" + tr + "|" + name;
+        if (key.equals(lastKey)) return;
+        lastKey = key;
+        final Context app = ctx.getApplicationContext();
+        final int mine = ++token;
+        if (pending != null) MAIN.removeCallbacks(pending);
+        pending = () -> WORKER.execute(() -> warm(app, mine, id, name, tr));
+        MAIN.postDelayed(pending, DELAY_MS);
+    }
+
+    private static boolean superseded(int mine) {
+        return mine != token;
+    }
+
+    private static void warm(Context app, int mine, String artistId, String artist, String title) {
+        try {
+            if (!NdlbSettings.INSTANCE.isConfigured(app)) return;
+            Log.i(TAG, "warming landing + similar + remixes for " + artist + " / " + title);
+
+            // 1. the landing payloads
+            LinkedHashMap<String, NdlbChart> charts = new LinkedHashMap<>();
+            for (String g : new String[]{"all", "trance"}) {
+                if (superseded(mine)) return;
+                NdlbChart c = value(NdlbApi.INSTANCE.charts(app, g, 10));
+                if (c != null && c.getItems() != null && !c.getItems().isEmpty()) charts.put(g, c);
+            }
+            if (superseded(mine)) return;
+            NdlbLandingCache.putCharts(charts);
+            NdlbOutcome<NdlbDjSets> setsOut = NdlbApi.INSTANCE.djSets(app, 12);
+            if (superseded(mine)) return;
+            NdlbOutcome<NdlbLatest> latestOut = NdlbApi.INSTANCE.latest(app, 18);
+            if (superseded(mine)) return;
+            NdlbOutcome<NdlbGigsResponse> gigsOut = NdlbSettings.INSTANCE.gigsUrl(app) != null
+                    ? NdlbApi.INSTANCE.gigsEvents(app, isoDay(0), isoDay(120), "date",
+                    null, null, null, false, 6, 0, NdlbSettings.INSTANCE.gigsLoc(app))
+                    : null;
+            if (superseded(mine)) return;
+            NdlbLandingCache.putRails(app, setsOut, latestOut, gigsOut);
+
+            // 2. the similar rail for the artist that is playing
+            if (!TextUtils.isEmpty(artistId)) {
+                if (superseded(mine)) return;
+                NdlbLandingCache.putSimilar(artistId,
+                        NdlbApi.INSTANCE.similarSongs(app, artistId, 12, false));
+            }
+
+            // 3. the remix fan-out for the playing track (bridge-side cache; answer discarded)
+            String credit = NdlbText.firstArtist(artist);
+            if (!TextUtils.isEmpty(title) && !TextUtils.isEmpty(credit)) {
+                if (superseded(mine)) return;
+                NdlbApi.INSTANCE.remixes(app, title, credit, 12, false);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "warm-up failed: " + t);
+        }
+    }
+
+    private static <T> T value(NdlbOutcome<T> out) {
+        if (out instanceof NdlbOutcome.Ok) {
+            //noinspection unchecked
+            return ((NdlbOutcome.Ok<T>) out).getValue();
+        }
+        return null;
+    }
+
+    private static String isoDay(int plusDays) {
+        return new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+                .format(new java.util.Date(System.currentTimeMillis() + plusDays * 86400000L));
+    }
+}
