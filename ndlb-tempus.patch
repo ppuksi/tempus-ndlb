@@ -7,15 +7,45 @@ index 00000000..947f1206
 +*.png binary
 diff --git a/FORK-CHANGELOG.md b/FORK-CHANGELOG.md
 new file mode 100644
-index 00000000..979e7f50
+index 00000000..e6213a8d
 --- /dev/null
 +++ b/FORK-CHANGELOG.md
-@@ -0,0 +1,148 @@
+@@ -0,0 +1,178 @@
 +# Fork changelog — tempus-ndlb
 +
 +Fork builds add the `-ndlb.N` suffix to the upstream `versionName` (`4.34.0-ndlb.52` = upstream
 +v4.34.0 + fork build 52). `versionCode` stays upstream's. This file lists the fork's own changes;
 +upstream's `CHANGELOG.md` is left exactly as upstream ships it.
++
++## ndlb.64 — 2026-12-22 (supersedes .62/.63)
++
++`4.34.0-ndlb.64` · 49 ndlb unit tests · source delta `ndlb-tempus.patch`.
++
++**The track menu (3 dots) gets the fork's rows**
++
++- Three rows in the song bottom sheet: **Remixes** at the top, and **DJ sets** / **Gigs** at the
++  bottom. They show only when the bridge is configured (Gigs also needs the gigs service URL).
++- Remixes opens the remix variants dialog for that track.
++- DJ sets opens the Discover tab's DJ Sets page and searches for the track's **first artist**;
++  Gigs does the same on the Gigs & Festivals page. The credit line is reduced to its first artist
++  (`NdlbText.firstArtist`, unit-tested: `;`, Navidrome's ` • `, `feat.`, `with` cut; `,` and `&` do
++  not, so "Simon & Garfunkel" stays whole).
++- The option list now scrolls: eleven rows do not fit a phone and the last row (Gigs) sat under
++  the navigation bar with no way to reach it.
++
++**Remixes dialog: `pending` is not "no remixes"**
++
++- The bridge answers `{pending: true, items: []}` while it fans its seven sources out in the
++  background. The dialog printed "No remix variants found" on that answer, which is what the owner
++  saw for "Man On The Run". It now says it is still searching, re-asks every 4 s for up to 100 s,
++  and only then shows an honest "still searching in the background" line.
++- The dialog title carries a **reload glyph** that forces a fresh fan-out (`GET /remixes?refresh=1`).
++  That also needed the bridge change on CT 114: `/remixes` now reads `refresh=1` and answers with
++  a synchronous seven-source fan-out instead of the stored answer (`remixes(force=True)` skips the
++  musicdb/stored path).
++- The search artist is now the track's first artist as well: the dialog was sending the full
++  credit line ("Armin van Buuren • Avalan"), which matched nothing on the bridge and was the
++  other reason a track with eight remixes answered "none".
 +
 +## ndlb.61 — 2026-12-22
 +
@@ -463,7 +493,7 @@ index 96b0a095..52bfb633 100644
 +Issues and patches for the ndlb layer go here; player bugs that this diff does not touch belong
 +upstream. `FORK-NOTES.md` has the diff map and the rebase recipe.
 diff --git a/app/build.gradle b/app/build.gradle
-index 14093f98..75b58814 100644
+index 14093f98..879d7278 100644
 --- a/app/build.gradle
 +++ b/app/build.gradle
 @@ -17,6 +17,9 @@ android {
@@ -472,7 +502,7 @@ index 14093f98..75b58814 100644
          versionName '4.34.0'
 +        // ndlb fork: makes the fork's build identifiable on the phone (Settings/About) and in the
 +        // APK metadata. Bump the number for every build handed out.
-+        versionNameSuffix '-ndlb.61'
++        versionNameSuffix '-ndlb.64'
          testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
  
          javaCompileOptions {
@@ -684,10 +714,10 @@ index 00000000..af809d76
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbApi.kt b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbApi.kt
 new file mode 100644
-index 00000000..296b2757
+index 00000000..4c796823
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbApi.kt
-@@ -0,0 +1,601 @@
+@@ -0,0 +1,604 @@
 +package com.eddyizm.tempus.ndlb
 +
 +import android.content.Context
@@ -986,10 +1016,13 @@ index 00000000..296b2757
 +        return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbChart::class.java)
 +    }
 +
-+    fun remixes(context: Context, title: String, artist: String, limit: Int = 12): NdlbOutcome<NdlbRemixes> {
++    @JvmOverloads
++    fun remixes(context: Context, title: String, artist: String, limit: Int = 12,
++                refresh: Boolean = false): NdlbOutcome<NdlbRemixes> {
 +        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
 +        val url = "$base/remixes?title=" + java.net.URLEncoder.encode(title.trim(), "UTF-8") +
-+            "&artist=" + java.net.URLEncoder.encode(artist.trim(), "UTF-8") + "&limit=$limit"
++            "&artist=" + java.net.URLEncoder.encode(artist.trim(), "UTF-8") + "&limit=$limit" +
++            if (refresh) "&refresh=1" else ""   // the reload glyph: fresh seven-source fan-out
 +        val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
 +        return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbRemixes::class.java)
 +    }
@@ -1289,12 +1322,77 @@ index 00000000..296b2757
 +        return "$base/gigs/ics?id=" + enc(id)
 +    }
 +}
+diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbDeepLink.java b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbDeepLink.java
+new file mode 100644
+index 00000000..41afe9a6
+--- /dev/null
++++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbDeepLink.java
+@@ -0,0 +1,59 @@
++package com.eddyizm.tempus.ndlb;
++
++/**
++ * One-shot hand-off from anywhere in the app (the track menu's "DJ sets" / "Gigs" rows) to the
++ * Discover tab's own pages, which own the search boxes.
++ *
++ * The Discover tab registers itself while its view exists. If it is alive (the user is on it) the
++ * request runs at once; if it is not (the menu came from Home, Library or the player), the request
++ * is remembered until the newly opened Discover view attaches and takes it.
++ */
++public final class NdlbDeepLink {
++    public static final String PAGE_DJSETS = "djsets";
++    public static final String PAGE_GIGS = "gigs";
++
++    /** The Discover tab's side of the hand-off. */
++    public interface Sink {
++        void open(String page, String query);
++    }
++
++    private static volatile Sink sink;
++    private static String pendingPage;
++    private static String pendingQuery;
++
++    private NdlbDeepLink() {
++    }
++
++    /** The Discover view exists now: take any request that was waiting for it. */
++    public static synchronized void attach(Sink s) {
++        if (s == null) return;
++        sink = s;
++        if (pendingPage != null) {
++            String p = pendingPage;
++            String q = pendingQuery;
++            pendingPage = null;
++            pendingQuery = null;
++            s.open(p, q);
++        }
++    }
++
++    public static synchronized void detach(Sink s) {
++        if (s != null && sink == s) sink = null;
++    }
++
++    /**
++     * Ask for a Discover page with a search query. Returns true when the Discover tab is on
++     * screen and took it (nothing to navigate then); false when the caller has to open the tab.
++     */
++    public static synchronized boolean request(String page, String query) {
++        if (page == null) return false;
++        Sink s = sink;
++        if (s != null) {
++            s.open(page, query == null ? "" : query);
++            return true;
++        }
++        pendingPage = page;
++        pendingQuery = query == null ? "" : query;
++        return false;
++    }
++}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbDiscoverFragment.java b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbDiscoverFragment.java
 new file mode 100644
-index 00000000..9c9a80c5
+index 00000000..7fea2363
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbDiscoverFragment.java
-@@ -0,0 +1,3432 @@
+@@ -0,0 +1,3461 @@
 +package com.eddyizm.tempus.ndlb;
 +
 +import android.content.Context;
@@ -1379,6 +1477,28 @@ index 00000000..9c9a80c5
 +    /** The 30 s preview player (shared class: the artist page's top songs use the same one). */
 +    private NdlbPreviewer previewer;
 +    private NdlbArtistHit lastArtist;
++
++    /** The DJ Sets search box's text (a track-menu deep link prefills it, renderDjSets shows it). */
++    private String mixQuery = "";
++
++    /**
++     * The track menu's "DJ sets" / "Gigs" rows land here (NdlbDeepLink): the query is this
++     * track's first artist name and the page that owns the search box applies it.
++     */
++    private final NdlbDeepLink.Sink deepLinkSink = (which, query) -> applyDeepLink(which, query);
++
++    private void applyDeepLink(String which, String query) {
++        if (destroyed) return;
++        String q = query == null ? "" : query.trim();
++        if (NdlbDeepLink.PAGE_DJSETS.equals(which)) {
++            mixQuery = q;
++            openPage("djsets");
++            if (!q.isEmpty()) djSetSearch(q);
++        } else if (NdlbDeepLink.PAGE_GIGS.equals(which)) {
++            gigsQuery = q;
++            openPage("gigs");
++        }
++    }
 +
 +    /**
 +     * Where NdlbFetches sends the landed / failed / slow lines while this screen is alive: one
@@ -1672,6 +1792,7 @@ index 00000000..9c9a80c5
 +        };
 +        requireActivity().getOnBackPressedDispatcher().addCallback(getViewLifecycleOwner(), backCb);
 +        NdlbFetches.setNotice(fetchNotice);
++        NdlbDeepLink.attach(deepLinkSink);
 +        refreshChrome();
 +    }
 +
@@ -1680,6 +1801,7 @@ index 00000000..9c9a80c5
 +        destroyed = true;
 +        pageGen++;
 +        NdlbFetches.clearNotice(fetchNotice);
++        NdlbDeepLink.detach(deepLinkSink);
 +        NdlbApi.cancelPageReads();
 +        stopPreview();
 +        if (previewer != null) previewer.release();
@@ -3326,6 +3448,10 @@ index 00000000..9c9a80c5
 +        final EditText box = new EditText(ctx);
 +        box.setHint(getString(R.string.ndlb_djsets_hint));
 +        box.setSingleLine(true);
++        if (!TextUtils.isEmpty(mixQuery)) {
++            box.setText(mixQuery);
++            box.setSelection(box.getText().length());
++        }
 +        box.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
 +        box.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 +        searchRow.addView(box);
@@ -3624,6 +3750,7 @@ index 00000000..9c9a80c5
 +
 +    private void djSetSearch(final String q) {
 +        if (TextUtils.isEmpty(q)) return;
++        mixQuery = q;   // the box remembers it; a track-menu deep link prefills from here
 +        stopPreview();
 +        clear();
 +        page = "djsets";
@@ -5666,10 +5793,10 @@ index 00000000..12ff8a76
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbModels.kt b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbModels.kt
 new file mode 100644
-index 00000000..afff8bb9
+index 00000000..75dc2775
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbModels.kt
-@@ -0,0 +1,628 @@
+@@ -0,0 +1,633 @@
 +package com.eddyizm.tempus.ndlb
 +
 +/**
@@ -5894,6 +6021,11 @@ index 00000000..afff8bb9
 +    val artist: String? = null,
 +    val items: List<NdlbRemixItem>? = null,
 +    val count: Int? = null,
++    /** true while the bridge is still fanning its sources out: an empty list is NOT "no remixes". */
++    val pending: Boolean? = null,
++    val cached: Boolean? = null,
++    /** per-source row counts (itunes / deezer / musicbrainz / mixlane / soundcloud / beatport / discogs) */
++    val sources: Map<String, Int>? = null,
 +)
 +
 +/** `GET /mixes?q=` — full-length sets (mixlane, Mixcloud, podcast RSS, Apple Podcasts,
@@ -6743,10 +6875,10 @@ index 00000000..5ff53ff1
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbRemixDialog.java b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbRemixDialog.java
 new file mode 100644
-index 00000000..cad70435
+index 00000000..00a7a93d
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbRemixDialog.java
-@@ -0,0 +1,228 @@
+@@ -0,0 +1,351 @@
 +package com.eddyizm.tempus.ndlb;
 +
 +import android.app.AlertDialog;
@@ -6755,11 +6887,16 @@ index 00000000..cad70435
 +import android.os.Handler;
 +import android.os.Looper;
 +import android.text.TextUtils;
++import android.util.TypedValue;
 +import android.view.Gravity;
 +import android.view.ViewGroup;
++import android.widget.FrameLayout;
++import android.widget.ImageView;
 +import android.widget.LinearLayout;
 +import android.widget.ScrollView;
 +import android.widget.TextView;
++
++import androidx.annotation.Nullable;
 +
 +import com.eddyizm.tempus.R;
 +
@@ -6770,13 +6907,19 @@ index 00000000..cad70435
 +
 +/**
 + * Remix variants of the track that is playing right now (the owner's spot on the player screen,
-+ * next to the bitrate chip, 2026-12-19).
++ * next to the bitrate chip, 2026-12-19; also opened from the track menu's "Remixes" row).
 + *
 + * The bridge's `GET /remixes?title=&artist=` is a Deezer *text* search, so it happily returns
 + * other artists' songs that merely share the words ("Nothing But You" -> "Nothing Here but You
 + * (Uone & Jamie Stevens Remix)" by Beacon Bloom). Rows are therefore filtered on the BASE title
 + * (brackets dropped, lowercased) before they are shown: only actual variants of this track survive.
 + * A variant by another remixer is kept (that is what a remix is); a different song is not.
++ *
++ * The bridge answers `{pending: true, items: []}` while it fans out its seven sources in the
++ * background (a cold look takes up to ~45 s). The dialog used to print "No remix variants found"
++ * on that answer, which is exactly what the owner saw for "Man On The Run" (2026-12-22). It now
++ * says it is still searching, re-asks every 4 s, and carries a reload glyph in the title that
++ * forces a fresh fan-out (`refresh=1`) for when the stored answer is empty or stale.
 + *
 + * Row actions are the shared glyphs (owner, 2026-12-21): grey play = 30 s preview, grey download
 + * icon = Fetch, round golden play button = already in the library (plays it).
@@ -6785,133 +6928,245 @@ index 00000000..cad70435
 +
 +    private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
 +    private static final Handler MAIN = new Handler(Looper.getMainLooper());
++    /** `pending` answers re-asked this many times, 4 s apart (100 s: a cold fan-out is ~45-70 s). */
++    private static final int PENDING_TRIES = 25;
++    private static final long PENDING_RETRY_MS = 4000L;
 +
 +    private NdlbRemixDialog() {
 +    }
 +
 +    public static void show(final Context ctx, final String artist, final String title) {
 +        if (ctx == null || TextUtils.isEmpty(title)) return;
-+        final LinearLayout list = new LinearLayout(ctx);
-+        list.setOrientation(LinearLayout.VERTICAL);
-+        int pad = dp(ctx, 16);
-+        list.setPadding(pad, pad, pad, pad);
++        final Session s = new Session(ctx, artist, title);
 +
 +        ScrollView scroll = new ScrollView(ctx);
-+        scroll.addView(list);
++        scroll.addView(s.list);
 +
-+        final AlertDialog dialog = new AlertDialog.Builder(ctx)
-+                .setTitle(R.string.ndlb_remixes)
++        s.dialog = new AlertDialog.Builder(ctx)
++                .setCustomTitle(s.header())
 +                .setView(scroll)
 +                .setPositiveButton(android.R.string.ok, null)
 +                .create();
-+        final NdlbPreviewer previewer = new NdlbPreviewer(ctx);
++        s.previewer = new NdlbPreviewer(ctx);
 +        // The rows live in this dialog's own view tree: dismissing it detaches them, and
 +        // NdlbFetches drops a watcher whose view is gone, so the job keeps running (and still
 +        // lands, with the screen's own notice) without touching a dead row.
-+        dialog.setOnDismissListener(d -> previewer.release());
-+        dialog.show();
++        s.dialog.setOnDismissListener(d -> {
++            s.dismissed = true;
++            s.previewer.release();
++        });
++        s.reload.setOnClickListener(v -> s.load(true));
++        s.dialog.show();
++        s.load(false);
++    }
 +
-+        TextView loading = new TextView(ctx);
-+        loading.setText(R.string.ndlb_discover_searching);
-+        list.addView(loading);
++    /** One open dialog: the request, the retry counter and the views it paints into. */
++    private static final class Session {
++        final Context ctx;
++        final LinearLayout list;
++        final String artist;
++        final String title;
++        final String searchArtist;
++        final int pad;
++        ImageView reload;
++        AlertDialog dialog;
++        NdlbPreviewer previewer;
++        boolean dismissed;
++        boolean loading;
++        int attempt;
 +
-+        EXECUTOR.execute(() -> {
-+            // Navidrome credit lines are "Artist; Featured": the semicolon-joined string matches
-+            // nothing in a text search, so the primary credit is what gets sent.
-+            final String searchArtist = NdlbText.primaryCredit(artist);
-+            final NdlbOutcome<NdlbRemixes> out = NdlbApi.INSTANCE.remixes(ctx, title, searchArtist, 12);
-+            MAIN.post(() -> {
-+                list.removeAllViews();
-+                NdlbRemixes rm = null;
-+                if (out instanceof NdlbOutcome.Ok) rm = ((NdlbOutcome.Ok<NdlbRemixes>) out).getValue();
-+                List<NdlbRemixItem> kept = new ArrayList<>();
-+                if (rm != null && rm.getItems() != null) {
-+                    for (NdlbRemixItem it : rm.getItems()) {
-+                        // The endpoint is a Deezer TEXT search, so it returns other artists' songs
-+                        // that merely share the words. The admission rule is NdlbText.remixMatches
-+                        // (unit-tested) and takes the FULL credit line, while the SEARCH above gets
-+                        // only the primary credit (audit M1, 2026-12-21: using the reduced string on
-+                        // both sides admitted any same-artist title that merely starts with ours).
-+                        if (NdlbText.remixMatches(artist, title, it.getTitle(), it.getArtist())) {
-+                            kept.add(it);
-+                        }
++        Session(Context ctx, String artist, String title) {
++            this.ctx = ctx;
++            this.artist = artist;
++            this.title = title;
++            // The search query is the FIRST artist only: Navidrome hands a whole credit line
++            // ("Armin van Buuren • Avalan", "A; B"), and a text search with the joined string
++            // matches nothing — that is how this dialog could answer "No remix variants found"
++            // for a track that has eight (owner, 2026-12-22).
++            this.searchArtist = NdlbText.firstArtist(artist);
++            this.pad = dp(ctx, 16);
++            this.list = new LinearLayout(ctx);
++            list.setOrientation(LinearLayout.VERTICAL);
++            list.setPadding(pad, pad, pad, pad);
++        }
++
++        /** The dialog title with the reload glyph: forces a fresh fan-out (`refresh=1`). */
++        android.view.View header() {
++            LinearLayout head = new LinearLayout(ctx);
++            head.setOrientation(LinearLayout.HORIZONTAL);
++            head.setGravity(Gravity.CENTER_VERTICAL);
++
++            TextView headTitle = new TextView(ctx);
++            headTitle.setText(R.string.ndlb_remixes);
++            headTitle.setTextSize(19f);
++            headTitle.setTypeface(headTitle.getTypeface(), Typeface.BOLD);
++            headTitle.setLayoutParams(new LinearLayout.LayoutParams(
++                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
++            head.addView(headTitle);
++
++            reload = new ImageView(ctx);
++            reload.setImageResource(R.drawable.ic_refresh);
++            reload.setColorFilter(accentColor(ctx));
++            int hit = dp(ctx, 12);
++            reload.setPadding(hit, hit, hit, hit);
++            reload.setContentDescription(ctx.getString(R.string.ndlb_remixes_reload));
++            reload.setBackgroundResource(android.R.drawable.list_selector_background);
++            head.addView(reload);
++
++            FrameLayout wrap = new FrameLayout(ctx);
++            wrap.setPadding(dp(ctx, 22), dp(ctx, 16), dp(ctx, 12), dp(ctx, 4));
++            wrap.addView(head);
++            return wrap;
++        }
++
++        /** Ask the bridge. {@code force} skips its stored answer and fans the seven sources out now. */
++        void load(final boolean force) {
++            if (dismissed || loading) return;
++            loading = true;
++            if (force) attempt = 0;
++            reload.setAlpha(0.4f);
++            showLine(ctx.getString(R.string.ndlb_discover_searching));
++            EXECUTOR.execute(() -> {
++                final NdlbOutcome<NdlbRemixes> out =
++                        NdlbApi.INSTANCE.remixes(ctx, title, searchArtist, 12, force);
++                MAIN.post(() -> {
++                    if (dismissed) return;
++                    loading = false;
++                    reload.setAlpha(1f);
++                    onAnswer(out);
++                });
++            });
++        }
++
++        private void onAnswer(NdlbOutcome<NdlbRemixes> out) {
++            NdlbRemixes rm = null;
++            if (out instanceof NdlbOutcome.Ok) rm = ((NdlbOutcome.Ok<NdlbRemixes>) out).getValue();
++            List<NdlbRemixItem> kept = new ArrayList<>();
++            if (rm != null && rm.getItems() != null) {
++                for (NdlbRemixItem it : rm.getItems()) {
++                    // The endpoint is a text search, so it returns other artists' songs that
++                    // merely share the words. The admission rule is NdlbText.remixMatches
++                    // (unit-tested) and takes the FULL credit line, while the SEARCH above gets
++                    // only the primary credit (audit M1, 2026-12-21: using the reduced string on
++                    // both sides admitted any same-artist title that merely starts with ours).
++                    if (NdlbText.remixMatches(artist, title, it.getTitle(), it.getArtist())) {
++                        kept.add(it);
 +                    }
 +                }
-+                if (kept.isEmpty()) {
-+                    TextView none = new TextView(ctx);
-+                    none.setText(R.string.ndlb_remixes_none);
-+                    none.setAlpha(0.7f);
-+                    list.addView(none);
++            }
++            if (kept.isEmpty()) {
++                // The bridge is still fanning out: NOT "no remixes". Re-ask until it answers or
++                // the tries run out (owner, 2026-12-22: "Man On The Run shows absolutely nothing").
++                if (rm != null && Boolean.TRUE.equals(rm.getPending())) {
++                    if (attempt < PENDING_TRIES) {
++                        attempt++;
++                        showPending();
++                        MAIN.postDelayed(() -> load(false), PENDING_RETRY_MS);
++                        return;
++                    }
++                    // Still pending after 100 s: say so, and point at the reload glyph instead
++                    // of claiming there are no remixes.
++                    showLine(ctx.getString(R.string.ndlb_remixes_still));
 +                    return;
 +                }
-+                for (final NdlbRemixItem it : kept) {
-+                    LinearLayout row = new LinearLayout(ctx);
-+                    row.setOrientation(LinearLayout.HORIZONTAL);
-+                    row.setGravity(Gravity.CENTER_VERTICAL);
-+                    row.setPadding(0, pad / 2, 0, pad / 2);
-+
-+                    LinearLayout text = new LinearLayout(ctx);
-+                    text.setOrientation(LinearLayout.VERTICAL);
-+                    text.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-+                    TextView t = new TextView(ctx);
-+                    t.setText(it.getTitle() == null ? "" : it.getTitle());
-+                    t.setTextSize(14f);
-+                    text.addView(t);
-+                    TextView a = new TextView(ctx);
-+                    StringBuilder sub = new StringBuilder(it.getArtist() == null ? artist : it.getArtist());
-+                    if (it.getDurationMs() != null && it.getDurationMs() > 0) {
-+                        // The length is the one thing that tells an 8:40 club mix from a 3:00 radio
-+                        // edit of the same title (owner, 2026-12-19: "it doesn't look how long is
-+                        // the song").
-+                        int secs = it.getDurationMs() / 1000;
-+                        sub.append(" · ").append(secs / 60).append(":").append(String.format("%02d", secs % 60));
-+                    }
-+                    a.setText(sub.toString());
-+                    a.setTextSize(11f);
-+                    a.setAlpha(0.7f);
-+                    text.addView(a);
-+                    row.addView(text);
-+
-+                    final String rowArtist = it.getArtist() == null ? artist : it.getArtist();
-+                    final String rowTitle = it.getTitle() == null ? "" : it.getTitle();
-+
-+                    // Grey play glyph: audition the variant before fetching it. The bridge's
-+                    // /remixes rows carry deezerId + a signed preview URL like the charts do.
-+                    if (!TextUtils.isEmpty(it.getPreview()) || !TextUtils.isEmpty(it.getDeezerId())) {
-+                        final TextView pv = new TextView(ctx);
-+                        NdlbActions.previewPlay(ctx, pv);
-+                        pv.setOnClickListener(v -> previewer.previewDeezer(ctx, it.getDeezerId(),
-+                                it.getPreview(), pv));
-+                        row.addView(pv);
-+                    }
-+
-+                    final TextView act = new TextView(ctx);
-+                    act.setTextSize(13f);
-+                    act.setTypeface(act.getTypeface(), Typeface.BOLD);
-+                    final boolean inLib = Boolean.TRUE.equals(it.getOwned())
-+                            || NdlbFetched.isFetched(ctx, rowArtist, rowTitle);
-+                    final double wantSec = it.getDurationMs() == null || it.getDurationMs() <= 0
-+                            ? 0.0 : it.getDurationMs() / 1000.0;
-+                    if (inLib) {
-+                        // In the library = plays it (was a dead "In library" label).
-+                        NdlbActions.goldPlay(ctx, act);
-+                        act.setOnClickListener(v -> play(ctx, rowArtist, rowTitle, it.getSongId()));
-+                        row.setOnClickListener(v -> play(ctx, rowArtist, rowTitle, it.getSongId()));
-+                    } else if (attachFetch(ctx, act, row, rowArtist, rowTitle, wantSec)) {
-+                        // in flight: the row shows the lane's live status (NdlbFetches)
-+                    } else if (NdlbSettings.INSTANCE.canPost(ctx)) {
-+                        NdlbActions.dlIcon(ctx, act);
-+                        act.setOnClickListener(v -> fetch(ctx, act, row, rowArtist, rowTitle, wantSec));
-+                    } else {
-+                        NdlbActions.dlIcon(ctx, act);
-+                        act.setAlpha(0.4f);
-+                        act.setEnabled(false);
-+                    }
-+                    row.addView(act);
-+                    list.addView(row);
++                if (rm == null) {
++                    showLine(NdlbUi.describe(out));
++                    return;
 +                }
-+            });
-+        });
++                showLine(ctx.getString(R.string.ndlb_remixes_none));
++                return;
++            }
++            list.removeAllViews();
++            for (final NdlbRemixItem it : kept) list.addView(row(it));
++        }
++
++        private void showLine(String text) {
++            list.removeAllViews();
++            TextView t = new TextView(ctx);
++            t.setText(text);
++            t.setAlpha(0.75f);
++            list.addView(t);
++        }
++
++        private void showPending() {
++            showLine(ctx.getString(R.string.ndlb_remixes_pending));
++        }
++
++        private LinearLayout row(final NdlbRemixItem it) {
++            LinearLayout row = new LinearLayout(ctx);
++            row.setOrientation(LinearLayout.HORIZONTAL);
++            row.setGravity(Gravity.CENTER_VERTICAL);
++            row.setPadding(0, pad / 2, 0, pad / 2);
++
++            LinearLayout text = new LinearLayout(ctx);
++            text.setOrientation(LinearLayout.VERTICAL);
++            text.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
++            TextView t = new TextView(ctx);
++            t.setText(it.getTitle() == null ? "" : it.getTitle());
++            t.setTextSize(14f);
++            text.addView(t);
++            TextView a = new TextView(ctx);
++            StringBuilder sub = new StringBuilder(it.getArtist() == null ? artist : it.getArtist());
++            if (it.getDurationMs() != null && it.getDurationMs() > 0) {
++                // The length is the one thing that tells an 8:40 club mix from a 3:00 radio
++                // edit of the same title (owner, 2026-12-19: "it doesn't look how long is
++                // the song").
++                int secs = it.getDurationMs() / 1000;
++                sub.append(" · ").append(secs / 60).append(":").append(String.format("%02d", secs % 60));
++            }
++            a.setText(sub.toString());
++            a.setTextSize(11f);
++            a.setAlpha(0.7f);
++            text.addView(a);
++            row.addView(text);
++
++            final String rowArtist = it.getArtist() == null ? artist : it.getArtist();
++            final String rowTitle = it.getTitle() == null ? "" : it.getTitle();
++
++            // Grey play glyph: audition the variant before fetching it. The bridge's
++            // /remixes rows carry deezerId + a signed preview URL like the charts do.
++            if (!TextUtils.isEmpty(it.getPreview()) || !TextUtils.isEmpty(it.getDeezerId())) {
++                final TextView pv = new TextView(ctx);
++                NdlbActions.previewPlay(ctx, pv);
++                pv.setOnClickListener(v -> previewer.previewDeezer(ctx, it.getDeezerId(),
++                        it.getPreview(), pv));
++                row.addView(pv);
++            }
++
++            final TextView act = new TextView(ctx);
++            act.setTextSize(13f);
++            act.setTypeface(act.getTypeface(), Typeface.BOLD);
++            final boolean inLib = Boolean.TRUE.equals(it.getOwned())
++                    || NdlbFetched.isFetched(ctx, rowArtist, rowTitle);
++            final double wantSec = it.getDurationMs() == null || it.getDurationMs() <= 0
++                    ? 0.0 : it.getDurationMs() / 1000.0;
++            if (inLib) {
++                // In the library = plays it (was a dead "In library" label).
++                NdlbActions.goldPlay(ctx, act);
++                act.setOnClickListener(v -> play(ctx, rowArtist, rowTitle, it.getSongId()));
++                row.setOnClickListener(v -> play(ctx, rowArtist, rowTitle, it.getSongId()));
++            } else if (attachFetch(ctx, act, row, rowArtist, rowTitle, wantSec)) {
++                // in flight: the row shows the lane's live status (NdlbFetches)
++            } else if (NdlbSettings.INSTANCE.canPost(ctx)) {
++                NdlbActions.dlIcon(ctx, act);
++                act.setOnClickListener(v -> fetch(ctx, act, row, rowArtist, rowTitle, wantSec));
++            } else {
++                NdlbActions.dlIcon(ctx, act);
++                act.setAlpha(0.4f);
++                act.setEnabled(false);
++            }
++            row.addView(act);
++            return row;
++        }
++    }
++
++    private static int accentColor(Context ctx) {
++        TypedValue tv = new TypedValue();
++        if (ctx.getTheme().resolveAttribute(androidx.appcompat.R.attr.colorPrimary, tv, true)) {
++            if (tv.resourceId != 0) return androidx.core.content.ContextCompat.getColor(ctx, tv.resourceId);
++            return tv.data;
++        }
++        return 0xFF888888;
 +    }
 +
 +    /** Play a variant that is already in the library (by songId when the row carries it). */
@@ -6927,12 +7182,12 @@ index 00000000..cad70435
 +     * "Downloading…" the charts do. Returns false when nothing is in flight.
 +     */
 +    private static boolean attachFetch(final Context ctx, final TextView act,
-+                                       @androidx.annotation.Nullable final LinearLayout row,
++                                       @Nullable final LinearLayout row,
 +                                       final String artist, final String title,
 +                                       final double wantSec) {
 +        NdlbFetches.RowWatch w = new NdlbFetches.RowWatch() {
 +            @Override
-+            public void status(@androidx.annotation.Nullable String status) {
++            public void status(@Nullable String status) {
 +                NdlbActions.fetching(ctx, act, status);
 +            }
 +
@@ -6942,7 +7197,7 @@ index 00000000..cad70435
 +            }
 +
 +            @Override
-+            public void failed(@androidx.annotation.Nullable String reason) {
++            public void failed(@Nullable String reason) {
 +                NdlbActions.resetDl(ctx, act);
 +                act.setOnClickListener(v -> fetch(ctx, act, row, artist, title, wantSec));
 +            }
@@ -8509,10 +8764,10 @@ index 00000000..80875b40
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbText.kt b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbText.kt
 new file mode 100644
-index 00000000..21d9a2cc
+index 00000000..1e477920
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbText.kt
-@@ -0,0 +1,149 @@
+@@ -0,0 +1,166 @@
 +package com.eddyizm.tempus.ndlb
 +
 +import android.content.Context
@@ -8585,6 +8840,23 @@ index 00000000..21d9a2cc
 +        val a = artist?.trim() ?: return ""
 +        val cut = a.indexOf(';')
 +        return if (cut > 0) a.substring(0, cut).trim() else a
++    }
++
++    /**
++     * The FIRST artist of a credit line, for a plain search query (the track menu's "DJ sets" /
++     * "Gigs" rows and the remix search). Navidrome joins several artists with " • " and credits
++     * with ";", so "Dash Berlin; Cerf" and "Dash Berlin • Cerf" both give "Dash Berlin". "," and
++     * "&" are NOT separators here: "Simon & Garfunkel" is one artist, not a query for "Simon".
++     */
++    @JvmStatic
++    fun firstArtist(artistFull: String?): String {
++        var a = artistFull?.trim() ?: return ""
++        if (a.isEmpty()) return ""
++        for (sep in arrayOf(";", "•", " feat.", " featuring", " with ")) {
++            val i = a.indexOf(sep)
++            if (i > 0) a = a.substring(0, i)
++        }
++        return a.trim()
 +    }
 +
 +    /**
@@ -8977,6 +9249,88 @@ index 319a4068..25e0a7ed 100644
                  }
                  if (groupVisible) {
                      hasVisibleChild = true;
+diff --git a/app/src/main/java/com/eddyizm/tempus/ui/fragment/bottomsheetdialog/SongBottomSheetDialog.java b/app/src/main/java/com/eddyizm/tempus/ui/fragment/bottomsheetdialog/SongBottomSheetDialog.java
+index 003b2d30..e5ad999c 100644
+--- a/app/src/main/java/com/eddyizm/tempus/ui/fragment/bottomsheetdialog/SongBottomSheetDialog.java
++++ b/app/src/main/java/com/eddyizm/tempus/ui/fragment/bottomsheetdialog/SongBottomSheetDialog.java
+@@ -25,6 +25,10 @@ import androidx.navigation.fragment.NavHostFragment;
+ import com.eddyizm.tempus.R;
+ import com.eddyizm.tempus.glide.CustomGlideRequest;
+ import com.eddyizm.tempus.model.Download;
++import com.eddyizm.tempus.ndlb.NdlbDeepLink;
++import com.eddyizm.tempus.ndlb.NdlbRemixDialog;
++import com.eddyizm.tempus.ndlb.NdlbSettings;
++import com.eddyizm.tempus.ndlb.NdlbText;
+ import com.eddyizm.tempus.repository.PlaylistRepository;
+ import com.eddyizm.tempus.service.MediaManager;
+ import com.eddyizm.tempus.service.MediaService;
+@@ -358,6 +362,66 @@ public class SongBottomSheetDialog extends BottomSheetDialogFragment implements
+         }));
+ 
+         share.setVisibility(Preferences.isSharingEnabled() ? View.VISIBLE : View.GONE);
++
++        initNdlbRows(view);
++    }
++
++    /**
++     * The fork's three rows in the track menu (owner, 2026-12-22): "Remixes" at the top, and
++     * "DJ sets" / "Gigs" at the bottom. They only exist when the bridge is configured — a row
++     * that cannot do anything is worse than no row, and with no bridge the menu is upstream's.
++     * The two Discover rows search for this track's FIRST artist (the credit line can carry a
++     * whole list: "A; B; C" / "A • B • C").
++     */
++    private void initNdlbRows(View view) {
++        final TextView remixes = view.findViewById(R.id.ndlb_remixes_text_view);
++        final TextView djSets = view.findViewById(R.id.ndlb_djsets_text_view);
++        final TextView gigs = view.findViewById(R.id.ndlb_gigs_text_view);
++        if (remixes == null && djSets == null && gigs == null) return;
++
++        Context app = requireContext().getApplicationContext();
++        boolean bridge = NdlbSettings.INSTANCE.isConfigured(app);
++        final String artist = song.getArtist() == null ? "" : song.getArtist();
++        final String title = song.getTitle() == null ? "" : song.getTitle();
++        final String credit = NdlbText.firstArtist(artist);
++
++        if (remixes != null && bridge && !title.isEmpty()) {
++            remixes.setVisibility(View.VISIBLE);
++            remixes.setOnClickListener(v -> {
++                Context ctx = requireContext();
++                dismissBottomSheet();
++                NdlbRemixDialog.show(ctx, artist, title);
++            });
++        }
++        if (djSets != null && bridge && !credit.isEmpty()) {
++            djSets.setVisibility(View.VISIBLE);
++            djSets.setOnClickListener(v -> openDiscover(NdlbDeepLink.PAGE_DJSETS, credit));
++        }
++        if (gigs != null && bridge && NdlbSettings.INSTANCE.gigsUrl(app) != null
++                && !credit.isEmpty()) {
++            gigs.setVisibility(View.VISIBLE);
++            gigs.setOnClickListener(v -> openDiscover(NdlbDeepLink.PAGE_GIGS, credit));
++        }
++    }
++
++    /**
++     * Hand the query to the Discover tab's own page and close the sheet. When the Discover tab is
++     * the screen underneath (it registered a sink) the page opens itself; otherwise the tab is
++     * opened after the sheet's own back-stack pop has landed, so the pop cannot take Discover
++     * with it.
++     */
++    private void openDiscover(final String page, final String query) {
++        final MainActivity activity = (MainActivity) getActivity();
++        boolean handled = NdlbDeepLink.request(page, query);
++        dismissBottomSheet();
++        if (handled || activity == null || activity.navController == null) return;
++        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
++            androidx.navigation.NavController nc = activity.navController;
++            if (nc == null || nc.getCurrentDestination() == null) return;
++            android.util.Log.i(TAG, "ndlb: opening Discover for " + page + " / " + query);
++            nc.navigate(R.id.ndlbDiscoverFragment, null,
++                    new androidx.navigation.NavOptions.Builder().setLaunchSingleTop(true).build());
++        }, 250);
+     }
+ 
+     @Override
 diff --git a/app/src/main/res/drawable/ndlb_circle_badge.xml b/app/src/main/res/drawable/ndlb_circle_badge.xml
 new file mode 100644
 index 00000000..5b1300c5
@@ -8993,6 +9347,82 @@ index 00000000..5b1300c5
 +        android:width="1dp"
 +        android:color="?attr/colorOnSurface" />
 +</shape>
+diff --git a/app/src/main/res/layout/bottom_sheet_song_dialog.xml b/app/src/main/res/layout/bottom_sheet_song_dialog.xml
+index d3a4fcb1..55612411 100644
+--- a/app/src/main/res/layout/bottom_sheet_song_dialog.xml
++++ b/app/src/main/res/layout/bottom_sheet_song_dialog.xml
+@@ -76,6 +76,13 @@
+         android:paddingStart="20dp"
+         android:paddingEnd="12dp" />
+ 
++    <!-- The option list scrolls: the fork adds three rows (Remixes, DJ sets, Gigs) and eleven rows
++         do not fit a phone screen — the last one (Gigs) used to sit under the navigation bar with
++         no way to reach it (owner's screenshot, 2026-12-22). -->
++    <ScrollView
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content">
++
+     <LinearLayout
+         android:id="@+id/option_linear_layout"
+         android:layout_width="match_parent"
+@@ -86,6 +93,21 @@
+         app:layout_constraintLeft_toLeftOf="parent"
+         app:layout_constraintRight_toRightOf="parent">
+ 
++        <!-- ndlb: the fork's remix lookup for this track (owner, 2026-12-22: "Remixes on top") -->
++        <TextView
++            android:id="@+id/ndlb_remixes_text_view"
++            style="@style/LabelMedium"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:background="?attr/selectableItemBackground"
++            android:clickable="true"
++            android:paddingStart="20dp"
++            android:paddingTop="12dp"
++            android:paddingEnd="20dp"
++            android:paddingBottom="12dp"
++            android:text="@string/ndlb_menu_remixes"
++            android:visibility="gone" />
++
+         <TextView
+             android:id="@+id/play_radio_text_view"
+             style="@style/LabelMedium"
+@@ -230,5 +252,35 @@
+             android:paddingBottom="12dp"
+             android:text="@string/song_bottom_sheet_share"
+             android:visibility="gone"/>
++
++        <!-- ndlb: the two Discover searches for this track's first artist (bottom of the menu) -->
++        <TextView
++            android:id="@+id/ndlb_djsets_text_view"
++            style="@style/LabelMedium"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:background="?attr/selectableItemBackground"
++            android:clickable="true"
++            android:paddingStart="20dp"
++            android:paddingTop="12dp"
++            android:paddingEnd="20dp"
++            android:paddingBottom="12dp"
++            android:text="@string/ndlb_menu_djsets"
++            android:visibility="gone" />
++
++        <TextView
++            android:id="@+id/ndlb_gigs_text_view"
++            style="@style/LabelMedium"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:background="?attr/selectableItemBackground"
++            android:clickable="true"
++            android:paddingStart="20dp"
++            android:paddingTop="12dp"
++            android:paddingEnd="20dp"
++            android:paddingBottom="12dp"
++            android:text="@string/ndlb_menu_gigs"
++            android:visibility="gone" />
+     </LinearLayout>
++    </ScrollView>
+ </LinearLayout>
 diff --git a/app/src/main/res/layout/fragment_artist_page.xml b/app/src/main/res/layout/fragment_artist_page.xml
 index b4cba01b..58597b2a 100644
 --- a/app/src/main/res/layout/fragment_artist_page.xml
@@ -9183,10 +9613,10 @@ index cdae4b22..ceef0abb 100644
  </resources>
 \ No newline at end of file
 diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
-index 1a52822b..7f542942 100644
+index 1a52822b..5ec66919 100644
 --- a/app/src/main/res/values/strings.xml
 +++ b/app/src/main/res/values/strings.xml
-@@ -987,5 +987,223 @@
+@@ -987,5 +987,230 @@
  
      <!-- TODO: Remove or change this placeholder text -->
      <string name="hello_blank_fragment">Hello blank fragment</string>
@@ -9241,6 +9671,13 @@ index 1a52822b..7f542942 100644
 +    <string name="ndlb_remixes">Remixes</string>
 +    <string name="ndlb_remixes_badge">R</string>
 +    <string name="ndlb_remixes_none">No remix variants found</string>
++    <string name="ndlb_remixes_reload">Reload remixes</string>
++    <string name="ndlb_remixes_pending">Still searching the remix sources…</string>
++    <string name="ndlb_remixes_still">Still searching in the background — tap the reload icon to look again</string>
++    <!-- the track menu's three fork rows (SongBottomSheetDialog) -->
++    <string name="ndlb_menu_remixes">Remixes</string>
++    <string name="ndlb_menu_djsets">DJ sets</string>
++    <string name="ndlb_menu_gigs">Gigs</string>
 +    <string name="ndlb_preview">Preview</string>
 +    <string name="ndlb_preview_stop">Stop</string>
 +    <string name="ndlb_back">‹ Back</string>
@@ -10220,10 +10657,10 @@ index 00000000..45d041d9
 +}
 diff --git a/app/src/test/java/com/eddyizm/tempus/ndlb/NdlbTextTest.kt b/app/src/test/java/com/eddyizm/tempus/ndlb/NdlbTextTest.kt
 new file mode 100644
-index 00000000..c3ba74ac
+index 00000000..9e270101
 --- /dev/null
 +++ b/app/src/test/java/com/eddyizm/tempus/ndlb/NdlbTextTest.kt
-@@ -0,0 +1,157 @@
+@@ -0,0 +1,175 @@
 +package com.eddyizm.tempus.ndlb
 +
 +import org.junit.Assert.assertEquals
@@ -10379,5 +10816,23 @@ index 00000000..c3ba74ac
 +    fun remixAdmissionWantsAWordBoundaryAfterTheBaseTitle() {
 +        assertFalse(NdlbText.remixMatches("Armin van Buuren", "No Fun", "No Fun2 (Live)", "Armin van Buuren"))
 +        assertTrue(NdlbText.remixMatches("Armin van Buuren", "No Fun", "No Fun 2", "Armin van Buuren"))
++    }
++
++    /**
++     * The track menu's "DJ sets" / "Gigs" rows search for the FIRST artist only: the credit line
++     * can be a whole list, joined by ";" or Navidrome's " • " separator.
++     */
++    @Test
++    fun firstArtistKeepsOnlyTheFirstCredit() {
++        assertEquals("Dash Berlin", NdlbText.firstArtist("Dash Berlin; Cerf; Mitiska; Jaren"))
++        assertEquals("Dash Berlin", NdlbText.firstArtist("Dash Berlin • Cerf • Mitiska • Jaren"))
++        assertEquals("Dash Berlin", NdlbText.firstArtist("Dash Berlin feat. Jaren"))
++        assertEquals("Dash Berlin", NdlbText.firstArtist("Dash Berlin with Cerf, Mitiska & Jaren"))
++        assertEquals("Armin van Buuren", NdlbText.firstArtist("Armin van Buuren • Avalan"))
++        // "," and "&" are part of a name, never a separator (Simon & Garfunkel is one artist)
++        assertEquals("Simon & Garfunkel", NdlbText.firstArtist("Simon & Garfunkel"))
++        assertEquals("Tame Impala", NdlbText.firstArtist("Tame Impala"))
++        assertEquals("", NdlbText.firstArtist("   "))
++        assertEquals("", NdlbText.firstArtist(null))
 +    }
 +}
