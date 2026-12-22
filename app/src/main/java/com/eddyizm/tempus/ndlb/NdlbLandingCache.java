@@ -138,11 +138,19 @@ public final class NdlbLandingCache {
         simAt = System.currentTimeMillis();
     }
 
-    /** The similar-songs answer for this seed, or null when it is another artist's or stale. */
+    /**
+     * The similar-songs answer for this seed, or null when it belongs to another artist.
+     *
+     * No TTL while the seed is the same (owner, 2026-12-22: "keep it constant"): the bridge's
+     * neighbour walk answers a slightly different set on every call, so a time-based expiry
+     * reshuffled the rail under the owner every few minutes. The rail stays as it was for as long
+     * as the same artist is the seed; the reload glyph (refresh=1) and a new seed are the only
+     * things that change it.
+     */
     @Nullable
     public static NdlbOutcome<NdlbSimilarSongs> similarFor(@Nullable String seedId) {
         if (seedId == null || seedId.isEmpty()) return null;
-        if (!fresh(simAt) || !seedId.equals(simSeed)) return null;
+        if (!seedId.equals(simSeed)) return null;
         return simOut;
     }
 }

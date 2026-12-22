@@ -2,6 +2,7 @@ package com.eddyizm.tempus.ndlb
 
 import android.content.Context
 import android.util.Log
+import com.eddyizm.tempus.R
 import com.google.gson.Gson
 import com.google.gson.JsonParseException
 import okhttp3.Call
@@ -46,6 +47,36 @@ sealed class NdlbOutcome<out T> {
 
 /** What the UI is allowed to show a user for a failed call. */
 object NdlbUi {
+    /**
+     * How much bottom room a scrolling ndlb page must leave for the overlays that sit ON TOP of
+     * the content: the peek player bar (bottom_sheet_behavior_peek_height), the bottom navigation
+     * bar and the system navigation bar. Owner (2026-12-22): "the menus and active song eats the
+     * bottom tracks. Those boundaries should be respected. You have to check each screen!".
+     *
+     * Measured off the owner's screenshots: nav + system bar 123 dp, the peek player reaches ~245 dp
+     * from the bottom, so the old 136 + 56 + 16 = 208 dp left the last rows under the player.
+     */
+    @JvmStatic
+    fun bottomReserve(context: Context): Int {
+        val dm = context.resources.displayMetrics
+        val peek = context.resources.getDimensionPixelSize(R.dimen.bottom_sheet_behavior_peek_height)
+        var sys = 0
+        var c: Context? = context
+        var act: android.app.Activity? = null
+        while (c != null && act == null) {
+            if (c is android.app.Activity) act = c
+            c = (c as? android.content.ContextWrapper)?.baseContext
+        }
+        if (act != null) {
+            val ins = androidx.core.view.ViewCompat.getRootWindowInsets(act.window.decorView)
+            if (ins != null) {
+                sys = ins.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()).bottom
+            }
+        }
+        // 84 dp labelled BottomNavigationView + a 16 dp gap.
+        return peek + sys + (100 * dm.density).toInt()
+    }
+
     /**
      * One screen-friendly line: the service's own error text when it carried one, "<service> not
      * answering" for a transport failure, "<service> error <code>" for an unexplained one. Never a

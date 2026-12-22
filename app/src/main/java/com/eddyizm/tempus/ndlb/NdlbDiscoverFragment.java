@@ -131,6 +131,12 @@ public final class NdlbDiscoverFragment extends Fragment {
 
     /** Which screen of the Discover tab is showing: discover / toplists / djsets / gigs. */
     private String page = "discover";
+    /**
+     * A drill-down page (an artist page or an album page) is open inside the Discover tab. System
+     * Back must then return to the landing instead of popping the nav stack into whatever tab was
+     * open before (owner, 2026-12-22: "if press back on bottom goes to back to downloads page").
+     */
+    private boolean discoverDeep;
     private ScrollView scrollView;
     private View searchRowView;
     private LinearLayout tabBar;
@@ -254,11 +260,12 @@ public final class NdlbDiscoverFragment extends Fragment {
         LinearLayout root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(16);
-        // The peek player bar (136dp) and the bottom nav overlay the bottom of this fragment: with
-        // only a 16dp bottom pad the last row of any list sits behind them and cannot be scrolled
-        // into view — on the device the "Show more mixes" link was literally unreachable.
-        int reserve = pad + getResources().getDimensionPixelSize(R.dimen.bottom_sheet_behavior_peek_height)
-                + dp(56);
+        // The peek player bar and the bottom nav overlay the bottom of this fragment: with only a
+        // 16dp bottom pad the last row of any list sits behind them and cannot be scrolled into
+        // view — on the device the "Show more mixes" link was literally unreachable. The shared
+        // reserve (peek + bottom nav + system bars) is what keeps every screen clear of both
+        // overlays (owner, 2026-12-22: "the menus and active song eats the bottom tracks").
+        int reserve = pad + NdlbUi.bottomReserve(ctx);
         root.setPadding(pad, pad, pad, reserve);
         scroll.setClipToPadding(false);
         scroll.addView(root);
@@ -415,6 +422,12 @@ public final class NdlbDiscoverFragment extends Fragment {
                 // that opened view it reverts back to discover tab and not on the gig view").
                 if ("gigs".equals(page) && gigDetailOpen) {
                     closeGigDetail();
+                    return;
+                }
+                // An opened artist or album page inside the Discover tab: Back returns to the
+                // landing page, not out of the tab.
+                if ("discover".equals(page) && discoverDeep) {
+                    backToLanding();
                     return;
                 }
                 openPage("discover");
@@ -919,23 +932,79 @@ public final class NdlbDiscoverFragment extends Fragment {
         if (latest != null && latest.getAlbums() != null && !latest.getAlbums().isEmpty()) {
             content.addView(row(getString(R.string.ndlb_latest_title), "", null));
             int shown = 0;
+            int rendered = 0;
             for (final NdlbLatestAlbum al : latest.getAlbums()) {
                 if (shown++ >= 15) break;
+                final String atitle = nz(al.getTitle());
+                final String ambid = nz(al.getMbid());
+                // An album the store cannot identify (no title, or no real MusicBrainz id: the
+                // Deezer-sourced rows carry "dz:…") has no album page to open — hide the row
+                // (owner, 2026-12-22: "if album info is missing it shouldnt show").
+                if (atitle.isEmpty() || !isMbid(ambid)) continue;
                 StringBuilder sub = new StringBuilder();
                 if (!TextUtils.isEmpty(al.getArtist())) sub.append(al.getArtist());
                 if (!TextUtils.isEmpty(al.getDate())) {
                     sub.append(sub.length() > 0 ? " · " : "").append(al.getDate());
                 }
-                LinearLayout r = row(nz(al.getTitle()), sub.toString(), null);
-                r.addView(thumb(al.getCover(), 48), 0);
-                final String ambid = nz(al.getMbid());
-                final String atitle = nz(al.getTitle());
+                final LinearLayout r = row(atitle, sub.toString(), null);
+                final ImageView cover = thumb(null, 48);
+                r.addView(cover, 0);
+                // No cover art = no row: Cover Art Archive 404s for release groups without art and
+                // the grey disc placeholder was what the owner saw as "missing images".
+                NdlbImages.loadOrFail(ctx, cover, al.getCover(), () -> {
+                    if (content != null) content.removeView(r);
+                });
+                // The dl button on the right (owner, 2026-12-22): ask the bridge to grab the album.
+                final TextView act = actionText("");
+                NdlbActions.dlIcon(ctx, act);
+                act.setOnClickListener(v -> requestAlbumAction(ambid, act));
+                r.addView(act);
                 final String aartist = nz(al.getArtist());
-                if (!ambid.isEmpty()) r.setOnClickListener(v -> showAlbum(ambid, atitle, aartist));
+                r.setOnClickListener(v -> showAlbum(ambid, atitle, aartist));
                 content.addView(r);
+                if (++rendered >= 15) break;
             }
         }
 
+    }
+
+    /** A real MusicBrainz id: the Deezer-sourced rows carry "dz:…" and have no album page. */
+    private static boolean isMbid(@Nullable String s) {
+        if (s == null) return false;
+        String v = s.trim();
+        if (v.length() < 32 || v.indexOf(':') >= 0) return false;
+        for (int i = 0; i < v.length(); i++) {
+            char c = v.charAt(i);
+            if (!(c == '-' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** The dl glyph on an album row: POST /request; on success the row reads "Requested". */
+    private void requestAlbumAction(final String mbid, final TextView act) {
+        if (TextUtils.isEmpty(mbid) || !canPost()) return;
+        act.setEnabled(false);
+        final int gen = pageGen;
+        EXECUTOR.execute(() -> {
+            final NdlbOutcome<NdlbRequestResult> out = NdlbApi.INSTANCE.requestAlbum(ctx, mbid);
+            onPage(gen, () -> {
+                if (destroyed) return;
+                NdlbRequestResult r = ok(out);
+                if (r != null) {
+                    act.setText(getString(R.string.ndlb_requested));
+                    act.setTextSize(12f);
+                    act.setCompoundDrawablesWithIntrinsicBounds(null, null, null, null);
+                    act.setTextColor(ContextCompat.getColor(ctx, android.R.color.darker_gray));
+                    toast(getString(R.string.ndlb_request_sent,
+                            r.getRequested() != null ? r.getRequested() : ""));
+                } else {
+                    act.setEnabled(true);
+                    toast(getString(R.string.ndlb_request_failed, NdlbUi.describe(out)));
+                }
+            });
+        });
     }
 
     /** The Artists section: name, type · country · disambiguation, face, tap opens the artist. */
@@ -1309,6 +1378,8 @@ public final class NdlbDiscoverFragment extends Fragment {
         if (TextUtils.isEmpty(mbid)) return;
         lastArtist = hit;
         clear();
+        discoverDeep = true;
+        refreshChrome();
         header(name);
         // Each block renders the moment its own call answers: a slow or hung /mixes (yt-dlp) must
         // not hold the albums and top songs hostage for a 150 s read timeout (cassandra, 2026-12-19).
@@ -1598,11 +1669,25 @@ public final class NdlbDiscoverFragment extends Fragment {
 
     /** 6.5: album detail from `GET /release-group?mbid=` — cover, facts, Request, per-track Fetch. */
     private void showAlbum(final String albMbid, @Nullable final String title, final String artistName) {
+        showAlbum(albMbid, title, artistName, 0);
+    }
+
+    private void showAlbum(final String albMbid, @Nullable final String title, final String artistName,
+                           final int attempt) {
         if (TextUtils.isEmpty(albMbid)) return;
         stopPreview();
         clear();
+        discoverDeep = true;
+        refreshChrome();
         TextView back = actionText(getString(R.string.ndlb_back));
-        if (lastArtist != null) back.setOnClickListener(v -> showArtist(lastArtist));
+        // Back always works: to the artist page when this album was opened from one, otherwise to
+        // the Discover landing. It had NO listener when lastArtist was null (an album opened from
+        // the landing's New & fresh rail), so the button did nothing at all (owner, 2026-12-22:
+        // "back button doesnt work on up pic3").
+        back.setOnClickListener(v -> {
+            if (lastArtist != null) showArtist(lastArtist);
+            else backToLanding();
+        });
         content.addView(back);
         header(title == null ? "" : title);
         final int gen = pageGen;
@@ -1621,6 +1706,45 @@ public final class NdlbDiscoverFragment extends Fragment {
                     return;
                 }
                 NdlbRGAlbum a = rg.getAlbum();
+                // A COLD MusicBrainz answer is not an album with nothing in it: the bridge answers
+                // {partial:true, pending:true} while it warms the release group, and drawing that
+                // as the album page produced the owner's "Album · 0 tracks" picture (2026-12-22).
+                // `pending` is the signal — a warm but trackless release group (partial only) is a
+                // real answer and must draw as one, or the page would sit on "still fetching".
+                if (Boolean.TRUE.equals(rg.getPending())) {
+                    TextView wait = actionText(getString(R.string.ndlb_pending));
+                    wait.setTextSize(13f);
+                    wait.setOnClickListener(v -> showAlbum(albMbid, title, artistName, attempt + 1));
+                    content.addView(wait);
+                    final int pendingGen = pageGen;
+                    if (attempt < 4) {
+                        MAIN.postDelayed(() -> {
+                            // the page may have moved on (Back to the landing) in the meantime
+                            if (!destroyed && pendingGen == pageGen) {
+                                showAlbum(albMbid, title, artistName, attempt + 1);
+                            }
+                        }, 1200L * (attempt + 1));
+                    }
+                    return;
+                }
+                // A release group MusicBrainz really knows nothing about (no title, no year, no
+                // label, no tracks): no empty album page with a Request button for an album we
+                // know nothing about (owner, 2026-12-22: "if album info is missing it shouldnt show").
+                boolean noInfo = TextUtils.isEmpty(nz(a.getTitle()))
+                        && TextUtils.isEmpty(nz(a.getYear()))
+                        && TextUtils.isEmpty(nz(a.getLabel()))
+                        && (a.getTracks() == null || a.getTracks().isEmpty())
+                        && (a.getTrackCount() == null || a.getTrackCount() == 0);
+                if (noInfo) {
+                    TextView note = new TextView(ctx);
+                    note.setText(getString(R.string.ndlb_album_no_info,
+                            TextUtils.isEmpty(nz(title)) ? albMbid : title));
+                    note.setTextSize(13f);
+                    note.setAlpha(0.75f);
+                    note.setPadding(0, dp(8), 0, dp(8));
+                    content.addView(note);
+                    return;
+                }
                 content.addView(thumb(a.getCover(), 120));
                 StringBuilder meta = new StringBuilder();
                 if (!TextUtils.isEmpty(a.getYear())) meta.append(a.getYear());
@@ -2659,6 +2783,7 @@ public final class NdlbDiscoverFragment extends Fragment {
     /** Switch the Discover tab between its pages (discover / toplists / djsets / gigs) and redraw. */
     private void openPage(final String which) {
         page = which;
+        discoverDeep = false;   // every top-level page (and the landing) leaves a drill-down
         refreshChrome();
         if ("gigs".equals(which)) {
             gigsEvents.clear();
@@ -2688,7 +2813,13 @@ public final class NdlbDiscoverFragment extends Fragment {
         int vis = "discover".equals(page) ? View.VISIBLE : View.GONE;
         if (searchRowView != null) searchRowView.setVisibility(vis);
         styleTabs();
-        if (backCb != null) backCb.setEnabled(!"discover".equals(page));
+        if (backCb != null) backCb.setEnabled(!"discover".equals(page) || discoverDeep || gigDetailOpen);
+    }
+
+    /** Leave an opened artist or album page for the Discover landing. */
+    private void backToLanding() {
+        discoverDeep = false;
+        openPage("discover");
     }
 
     /* ---------- Top Lists page (every chart source the bridge carries) ---------- */

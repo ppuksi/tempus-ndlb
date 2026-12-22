@@ -86,6 +86,36 @@ public final class NdlbPrefetch {
         MAIN.postDelayed(pending, DELAY_MS);
     }
 
+    /**
+     * Called when the app process starts (MainActivity.onCreate): the landing and the "More like
+     * …" rail are warmed before the owner ever opens the tab, so Discover paints from memory on
+     * the first visit and the rail is the same one he left (owner, 2026-12-22: "should load on
+     * background so it is ready to use when land on discover page. And keep it constant").
+     * A cold start has no track change to hang the +5 s rule on, so this arms after 1 s.
+     */
+    public static void onAppStart(final Context ctx) {
+        if (ctx == null) return;
+        final Context app = ctx.getApplicationContext();
+        final String id = NdlbNowPlaying.artistId(app);
+        final String name = NdlbNowPlaying.artistName(app);
+        if (TextUtils.isEmpty(id)) return;
+        NdlbOutcome<NdlbSimilarSongs> have = NdlbLandingCache.similarFor(id);
+        if (have instanceof NdlbOutcome.Ok && NdlbLandingCache.railsFresh()
+                && NdlbLandingCache.charts() != null) {
+            return;   // already warm
+        }
+        final String key = "start|" + id;
+        if (key.equals(lastKey) && System.currentTimeMillis() - lastWarmAt < NdlbLandingCache.TTL_MS) {
+            return;
+        }
+        lastKey = key;
+        lastWarmAt = System.currentTimeMillis();
+        final int mine = ++token;
+        if (pending != null) MAIN.removeCallbacks(pending);
+        pending = () -> WORKER.execute(() -> warm(app, mine, id, name, ""));
+        MAIN.postDelayed(pending, 1000L);
+    }
+
     private static boolean superseded(int mine) {
         return mine != token;
     }
@@ -115,11 +145,16 @@ public final class NdlbPrefetch {
             if (superseded(mine)) return;
             NdlbLandingCache.putRails(app, setsOut, latestOut, gigsOut);
 
-            // 2. the similar rail for the artist that is playing
+            // 2. the similar rail for the artist that is playing — only when there is nothing for
+            //    this seed yet: a warm re-fetch answered a slightly different neighbour set and
+            //    reshuffled the rail the owner was reading ("keep it constant", 2026-12-22).
             if (!TextUtils.isEmpty(artistId)) {
                 if (superseded(mine)) return;
-                NdlbLandingCache.putSimilar(artistId,
-                        NdlbApi.INSTANCE.similarSongs(app, artistId, 12, false));
+                NdlbOutcome<NdlbSimilarSongs> have = NdlbLandingCache.similarFor(artistId);
+                if (have == null || !(have instanceof NdlbOutcome.Ok)) {
+                    NdlbLandingCache.putSimilar(artistId,
+                            NdlbApi.INSTANCE.similarSongs(app, artistId, 12, false));
+                }
             }
 
             // 3. the remix fan-out for the playing track (bridge-side cache; answer discarded)

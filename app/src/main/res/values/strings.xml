@@ -1233,4 +1233,6 @@
     <string name="ndlb_gigs_loc_not_found">Could not find %1$s</string>
     <string name="ndlb_gigs_month_count">%1$d events in %2$s</string>
     <string name="ndlb_gigs_month_failed">Could not load %1$s — tap to retry</string>
+    <!-- the album page of a release group whose MusicBrainz record carries nothing at all -->
+    <string name="ndlb_album_no_info">No album details for %1$s — nothing to show.</string>
 </resources>

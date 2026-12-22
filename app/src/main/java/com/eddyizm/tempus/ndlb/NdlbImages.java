@@ -41,4 +41,38 @@ final class NdlbImages {
                     .into(iv);
         }
     }
+
+    /**
+     * Same load, plus "it answered nothing": a Cover Art Archive URL for a release group with no
+     * art is a 404, and the row then showed the grey disc placeholder (owner, 2026-12-22: "some
+     * are missing images … if album info is missing it shouldnt show"). `onFail` runs on the main
+     * thread when the load really failed, so the row can be taken out of the list.
+     */
+    static void loadOrFail(Context ctx, ImageView iv, String idOrUrl, final Runnable onFail) {
+        if (ctx == null || iv == null) return;
+        if (TextUtils.isEmpty(idOrUrl)) {
+            if (onFail != null) onFail.run();
+            return;
+        }
+        if (!idOrUrl.startsWith("http")) {
+            load(ctx, iv, idOrUrl);
+            return;
+        }
+        Glide.with(ctx).load(idOrUrl).listener(new com.bumptech.glide.request.RequestListener<android.graphics.drawable.Drawable>() {
+            @Override
+            public boolean onLoadFailed(@androidx.annotation.Nullable com.bumptech.glide.load.engine.GlideException e,
+                                        Object model, com.bumptech.glide.request.target.Target<android.graphics.drawable.Drawable> target,
+                                        boolean isFirstResource) {
+                if (onFail != null) onFail.run();
+                return false;
+            }
+
+            @Override
+            public boolean onResourceReady(android.graphics.drawable.Drawable resource, Object model,
+                                           com.bumptech.glide.request.target.Target<android.graphics.drawable.Drawable> target,
+                                           com.bumptech.glide.load.DataSource dataSource, boolean isFirstResource) {
+                return false;
+            }
+        }).into(iv);
+    }
 }
