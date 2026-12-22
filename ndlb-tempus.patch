@@ -265,7 +265,7 @@ index 00000000..eec9980c
 +track fetch flow and the artist-page missing-albums section. 35 unit tests.
 diff --git a/FORK-NOTES.md b/FORK-NOTES.md
 new file mode 100644
-index 00000000..1786afdf
+index 00000000..00f928cf
 --- /dev/null
 +++ b/FORK-NOTES.md
 @@ -0,0 +1,51 @@
@@ -277,9 +277,9 @@ index 00000000..1786afdf
 +|---|---|
 +| upstream | eddyizm/tempus, tag `v4.34.0` (upstream `main` HEAD at fork time) |
 +| branch | `ndlb` |
-+| delta | 73 commits, 50 files, +11,142 lines, -156 for the source change (`ndlb-tempus.patch`,
-+11,829 lines, 50 file headers, `git diff v4.34.0..HEAD`; the patch file itself and
-+`docs/screenshots/` are excluded from it) |
++| delta | 51 files, +11,236 lines, -165 against the tag (`ndlb-tempus.patch`, about 11,900 lines,
++51 file headers, `git diff v4.34.0..HEAD`; the patch file itself and `docs/screenshots/` are
++excluded from it) |
 +| licence | GPL-3.0, upstream's, unchanged |
 +| new code | `app/src/main/java/com/eddyizm/tempus/ndlb/` — 20 files, about 9,180 lines |
 +
@@ -321,7 +321,7 @@ index 00000000..1786afdf
 +This repo is published standalone, not as a GitHub fork: GitHub hides forks from repository search by default.
 +Push the branch as a normal repo, keep GPL-3.0, credit upstream in the first README line.
 diff --git a/README.md b/README.md
-index 96b0a095..18d853b8 100644
+index 96b0a095..366548bd 100644
 --- a/README.md
 +++ b/README.md
 @@ -1,172 +1,120 @@
@@ -419,8 +419,8 @@ index 96b0a095..18d853b8 100644
 +with the ndlb tabs added on top of the bridge: Discover, Top Lists, DJ Sets, Gigs & Festivals.
 +
 +- Upstream base: `v4.34.0`
-+- Branch: `ndlb` (73 commits, 50 files, +11,142/−156 for the source change; `ndlb-tempus.patch`
-+  is `git diff v4.34.0..HEAD`, 11,829 lines over 50 file headers, the patch file itself and
++- Branch: `ndlb` — 51 files changed, +11,236/−165 against the tag; `ndlb-tempus.patch` is
++  `git diff v4.34.0..HEAD` (about 11,900 lines over 51 file headers; the patch file itself and
 +  `docs/screenshots/` excluded)
 +- Licence: GPL-3.0 (upstream's licence, kept)
 +
