@@ -6,9 +6,9 @@
 |---|---|
 | upstream | eddyizm/tempus, tag `v4.34.0` (upstream `main` HEAD at fork time) |
 | branch | `ndlb` |
-| delta | 73 commits, 50 files, +11,142 lines, -156 for the source change (`ndlb-tempus.patch`,
-11,829 lines, 50 file headers, `git diff v4.34.0..HEAD`; the patch file itself and
-`docs/screenshots/` are excluded from it) |
+| delta | 51 files, +11,236 lines, -165 against the tag (`ndlb-tempus.patch`, about 11,900 lines,
+51 file headers, `git diff v4.34.0..HEAD`; the patch file itself and `docs/screenshots/` are
+excluded from it) |
 | licence | GPL-3.0, upstream's, unchanged |
 | new code | `app/src/main/java/com/eddyizm/tempus/ndlb/` — 20 files, about 9,180 lines |
 
