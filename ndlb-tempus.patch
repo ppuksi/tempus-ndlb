@@ -7,15 +7,36 @@ index 00000000..947f1206
 +*.png binary
 diff --git a/FORK-CHANGELOG.md b/FORK-CHANGELOG.md
 new file mode 100644
-index 00000000..6119c684
+index 00000000..0c2f3bba
 --- /dev/null
 +++ b/FORK-CHANGELOG.md
-@@ -0,0 +1,217 @@
+@@ -0,0 +1,238 @@
 +# Fork changelog — tempus-ndlb
 +
 +Fork builds add the `-ndlb.N` suffix to the upstream `versionName` (`4.34.0-ndlb.52` = upstream
 +v4.34.0 + fork build 52). `versionCode` stays upstream's. This file lists the fork's own changes;
 +upstream's `CHANGELOG.md` is left exactly as upstream ships it.
++
++## ndlb.68 — 2026-12-22
++
++`4.34.0-ndlb.68` · 49 ndlb unit tests · source delta `ndlb-tempus.patch`.
++
++**The Discover landing paints from cache**
++
++- The landing (two chart top-5s, the DJ-set rail, New & fresh, the gigs rail, the similar rail) is
++  kept in memory for five minutes (`NdlbLandingCache`): reopening the tab paints it in one frame
++  with no read at all, and only when the cache is missing or stale is the network asked.
++- The similar rail is cached per seed artist, so switching back to the tab with the same artist
++  playing costs nothing.
++
++**A +5 s background warm-up per track**
++
++- Five seconds after the playing track settles, one worker warms what the app will show next:
++  the landing's own reads into the cache, the similar-songs rail for that artist, and the remix
++  fan-out for that track (so the R chip and the track menu's Remixes row answer at once).
++- Fast track changes do nothing: a new track cancels the pending timer and the timer only re-arms
++  for a *different* track (the player re-emits metadata on play/pause, which must not push it
++  forward forever). A newer track's warm-up also stops an older one between steps.
 +
 +## ndlb.66 — 2026-12-22
 +
@@ -532,7 +553,7 @@ index 96b0a095..52bfb633 100644
 +Issues and patches for the ndlb layer go here; player bugs that this diff does not touch belong
 +upstream. `FORK-NOTES.md` has the diff map and the rebase recipe.
 diff --git a/app/build.gradle b/app/build.gradle
-index 14093f98..729989cc 100644
+index 14093f98..b1e53751 100644
 --- a/app/build.gradle
 +++ b/app/build.gradle
 @@ -17,6 +17,9 @@ android {
@@ -541,7 +562,7 @@ index 14093f98..729989cc 100644
          versionName '4.34.0'
 +        // ndlb fork: makes the fork's build identifiable on the phone (Settings/About) and in the
 +        // APK metadata. Bump the number for every build handed out.
-+        versionNameSuffix '-ndlb.66'
++        versionNameSuffix '-ndlb.68'
          testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
  
          javaCompileOptions {
@@ -1477,10 +1498,10 @@ index 00000000..41afe9a6
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbDiscoverFragment.java b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbDiscoverFragment.java
 new file mode 100644
-index 00000000..219b155c
+index 00000000..5254728c
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbDiscoverFragment.java
-@@ -0,0 +1,3620 @@
+@@ -0,0 +1,3654 @@
 +package com.eddyizm.tempus.ndlb;
 +
 +import android.content.Context;
@@ -2068,9 +2089,16 @@ index 00000000..219b155c
 +    private void loadSimilarRail(final int gen) {
 +        final String seedId = NdlbNowPlaying.artistId(ctx);
 +        if (TextUtils.isEmpty(seedId)) return;   // nothing has played yet: no rail
++        // The +5 s prefetch (NdlbPrefetch) already warmed this seed: paint it now, no read.
++        final NdlbOutcome<NdlbSimilarSongs> cached = NdlbLandingCache.similarFor(seedId);
++        if (cached != null) {
++            renderSimilarRail(cached, NdlbNowPlaying.artistName(ctx));
++            return;
++        }
 +        EXECUTOR.execute(() -> {
 +            final NdlbOutcome<NdlbSimilarSongs> out =
 +                    NdlbApi.INSTANCE.similarSongs(ctx, seedId, SIMILAR_ROWS, false);
++            NdlbLandingCache.putSimilar(seedId, out);
 +            onPage(gen, () -> {
 +                if (destroyed || !"discover".equals(page)) return;
 +                renderSimilarRail(out, NdlbNowPlaying.artistName(ctx));
@@ -2101,6 +2129,7 @@ index 00000000..219b155c
 +        EXECUTOR.execute(() -> {
 +            final NdlbOutcome<NdlbSimilarSongs> out =
 +                    NdlbApi.INSTANCE.similarSongs(ctx, seedId, SIMILAR_ROWS, true);
++            NdlbLandingCache.putSimilar(seedId, out);
 +            onPage(gen, () -> {
 +                if (destroyed || !"discover".equals(page)) return;
 +                renderSimilarRail(out, name);
@@ -2213,6 +2242,14 @@ index 00000000..219b155c
 +        if (TextUtils.isEmpty(NdlbSettings.INSTANCE.baseUrl(ctx))) return;
 +        final String[] genres = {"all", "trance"};
 +        final int gen = pageGen;
++        // Instant path (owner, 2026-12-22: "can it load on background so that discover page is
++        // instant?"): NdlbPrefetch keeps the landing's payloads warm in NdlbLandingCache, so when
++        // both the charts and the rails are fresh the page paints from memory and no read is made.
++        if (NdlbLandingCache.charts() != null && NdlbLandingCache.railsFresh()) {
++            paintLandingFromCache();
++            loadSimilarRail(gen);
++            return;
++        }
 +        loadSimilarRail(gen);   // top of the page; lands after the charts and inserts itself at 0
 +        EXECUTOR.execute(() -> {
 +            final java.util.LinkedHashMap<String, NdlbChart> loaded = new java.util.LinkedHashMap<>();
@@ -2230,6 +2267,7 @@ index 00000000..219b155c
 +                    why.set(NdlbUi.describe(out));
 +                }
 +            }
++            if (!loaded.isEmpty()) NdlbLandingCache.putCharts(loaded);
 +            onPage(gen, () -> {
 +                if (destroyed) return;
 +                if (loaded.isEmpty()) {
@@ -2246,20 +2284,7 @@ index 00000000..219b155c
 +                    });
 +                    content.addView(again);
 +                }
-+                for (java.util.Map.Entry<String, NdlbChart> e : loaded.entrySet()) {
-+                    final String genre = e.getKey();
-+                    NdlbChart c = e.getValue();
-+                    LinearLayout head = row(c.getLabel() == null ? genre : c.getLabel(), "",
-+                            getString(R.string.ndlb_see_all));
-+                    TextView all = actionOf(head);
-+                    if (all != null) all.setOnClickListener(v -> openTopChart(genre));
-+                    content.addView(head);
-+                    int rank = 0;
-+                    for (NdlbChartItem it : c.getItems()) {
-+                        rank++;
-+                        content.addView(chartRow(rank, it));
-+                    }
-+                }
++                renderChartSections(loaded);
 +                EXECUTOR.execute(() -> {
 +                    if (gen != pageGen) return;
 +                    final NdlbOutcome<NdlbDjSets> setsOut = NdlbApi.INSTANCE.djSets(ctx, 12);
@@ -2270,6 +2295,7 @@ index 00000000..219b155c
 +                            ? NdlbApi.INSTANCE.gigsEvents(ctx, isoDay(0), isoDay(120), "date",
 +                            null, null, null, false, 6, 0, NdlbSettings.INSTANCE.gigsLoc(ctx))
 +                            : null;
++                    NdlbLandingCache.putRails(ctx, setsOut, latestOut, gigsOut);
 +                    onPage(gen, () -> {
 +                        if (destroyed) return;
 +                        renderRails(setsOut, latestOut, gigsOut);
@@ -2277,6 +2303,35 @@ index 00000000..219b155c
 +                });
 +            });
 +        });
++    }
++
++    /** The chart top-5 blocks of the landing (shared by the fresh path and the cached paint). */
++    private void renderChartSections(final java.util.LinkedHashMap<String, NdlbChart> loaded) {
++        for (java.util.Map.Entry<String, NdlbChart> e : loaded.entrySet()) {
++            final String genre = e.getKey();
++            NdlbChart c = e.getValue();
++            LinearLayout head = row(c.getLabel() == null ? genre : c.getLabel(), "",
++                    getString(R.string.ndlb_see_all));
++            TextView all = actionOf(head);
++            if (all != null) all.setOnClickListener(v -> openTopChart(genre));
++            content.addView(head);
++            int rank = 0;
++            for (NdlbChartItem it : c.getItems()) {
++                rank++;
++                content.addView(chartRow(rank, it));
++            }
++        }
++    }
++
++    /**
++     * Paint the whole landing from NdlbLandingCache: charts, the DJ-set rail, New & fresh and the
++     * gigs rail (the last one only when it was cached for the same saved location). No network.
++     */
++    private void paintLandingFromCache() {
++        java.util.LinkedHashMap<String, NdlbChart> charts = NdlbLandingCache.charts();
++        if (charts != null) renderChartSections(charts);
++        renderRails(NdlbLandingCache.setsOut(), NdlbLandingCache.latestOut(),
++                NdlbLandingCache.gigsOut(ctx));
 +    }
 +
 +    /** The landing page rails, drawn after the charts (see loadFrontPage): DJ sets + New & fresh.
@@ -6054,6 +6109,131 @@ index 00000000..12ff8a76
 +        }
 +    }
 +}
+diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbLandingCache.java b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbLandingCache.java
+new file mode 100644
+index 00000000..d962bd82
+--- /dev/null
++++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbLandingCache.java
+@@ -0,0 +1,119 @@
++package com.eddyizm.tempus.ndlb;
++
++import android.content.Context;
++
++import androidx.annotation.Nullable;
++
++import java.util.LinkedHashMap;
++
++/**
++ * The Discover landing's payloads, kept in memory so the tab opens instantly (owner, 2026-12-22:
++ * "can it load on background so that discover page is instant?").
++ *
++ * The landing is seven bridge reads (two charts, the DJ-set rail, the newest albums, the gigs
++ * rail, the similar rail for the playing artist, and the remixes) — a second or two of waiting on
++ * every visit. They are the same reads for minutes at a time, so they are cached here: the
++ * landing paints from this in one frame, and {@link NdlbPrefetch} refreshes the entries in the
++ * background five seconds after the playing track settles, so the cache is warm before the tab is
++ * even opened.
++ *
++ * Static and process-wide (one cache, not one per fragment), volatile fields because the prefetch
++ * writes them from a worker thread while the landing reads them on the main thread.
++ */
++public final class NdlbLandingCache {
++    /** How long a remembered landing payload is considered current. */
++    public static final long TTL_MS = 5 * 60 * 1000L;
++
++    private static volatile LinkedHashMap<String, NdlbChart> charts;
++    private static volatile long chartsAt;
++
++    private static volatile NdlbOutcome<NdlbDjSets> setsOut;
++    private static volatile NdlbOutcome<NdlbLatest> latestOut;
++    private static volatile NdlbOutcome<NdlbGigsResponse> gigsOut;
++    private static volatile String gigsLoc = "";
++    private static volatile long railsAt;
++
++    private static volatile NdlbOutcome<NdlbSimilarSongs> simOut;
++    private static volatile String simSeed = "";
++    private static volatile long simAt;
++
++    private NdlbLandingCache() {
++    }
++
++    private static boolean fresh(long at) {
++        return at > 0 && System.currentTimeMillis() - at < TTL_MS;
++    }
++
++    /* ---------- charts ---------- */
++
++    public static void putCharts(@Nullable LinkedHashMap<String, NdlbChart> loaded) {
++        if (loaded == null || loaded.isEmpty()) return;
++        charts = loaded;
++        chartsAt = System.currentTimeMillis();
++    }
++
++    /** The cached chart top-5s (genre -> chart), or null when absent or stale. */
++    @Nullable
++    public static LinkedHashMap<String, NdlbChart> charts() {
++        return fresh(chartsAt) ? charts : null;
++    }
++
++    /* ---------- the rails (DJ sets / newest albums / gigs) ---------- */
++
++    public static void putRails(@Nullable Context ctx,
++                                @Nullable NdlbOutcome<NdlbDjSets> sets,
++                                @Nullable NdlbOutcome<NdlbLatest> latest,
++                                @Nullable NdlbOutcome<NdlbGigsResponse> gigs) {
++        setsOut = sets;
++        latestOut = latest;
++        gigsOut = gigs;
++        gigsLoc = gigsLocOf(ctx);
++        railsAt = System.currentTimeMillis();
++    }
++
++    public static boolean railsFresh() {
++        return fresh(railsAt);
++    }
++
++    @Nullable
++    public static NdlbOutcome<NdlbDjSets> setsOut() {
++        return fresh(railsAt) ? setsOut : null;
++    }
++
++    @Nullable
++    public static NdlbOutcome<NdlbLatest> latestOut() {
++        return fresh(railsAt) ? latestOut : null;
++    }
++
++    /** The cached gigs rail, only when it was fetched for the same saved location. */
++    @Nullable
++    public static NdlbOutcome<NdlbGigsResponse> gigsOut(@Nullable Context ctx) {
++        if (!fresh(railsAt)) return null;
++        if (!gigsLocOf(ctx).equals(gigsLoc)) return null;
++        return gigsOut;
++    }
++
++    @Nullable
++    private static String gigsLocOf(@Nullable Context ctx) {
++        if (ctx == null) return "";
++        String loc = NdlbSettings.INSTANCE.gigsLoc(ctx);
++        return loc == null ? "" : loc;
++    }
++
++    /* ---------- the similar rail (per seed artist) ---------- */
++
++    public static void putSimilar(@Nullable String seedId, @Nullable NdlbOutcome<NdlbSimilarSongs> out) {
++        if (seedId == null || seedId.isEmpty() || out == null) return;
++        simSeed = seedId;
++        simOut = out;
++        simAt = System.currentTimeMillis();
++    }
++
++    /** The similar-songs answer for this seed, or null when it is another artist's or stale. */
++    @Nullable
++    public static NdlbOutcome<NdlbSimilarSongs> similarFor(@Nullable String seedId) {
++        if (seedId == null || seedId.isEmpty()) return null;
++        if (!fresh(simAt) || !seedId.equals(simSeed)) return null;
++        return simOut;
++    }
++}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbModels.kt b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbModels.kt
 new file mode 100644
 index 00000000..1f60246e
@@ -6731,10 +6911,10 @@ index 00000000..1f60246e
 +)
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbNowPlaying.java b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbNowPlaying.java
 new file mode 100644
-index 00000000..6606e8ae
+index 00000000..15cdc881
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbNowPlaying.java
-@@ -0,0 +1,70 @@
+@@ -0,0 +1,77 @@
 +package com.eddyizm.tempus.ndlb;
 +
 +import android.content.Context;
@@ -6776,17 +6956,24 @@ index 00000000..6606e8ae
 +            String id = md.extras.getString("artistId");
 +            String name = md.extras.getString("artist");
 +            if (TextUtils.isEmpty(name) && md.artist != null) name = String.valueOf(md.artist);
++            String title = md.extras.getString("title");
++            if (TextUtils.isEmpty(title) && md.title != null) title = String.valueOf(md.title);
 +            if (TextUtils.isEmpty(id)) return;
-+            if (id.equals(artistId) && name != null && name.equals(artistName)) return;
++            boolean unchanged = id.equals(artistId) && name != null && name.equals(artistName);
 +            artistId = id;
 +            artistName = name == null ? "" : name;
-+            try {
-+                SharedPreferences p = ctx.getApplicationContext()
-+                        .getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-+                p.edit().putString(KEY_ID, artistId).putString(KEY_NAME, artistName).apply();
-+            } catch (Exception ignored) {
-+                // a failed prefs write must never break playback
++            if (!unchanged) {
++                try {
++                    SharedPreferences p = ctx.getApplicationContext()
++                            .getSharedPreferences(PREFS, Context.MODE_PRIVATE);
++                    p.edit().putString(KEY_ID, artistId).putString(KEY_NAME, artistName).apply();
++                } catch (Exception ignored) {
++                    // a failed prefs write must never break playback
++                }
 +            }
++            // Every music metadata change (an artist's next track too) re-arms the +5 s warm-up:
++            // the landing's payloads, the similar rail for this artist, the remixes of this track.
++            NdlbPrefetch.onTrack(ctx, artistId, artistName, title == null ? "" : title);
 +        }
 +    }
 +
@@ -7027,6 +7214,147 @@ index 00000000..0d9a818f
 +            // silent, like every other read path here
 +        }
 +        return null;
++    }
++}
+diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbPrefetch.java b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbPrefetch.java
+new file mode 100644
+index 00000000..d9e3a1b6
+--- /dev/null
++++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbPrefetch.java
+@@ -0,0 +1,135 @@
++package com.eddyizm.tempus.ndlb;
++
++import android.content.Context;
++import android.os.Handler;
++import android.os.Looper;
++import android.text.TextUtils;
++import android.util.Log;
++
++import java.util.LinkedHashMap;
++import java.util.concurrent.ExecutorService;
++import java.util.concurrent.Executors;
++import java.util.concurrent.ThreadFactory;
++
++/**
++ * Background warm-up for the Discover landing (owner, 2026-12-22: "can it load on background so
++ * that discover page is instant? ... let's say +5s so it doesn't start background things
++ * accidentally on fast song changes").
++ *
++ * Five seconds after the playing track settles — a new track cancels the pending run, so skipping
++ * through a queue does nothing — one worker warms what the app will show next:
++ *   1. the landing's own reads (two charts, the DJ-set rail, the newest albums, the gigs rail) into
++ *      {@link NdlbLandingCache}, so the Discover tab paints in one frame even on a cold start;
++ *   2. the similar-songs rail for the artist that is playing;
++ *   3. the remix fan-out for the playing track (the R chip and the track menu's Remixes row then
++ *      answer at once instead of saying "still searching").
++ *
++ * Everything goes through the bridge, which caches each answer itself, so a warm here is cheap and
++ * the user's later tap is a cache hit even when the app was killed in between. Requests are
++ * sequential on one thread: no burst against the bridge, and a newer track's run supersedes an
++ * older one mid-way.
++ */
++public final class NdlbPrefetch {
++    private static final String TAG = "NdlbPrefetch";
++    private static final Handler MAIN = new Handler(Looper.getMainLooper());
++    /** The owner's "+5 s": fast track changes must not start background work. */
++    private static final long DELAY_MS = 5000L;
++
++    private static final ExecutorService WORKER = Executors.newSingleThreadExecutor(
++            new ThreadFactory() {
++                @Override
++                public Thread newThread(Runnable r) {
++                    Thread t = new Thread(r, "ndlb-prefetch");
++                    t.setDaemon(true);
++                    return t;
++                }
++            });
++
++    private static Runnable pending;
++    /** Bumped by every track change: a worker run for an older track stops at the next step. */
++    private static volatile int token;
++    /** The track the timer is armed for: the same track re-observed never re-arms (see below). */
++    private static volatile String lastKey = "";
++
++    private NdlbPrefetch() {
++    }
++
++    /** Called on every metadata change of a music track (see NdlbNowPlaying.observe). */
++    public static void onTrack(Context ctx, String artistId, String artist, String title) {
++        if (ctx == null) return;
++        final String id = artistId == null ? "" : artistId;
++        final String name = artist == null ? "" : artist;
++        final String tr = title == null ? "" : title;
++        // The player re-emits its metadata for reasons that are not a track change (play/pause, a
++        // notification update). Re-arming on those would push the 5 s timer forward forever, so
++        // only a different track arms it.
++        final String key = id + "|" + tr + "|" + name;
++        if (key.equals(lastKey)) return;
++        lastKey = key;
++        final Context app = ctx.getApplicationContext();
++        final int mine = ++token;
++        if (pending != null) MAIN.removeCallbacks(pending);
++        pending = () -> WORKER.execute(() -> warm(app, mine, id, name, tr));
++        MAIN.postDelayed(pending, DELAY_MS);
++    }
++
++    private static boolean superseded(int mine) {
++        return mine != token;
++    }
++
++    private static void warm(Context app, int mine, String artistId, String artist, String title) {
++        try {
++            if (!NdlbSettings.INSTANCE.isConfigured(app)) return;
++            Log.i(TAG, "warming landing + similar + remixes for " + artist + " / " + title);
++
++            // 1. the landing payloads
++            LinkedHashMap<String, NdlbChart> charts = new LinkedHashMap<>();
++            for (String g : new String[]{"all", "trance"}) {
++                if (superseded(mine)) return;
++                NdlbChart c = value(NdlbApi.INSTANCE.charts(app, g, 10));
++                if (c != null && c.getItems() != null && !c.getItems().isEmpty()) charts.put(g, c);
++            }
++            if (superseded(mine)) return;
++            NdlbLandingCache.putCharts(charts);
++            NdlbOutcome<NdlbDjSets> setsOut = NdlbApi.INSTANCE.djSets(app, 12);
++            if (superseded(mine)) return;
++            NdlbOutcome<NdlbLatest> latestOut = NdlbApi.INSTANCE.latest(app, 18);
++            if (superseded(mine)) return;
++            NdlbOutcome<NdlbGigsResponse> gigsOut = NdlbSettings.INSTANCE.gigsUrl(app) != null
++                    ? NdlbApi.INSTANCE.gigsEvents(app, isoDay(0), isoDay(120), "date",
++                    null, null, null, false, 6, 0, NdlbSettings.INSTANCE.gigsLoc(app))
++                    : null;
++            if (superseded(mine)) return;
++            NdlbLandingCache.putRails(app, setsOut, latestOut, gigsOut);
++
++            // 2. the similar rail for the artist that is playing
++            if (!TextUtils.isEmpty(artistId)) {
++                if (superseded(mine)) return;
++                NdlbLandingCache.putSimilar(artistId,
++                        NdlbApi.INSTANCE.similarSongs(app, artistId, 12, false));
++            }
++
++            // 3. the remix fan-out for the playing track (bridge-side cache; answer discarded)
++            String credit = NdlbText.firstArtist(artist);
++            if (!TextUtils.isEmpty(title) && !TextUtils.isEmpty(credit)) {
++                if (superseded(mine)) return;
++                NdlbApi.INSTANCE.remixes(app, title, credit, 12, false);
++            }
++        } catch (Throwable t) {
++            Log.w(TAG, "warm-up failed: " + t);
++        }
++    }
++
++    private static <T> T value(NdlbOutcome<T> out) {
++        if (out instanceof NdlbOutcome.Ok) {
++            //noinspection unchecked
++            return ((NdlbOutcome.Ok<T>) out).getValue();
++        }
++        return null;
++    }
++
++    private static String isoDay(int plusDays) {
++        return new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
++                .format(new java.util.Date(System.currentTimeMillis() + plusDays * 86400000L));
 +    }
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbPreviewer.java b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbPreviewer.java
