@@ -1218,4 +1218,5 @@
     <string name="ndlb_gigs_loc_custom_hint">City or place (e.g. Tampere)</string>
     <string name="ndlb_gigs_loc_not_found">Could not find %1$s</string>
     <string name="ndlb_gigs_month_count">%1$d events in %2$s</string>
+    <string name="ndlb_gigs_month_failed">Could not load %1$s — tap to retry</string>
 </resources>

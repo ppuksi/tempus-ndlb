@@ -198,10 +198,24 @@ public final class NdlbDiscoverFragment extends Fragment {
     private String gigDayPick = null;
     /** Pending debounce runnable for the gigs search field. */
     private Runnable gigsSearchRun;
-    /** Months whose events are being fetched right now (calendar nav/swipe). */
+    /** Months whose events are being fetched right now, keyed `yyyy-MM@<pageGen>` (calendar nav/swipe). */
     private final java.util.Set<String> gigsMonthBusy = new java.util.HashSet<>();
+    /** Months whose fetch FAILED: never cached as an empty month, the grid offers a retry. */
+    private final java.util.Set<String> gigsMonthFail = new java.util.HashSet<>();
     /** Month calendar data: yyyy-MM -> that month's complete event list (own paged fetch). */
     private final java.util.Map<String, java.util.List<NdlbGigEvent>> gigsCalendar = new java.util.HashMap<>();
+    /**
+     * True once a list reply for the CURRENT filters has landed. The gigs view redraws from the
+     * loaded rows while this is true (coming back from an opened event, toggling List | Calendar),
+     * instead of re-fetching and dumping the user at the top of a fresh page.
+     */
+    private boolean gigsLoaded;
+    /** Where the opened event left the scroll position (put back when the detail closes). */
+    private int gigsReturnScroll;
+    /** Scroll target for the next gigs page draw; -1 = keep the current position. */
+    private int gigsScrollTarget = -1;
+    /** Scroll offset still to be applied once the rows are on screen (0 = none). */
+    private int gigsPendingScroll;
 
     private interface OnChip {
         void pick(String key);
@@ -221,6 +235,14 @@ public final class NdlbDiscoverFragment extends Fragment {
             gigsWhere = savedInstanceState.getString("ndlb_gigs_where", "travel");
             gigsSort = savedInstanceState.getString("ndlb_gigs_sort", "date");
             gigsMatchOnly = savedInstanceState.getBoolean("ndlb_gigs_match", false);
+            // The view the user was in (List|Calendar), the month/day he was reading and his
+            // search text. The bottom-nav switch saves this fragment's state (NavigationUI
+            // saveState/restoreState), so without them a glance at another tab dropped the
+            // calendar back to List on the first month.
+            gigsMode = savedInstanceState.getString("ndlb_gigs_mode", gigsMode);
+            gigMonth = savedInstanceState.getString("ndlb_gigs_month", null);
+            gigDayPick = savedInstanceState.getString("ndlb_gigs_day", null);
+            gigsQuery = savedInstanceState.getString("ndlb_gigs_q", "");
             toplistsGroup = savedInstanceState.getString("ndlb_tl_group", "deezer");
             toplistsChart = savedInstanceState.getString("ndlb_tl_chart", "all");
             mixSource = savedInstanceState.getString("ndlb_mix_source", mixSource);
@@ -360,6 +382,10 @@ public final class NdlbDiscoverFragment extends Fragment {
         outState.putString("ndlb_gigs_where", gigsWhere);
         outState.putString("ndlb_gigs_sort", gigsSort);
         outState.putBoolean("ndlb_gigs_match", gigsMatchOnly);
+        outState.putString("ndlb_gigs_mode", gigsMode);
+        outState.putString("ndlb_gigs_month", gigMonth);
+        outState.putString("ndlb_gigs_day", gigDayPick);
+        outState.putString("ndlb_gigs_q", gigsQuery);
         outState.putString("ndlb_tl_group", toplistsGroup);
         outState.putString("ndlb_tl_chart", toplistsChart);
         outState.putString("ndlb_mix_source", mixSource);
@@ -388,8 +414,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                 // jumping to the Discover landing page (owner, 2026-12-21: "if I click back from
                 // that opened view it reverts back to discover tab and not on the gig view").
                 if ("gigs".equals(page) && gigDetailOpen) {
-                    gigDetailOpen = false;
-                    renderGigs();
+                    closeGigDetail();
                     return;
                 }
                 openPage("discover");
@@ -1132,6 +1157,9 @@ public final class NdlbDiscoverFragment extends Fragment {
         }
         pendingTypeFetch = "";
         libSetBody = null;
+        // The gigs search box debounce would otherwise fire into a page that is gone (inside an
+        // opened event it changed gigsQuery and refetched the list behind the detail).
+        if (gigsSearchRun != null && scrollView != null) scrollView.removeCallbacks(gigsSearchRun);
         content.removeAllViews();
     }
 
@@ -2635,6 +2663,14 @@ public final class NdlbDiscoverFragment extends Fragment {
         if ("gigs".equals(which)) {
             gigsEvents.clear();
             gigsTotal = 0;
+            gigsLoaded = false;
+            // The month cache is keyed by month alone, so it belongs to the query and the saved
+            // location that built it: a deep link (gigsQuery) or a location changed in Settings
+            // would otherwise be answered from the previous filter's months.
+            gigsCalendar.clear();
+            gigsMonthFail.clear();
+            gigDayPick = null;
+            gigsScrollTarget = 0;   // a fresh entry into the page lands at the top
             renderGigs();
         } else if ("djsets".equals(which)) {
             renderDjSets();
@@ -2798,12 +2834,24 @@ public final class NdlbDiscoverFragment extends Fragment {
 
     private void renderGigs() {
         stopPreview();
+        // Where to land: an explicit target (filter change -> 0, detail closed -> where it was),
+        // else keep whatever the user was looking at.
+        final int explicitY = gigsScrollTarget;
+        gigsScrollTarget = -1;
+        final int keepY = explicitY >= 0 ? explicitY
+                : (scrollView == null ? 0 : scrollView.getScrollY());
+        // A fresh page or a filter change starts at the TOP: the old content is gone after
+        // clear() and a stale ScrollView offset would otherwise ride along into the new page.
+        if (scrollView != null && explicitY == 0) {
+            gigsPendingScroll = 0;
+            scrollView.scrollTo(0, 0);
+        }
         clear();
         gigDetailOpen = false;
-        // a rebuilt page (new filters, new view mode) starts the calendar from the earliest event
-        gigMonth = null;
-        gigDayPick = null;
-        gigsCalendar.clear();
+        // A page rebuild is NOT a reason to forget the view the user is reading: gigMonth,
+        // gigDayPick, gigsCalendar and the loaded rows survive it (and an opened event's
+        // Back rebuilds this page, so resetting them here reverted the calendar to month one
+        // on every Back — the owner's "impossible to look information up" bug).
         page = "gigs";
         refreshChrome();
         // The tab strip above is the way back now; the page keeps its title only.
@@ -2820,11 +2868,7 @@ public final class NdlbDiscoverFragment extends Fragment {
         gigSearch.setOnEditorActionListener((tv, actionId, ev) -> {
             if (scrollView != null) scrollView.removeCallbacks(gigsSearchRun);
             final String q = tv.getText().toString().trim();
-            if (!q.equals(gigsQuery)) {
-                gigsQuery = q;
-                gigDayPick = null;
-                loadGigs(true);
-            }
+            if (!q.equals(gigsQuery)) gigsSearchChanged(q);
             return true;
         });
         gigSearch.addTextChangedListener(new android.text.TextWatcher() {
@@ -2840,12 +2884,10 @@ public final class NdlbDiscoverFragment extends Fragment {
                 if (scrollView == null) return;
                 scrollView.removeCallbacks(gigsSearchRun);
                 gigsSearchRun = () -> {
-                    if (destroyed || "gigs".equals(page) == false) return;
-                    if (!q.equals(gigsQuery)) {
-                        gigsQuery = q;
-                        gigDayPick = null;
-                        loadGigs(true);
-                    }
+                    // An opened event is not the list: the debounce must not reload behind the
+                    // detail view (or it changed gigsQuery while the event was on screen).
+                    if (destroyed || !"gigs".equals(page) || gigDetailOpen) return;
+                    if (!q.equals(gigsQuery)) gigsSearchChanged(q);
                 };
                 scrollView.postDelayed(gigsSearchRun, 450);
             }
@@ -2857,18 +2899,18 @@ public final class NdlbDiscoverFragment extends Fragment {
                         getString(R.string.ndlb_gigs_mode_calendar)}, gigsMode, k -> {
                     gigsMode = k;
                     gigDayPick = null;
+                    gigsScrollTarget = 0;
+                    // Toggling the view is not a filter change: the list rows and the month data
+                    // already loaded stay valid, so the other view draws at once, no re-fetch.
                     renderGigs();
                 }));
-        if ("calendar".equals(gigsMode)) {
-            // the calendar has its own (much longer) range: a month view over the whole list
-            // still filters by the when-chips below, but the grid itself is driven by dates
-        }
         content.addView(chipRow(GIG_WHEN, new String[]{
                 getString(R.string.ndlb_gigs_when_week),
                 getString(R.string.ndlb_gigs_when_month),
                 getString(R.string.ndlb_gigs_when_3m),
                 getString(R.string.ndlb_gigs_when_all)}, gigsWhen, k -> {
             gigsWhen = k;
+            gigsFiltersChanged();
             renderGigs();
         }));
         content.addView(chipRow(GIG_WHERE, new String[]{
@@ -2877,6 +2919,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                 getString(R.string.ndlb_gigs_where_nordics),
                 getString(R.string.ndlb_gigs_where_travel)}, gigsWhere, k -> {
             gigsWhere = k;
+            gigsFiltersChanged();
             renderGigs();
         }));
         content.addView(chipRow(GIG_SORT, new String[]{
@@ -2884,6 +2927,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                 getString(R.string.ndlb_gigs_sort_distance),
                 getString(R.string.ndlb_gigs_sort_match)}, gigsSort, k -> {
             gigsSort = k;
+            gigsFiltersChanged();
             renderGigs();
         }));
         // Location chips: the service's home + the locations saved in Settings → Gigs locations.
@@ -2922,6 +2966,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                         labels.toArray(new String[0]), cur, k -> {
                     int idx = keys.indexOf(k);
                     NdlbSettings.INSTANCE.setGigsLoc(ctx, k, idx >= 0 ? labels.get(idx) : null);
+                    gigsFiltersChanged();
                     renderGigs();
                 }));
             }
@@ -2930,6 +2975,7 @@ public final class NdlbDiscoverFragment extends Fragment {
         toggle.setTextSize(13f);
         toggle.setOnClickListener(v -> {
             gigsMatchOnly = !gigsMatchOnly;
+            gigsFiltersChanged();
             renderGigs();
         });
         content.addView(toggle);
@@ -2941,8 +2987,67 @@ public final class NdlbDiscoverFragment extends Fragment {
         gigsBody = new LinearLayout(ctx);
         gigsBody.setOrientation(LinearLayout.VERTICAL);
         content.addView(gigsBody);
-        if (scrollView != null) scrollView.scrollTo(0, 0);
+        // The calendar draws from its OWN month fetch, so the grid is on screen at once (cached
+        // month or the month's loading line) instead of waiting for the list window to answer.
+        if ("calendar".equals(gigsMode)) renderGigsCalendar();
+        if (gigsLoaded) {
+            // Rows for these filters are already in memory (Back from an event, List|Calendar,
+            // the location chips arriving): redraw them, no read, no jump to the top.
+            paintGigsStats();
+            if (!"calendar".equals(gigsMode)) drawGigsRows();
+        } else {
+            loadGigs(true);
+        }
+        if (keepY > 0) {
+            gigsPendingScroll = keepY;
+            scrollGigsTo(keepY);
+        }
+    }
+
+    /**
+     * A gigs FILTER changed (when / where / sort / location / match-only / search): the list
+     * window and the calendar's month data are both stale now. The month the user is looking at
+     * stays (gigMonth), only the data behind it is dropped. The page generation moves too, so a
+     * reply that is still in flight for the OLD filter is dropped instead of merged
+     * (cassandra 2026-12-22: two debounce fires merged both queries' rows into gigsEvents and
+     * cached the first one's month under the second one's query).
+     */
+    private void gigsFiltersChanged() {
+        gigDayPick = null;
+        gigsCalendar.clear();
+        gigsMonthFail.clear();
+        gigsLoaded = false;
+        gigsFestivals = 0;
+        gigsScrollTarget = 0;
+        pageGen++;
+    }
+
+    /** A search text change reloads only the body: the caret, the keyboard and the page stay. */
+    private void gigsSearchChanged(final String q) {
+        gigsQuery = q;
+        gigsFiltersChanged();
         loadGigs(true);
+        if ("calendar".equals(gigsMode)) renderGigsCalendar();
+    }
+
+    /**
+     * Put the page back at a scroll offset once the rebuilt content has been laid out. The offset
+     * is remembered in {@link #gigsPendingScroll} so a page that draws its rows only when a read
+     * answers (Back from an event before the list reply landed) still lands at the right place;
+     * the listener removes itself.
+     */
+    private void scrollGigsTo(final int y) {
+        if (scrollView == null || y <= 0) return;
+        scrollView.getViewTreeObserver().addOnGlobalLayoutListener(
+                new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
+                    @Override
+                    public void onGlobalLayout() {
+                        if (scrollView == null) return;
+                        scrollView.getViewTreeObserver().removeOnGlobalLayoutListener(this);
+                        scrollView.scrollTo(0, y);
+                        gigsPendingScroll = 0;
+                    }
+                });
     }
 
     private void loadGigs(final boolean reset) {
@@ -2950,8 +3055,12 @@ public final class NdlbDiscoverFragment extends Fragment {
         if (reset) {
             gigsEvents.clear();
             gigsTotal = 0;
+            gigsFestivals = 0;
+            gigsLoaded = false;
         }
-        if (gigsBody != null && reset) {
+        // The calendar grid comes from its own month read: blanking the body for a list read
+        // would flicker the whole view to "Loading" on every filter change.
+        if (gigsBody != null && reset && !"calendar".equals(gigsMode)) {
             gigsBody.removeAllViews();
             TextView loading = new TextView(ctx);
             loading.setText(getString(R.string.ndlb_gigs_loading));
@@ -2964,24 +3073,38 @@ public final class NdlbDiscoverFragment extends Fragment {
         final String country = "fi".equals(gigsWhere) ? "FI"
                 : "nordics".equals(gigsWhere) ? "nordics" : null;
         final Integer radius = "nearby".equals(gigsWhere) ? 25 : null;
+        // Every filter value is read HERE, on the main thread, and handed to the worker as a
+        // final: reading the fields inside the EXECUTOR lambda let a later keystroke change what
+        // an in-flight request sent (cassandra 2026-12-22).
+        final String sortArg = gigsSort;
+        final String qArg = gigsQuery == null || gigsQuery.trim().isEmpty() ? null : gigsQuery.trim();
+        final boolean matchArg = gigsMatchOnly;
+        final String locArg = NdlbSettings.INSTANCE.gigsLoc(ctx);
         final int offset = reset ? 0 : gigsEvents.size();
         EXECUTOR.execute(() -> {
             final NdlbOutcome<NdlbGigsResponse> out = NdlbApi.INSTANCE.gigsEvents(
-                    ctx, from, to, gigsSort,
-                    gigsQuery == null || gigsQuery.trim().isEmpty() ? null : gigsQuery.trim(),
-                    country, radius, gigsMatchOnly, GIGS_PAGE, offset,
-                    NdlbSettings.INSTANCE.gigsLoc(ctx));
+                    ctx, from, to, sortArg, qArg, country, radius, matchArg, GIGS_PAGE, offset, locArg);
             onPage(gen, () -> {
                 if (destroyed || gigsBody == null) return;
                 NdlbGigsResponse resp = ok(out);
                 if (resp == null) {
-                    gigsBody.removeAllViews();
                     // A dead gigs service is not "no events": say what happened, tap to retry.
+                    // A failed "Show more" keeps the rows already loaded and continues from
+                    // there instead of sending the user back to page one.
+                    final boolean retryFromScratch = !gigsLoaded;
                     TextView again = actionText(getString(R.string.ndlb_gigs_unavailable,
                             NdlbUi.describe(out, "gigs service")));
                     again.setTextSize(13f);
-                    again.setOnClickListener(v -> loadGigs(true));
-                    gigsBody.addView(again);
+                    again.setOnClickListener(v -> loadGigs(retryFromScratch));
+                    if ("calendar".equals(gigsMode)) {
+                        // the grid is not this read's: keep it and append the failure line
+                        renderGigsCalendar();
+                    } else if (gigsLoaded) {
+                        drawGigsRows();
+                    } else {
+                        gigsBody.removeAllViews();
+                    }
+                    if (gigsBody != null) gigsBody.addView(again);
                     return;
                 }
                 fillGigs(resp);
@@ -2991,7 +3114,6 @@ public final class NdlbDiscoverFragment extends Fragment {
 
     private void fillGigs(NdlbGigsResponse resp) {
         if (gigsBody == null) return;
-        gigsBody.removeAllViews();
         if (resp.getTotal() != null) gigsTotal = resp.getTotal();
         List<NdlbGigEvent> evs = resp.getEvents() == null
                 ? java.util.Collections.<NdlbGigEvent>emptyList() : resp.getEvents();
@@ -3000,25 +3122,29 @@ public final class NdlbDiscoverFragment extends Fragment {
         for (NdlbGigEvent e : evs) {
             if (!hasGig(e)) gigsEvents.add(e);
         }
-        if (gigsStats != null) {
-            NdlbGigSections sec = resp.getSections();
-            if (sec != null && sec.getFestivals() != null) gigsFestivals = sec.getFestivals().size();
-            Double near = nearestKm(gigsEvents);
-            gigsStats.setText(near == null
-                    ? getString(R.string.ndlb_gigs_stats_no_near, gigsTotal, gigsFestivals)
-                    : getString(R.string.ndlb_gigs_stats, gigsTotal, gigsFestivals,
-                    String.format(java.util.Locale.US, "%.1f km", near)));
+        NdlbGigSections sec = resp.getSections();
+        if (sec != null && sec.getFestivals() != null) gigsFestivals = sec.getFestivals().size();
+        gigsLoaded = true;
+        paintGigsStats();
+        // The calendar draws from its own month read, so an empty LIST window must not hide it:
+        // the month the user swiped to can be full while the 90-day list holds nothing.
+        if ("calendar".equals(gigsMode)) {
+            renderGigsCalendar();   // clears the body and draws the grid + that day's rows
+            return;
         }
+        drawGigsRows();
+    }
+
+    /** The list body from the rows already in {@link #gigsEvents} (no read). */
+    private void drawGigsRows() {
+        if (gigsBody == null) return;
+        gigsBody.removeAllViews();
         if (gigsEvents.isEmpty()) {
             TextView none = new TextView(ctx);
             none.setText(getString(R.string.ndlb_gigs_none));
             none.setAlpha(0.7f);
             none.setTextSize(13f);
             gigsBody.addView(none);
-            return;
-        }
-        if ("calendar".equals(gigsMode)) {
-            renderGigsCalendar();   // draws its own rows and its own "Show more"
             return;
         }
         for (NdlbGigEvent e : gigsEvents) gigsBody.addView(gigRow(e));
@@ -3031,6 +3157,19 @@ public final class NdlbDiscoverFragment extends Fragment {
             });
             gigsBody.addView(more);
         }
+        // The rows only exist now: a Back that landed before the list reply answers still gets
+        // its scroll position back (the offset is kept until it is applied).
+        if (gigsPendingScroll > 0) scrollGigsTo(gigsPendingScroll);
+    }
+
+    /** The stats line, from the fields the reads already filled (list window + festivals). */
+    private void paintGigsStats() {
+        if (gigsStats == null) return;
+        Double near = nearestKm(gigsEvents);
+        gigsStats.setText(near == null
+                ? getString(R.string.ndlb_gigs_stats_no_near, gigsTotal, gigsFestivals)
+                : getString(R.string.ndlb_gigs_stats, gigsTotal, gigsFestivals,
+                String.format(java.util.Locale.US, "%.1f km", near)));
     }
 
     /** yyyy-MM-dd of an ISO start ("" when it cannot be read). */
@@ -3108,35 +3247,54 @@ public final class NdlbDiscoverFragment extends Fragment {
      */
     private void ensureGigsMonth(final String m) {
         if (m == null || m.length() != 7) return;
-        if (gigsCalendar.containsKey(m) || !gigsMonthBusy.add(m)) return;
         final int gen = pageGen;
+        // The latch is keyed by month AND generation: a read that is still in flight for an
+        // invalidated filter must not hold the month hostage when the new page asks for it (it
+        // would sit on "Loading events…" until the stale reply finally answered and got dropped).
+        final String latch = m + "@" + gen;
+        if (gigsCalendar.containsKey(m) || !gigsMonthBusy.add(latch)) return;
         final String from = m + "-01";
         final String to = monthEndIso(m);
         final String country = "fi".equals(gigsWhere) ? "FI"
                 : "nordics".equals(gigsWhere) ? "nordics" : null;
         final Integer radius = "nearby".equals(gigsWhere) ? 25 : null;
         final String q = gigsQuery == null || gigsQuery.trim().isEmpty() ? null : gigsQuery.trim();
+        final boolean matchArg = gigsMatchOnly;
+        final String locArg = NdlbSettings.INSTANCE.gigsLoc(ctx);
         EXECUTOR.execute(() -> {
             final java.util.List<NdlbGigEvent> got = new java.util.ArrayList<>();
-            int offset = 0;
-            int total = -1;
-            for (int pg = 0; pg < 8; pg++) {                 // hard cap 1600 events in one month
-                final NdlbOutcome<NdlbGigsResponse> out = NdlbApi.INSTANCE.gigsEvents(
-                        ctx, from, to, "date", q, country, radius, gigsMatchOnly, 200, offset,
-                        NdlbSettings.INSTANCE.gigsLoc(ctx));
-                final NdlbGigsResponse resp = ok(out);
-                if (resp == null) break;
-                final java.util.List<NdlbGigEvent> evs = resp.getEvents() == null
-                        ? java.util.Collections.<NdlbGigEvent>emptyList() : resp.getEvents();
-                got.addAll(evs);
-                total = resp.getTotal();
-                offset += evs.size();
-                if (evs.isEmpty() || evs.size() < 200 || (total > 0 && offset >= total)) break;
+            boolean failed = false;
+            try {
+                int offset = 0;
+                int total = -1;
+                for (int pg = 0; pg < 8; pg++) {                 // hard cap 1600 events in one month
+                    final NdlbOutcome<NdlbGigsResponse> out = NdlbApi.INSTANCE.gigsEvents(
+                            ctx, from, to, "date", q, country, radius, matchArg, 200, offset, locArg);
+                    final NdlbGigsResponse resp = ok(out);
+                    if (resp == null) { failed = true; break; }   // no partial month, no empty month
+                    final java.util.List<NdlbGigEvent> evs = resp.getEvents() == null
+                            ? java.util.Collections.<NdlbGigEvent>emptyList() : resp.getEvents();
+                    got.addAll(evs);
+                    final Integer t = resp.getTotal();
+                    total = t == null ? -1 : t;
+                    offset += evs.size();
+                    if (evs.isEmpty() || evs.size() < 200 || (total > 0 && offset >= total)) break;
+                }
+            } catch (Throwable th) {                             // a throw must not wedge the month
+                failed = true;
             }
+            final boolean fail = failed;
             MAIN.post(() -> {
-                gigsMonthBusy.remove(m);
+                gigsMonthBusy.remove(latch);
                 if (destroyed || gen != pageGen) return;
-                gigsCalendar.put(m, got);
+                // A failed read must NOT be cached: an empty list in the map read as "this month
+                // has nothing" for the rest of the session with no way to retry it.
+                if (fail) {
+                    gigsMonthFail.add(m);
+                } else {
+                    gigsMonthFail.remove(m);
+                    gigsCalendar.put(m, got);
+                }
                 if ("gigs".equals(page) && "calendar".equals(gigsMode) && m.equals(currentGigMonth())) {
                     renderGigsCalendar();
                 }
@@ -3273,10 +3431,15 @@ public final class NdlbDiscoverFragment extends Fragment {
             lp.columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f);
             lp.height = dp(40);
             cell.setLayoutParams(lp);
-            cell.setOnClickListener(v -> {
-                gigDayPick = key.equals(gigDayPick) ? null : key;
-                renderGigsCalendar();
-            });
+            // Only a day that actually holds events can be picked: tapping an empty day used to
+            // set gigDayPick and then print the "widen the time range" line for a day with zero
+            // events, which read like the month was broken.
+            if (n > 0) {
+                cell.setOnClickListener(v -> {
+                    gigDayPick = key.equals(gigDayPick) ? null : key;
+                    renderGigsCalendar();
+                });
+            }
             cell.setOnTouchListener(swipe);
             grid.addView(cell);
         }
@@ -3285,6 +3448,19 @@ public final class NdlbDiscoverFragment extends Fragment {
         // the month is fetched per month; while it is in flight (or if the fetch came back empty)
         // say so instead of drawing an empty month as if it were real.
         if (monthEvents == null) {
+            if (gigsMonthFail.contains(m)) {
+                // a failed month read is not an empty month: offer the tap
+                TextView again = actionText(getString(R.string.ndlb_gigs_month_failed, monthLabel(m, 0)));
+                again.setTextSize(13f);
+                again.setPadding(0, dp(8), 0, 0);
+                again.setOnClickListener(v -> {
+                    gigsMonthFail.remove(m);
+                    ensureGigsMonth(m);
+                    renderGigsCalendar();
+                });
+                gigsBody.addView(again);
+                return;
+            }
             ensureGigsMonth(m);
             TextView loading = new TextView(ctx);
             loading.setText(getString(R.string.ndlb_gigs_loading));
@@ -3319,6 +3495,7 @@ public final class NdlbDiscoverFragment extends Fragment {
             return;
         }
         for (NdlbGigEvent e : shown) gigsBody.addView(gigRow(e));
+        if (gigsPendingScroll > 0) scrollGigsTo(gigsPendingScroll);
     }
 
     private boolean hasGig(NdlbGigEvent e) {
@@ -3421,6 +3598,13 @@ public final class NdlbDiscoverFragment extends Fragment {
             m.setPadding(dp(2), 0, 0, dp(6));
             wrap.addView(m);
         }
+        // The ticket price was only visible after opening the event; it belongs on the row
+        // (green = cheap, red = dear), and stays silent when no source carries a price.
+        TextView pv = gigPriceView(e, 12f, true);
+        if (pv != null) {
+            pv.setPadding(dp(2), 0, 0, dp(4));
+            wrap.addView(pv);
+        }
         wrap.setOnClickListener(v -> openGig(e));
         r.setOnClickListener(v -> openGig(e));
         return wrap;
@@ -3428,6 +3612,9 @@ public final class NdlbDiscoverFragment extends Fragment {
 
     private void openGig(final NdlbGigEvent item) {
         stopPreview();
+        // Remember where the list/calendar was: closing the event puts the page back there
+        // (the row the user tapped must still be under his thumb).
+        gigsReturnScroll = scrollView == null ? 0 : scrollView.getScrollY();
         clear();
         gigDetailOpen = true;
         page = "gigs";
@@ -3451,10 +3638,24 @@ public final class NdlbDiscoverFragment extends Fragment {
         });
     }
 
+    /**
+     * Close the opened event and put the gigs view back where it was: the same List|Calendar
+     * view, the same month and picked day, the same rows and the same scroll position. Both the
+     * in-page Back and the system Back go through here (they used to call renderGigs(), which
+     * reset the month, the day pick and the loaded rows — so an opened event could not be left
+     * without losing your place).
+     */
+    private void closeGigDetail() {
+        gigDetailOpen = false;
+        gigsScrollTarget = gigsReturnScroll;
+        gigsReturnScroll = 0;
+        renderGigs();
+    }
+
     private LinearLayout gigHead(String title) {
         LinearLayout head = row(title, "", getString(R.string.ndlb_back));
         TextView back = actionOf(head);
-        if (back != null) back.setOnClickListener(v -> renderGigs());
+        if (back != null) back.setOnClickListener(v -> closeGigDetail());
         return head;
     }
 
@@ -3518,10 +3719,17 @@ public final class NdlbDiscoverFragment extends Fragment {
             }
         }
         // Ticket price as its own row (owner, 2026-12-21): cheapest..dearest across the ticket
-        // links, shown when any source carries a price.
-        String price = gigPriceLine(e);
-        if (price != null) {
-            box.addView(row(getString(R.string.ndlb_gigs_price), price, null));
+        // links, coloured green (cheap) to red (dear), shown when any source carries a price.
+        GigPrice gp = gigPriceOf(e);
+        if (gp != null) {
+            LinearLayout pr = row(getString(R.string.ndlb_gigs_price), "", null);
+            TextView pv = new TextView(ctx);
+            pv.setText(gp.text);
+            pv.setTextSize(15f);
+            pv.setTextColor(priceColor(gp.min));
+            pv.setTypeface(pv.getTypeface(), Typeface.BOLD);
+            pr.addView(pv);
+            box.addView(pr);
         }
         // A bigger event picture in the detail view (was a 140 dp thumb next to the text).
         if (!TextUtils.isEmpty(e.getImage())) {
@@ -3626,9 +3834,30 @@ public final class NdlbDiscoverFragment extends Fragment {
         return box;
     }
 
+    /** A ticket price: the display text and the cheapest figure that drives the colour. */
+    private static final class GigPrice {
+        final String text;
+        final double min;
+
+        GigPrice(String text, double min) {
+            this.text = text;
+            this.min = min;
+        }
+    }
+
+    /**
+     * Green (cheap) to red (dear) for a ticket price: 0 € green, 100 € and up red. A 0 with no
+     * higher bound means "price unknown / sold out" (Lippu.fi sends 0.0 there) and is dropped as no
+     * price at all.
+     */
+    private static int priceColor(double eur) {
+        float f = (float) Math.max(0.0, Math.min(1.0, eur / 100.0));
+        return android.graphics.Color.HSVToColor(new float[]{(1f - f) * 120f, 0.82f, 0.70f});
+    }
+
     /** "20-25 EUR" / "20 EUR" from the ticket links, or null when no source knows a price. */
     @Nullable
-    private static String gigPriceLine(@Nullable NdlbGigEvent e) {
+    private static GigPrice gigPriceOf(@Nullable NdlbGigEvent e) {
         if (e == null || e.getLinks() == null || e.getLinks().getTickets() == null) return null;
         Double min = null;
         Double max = null;
@@ -3638,16 +3867,32 @@ public final class NdlbDiscoverFragment extends Fragment {
             if (tk.getPriceMin() == null && tk.getPriceMax() == null) continue;
             double a = tk.getPriceMin() != null ? tk.getPriceMin() : tk.getPriceMax();
             double b = tk.getPriceMax() != null ? tk.getPriceMax() : tk.getPriceMin();
+            if (a <= 0 && b <= 0) continue;      // 0 / 0 is unknown, not a free ticket
+            if (a <= 0) a = b;
+            if (b < a) b = a;
             min = min == null ? a : Math.min(min, a);
             max = max == null ? b : Math.max(max, b);
             if (TextUtils.isEmpty(cur) && !TextUtils.isEmpty(tk.getCurrency())) cur = tk.getCurrency();
         }
         if (min == null || max == null) return null;
         String sym = "EUR".equalsIgnoreCase(cur) ? "\u20ac" : (TextUtils.isEmpty(cur) ? "" : cur + " ");
-        if (Math.abs(min - max) < 0.01) {
-            return (String.format(java.util.Locale.US, "%.0f", min) + " " + sym).trim();
-        }
-        return (String.format(java.util.Locale.US, "%.0f\u2013%.0f", min, max) + " " + sym).trim();
+        String text = Math.abs(min - max) < 0.01
+                ? String.format(java.util.Locale.US, "%.0f", min) + " " + sym
+                : String.format(java.util.Locale.US, "%.0f\u2013%.0f", min, max) + " " + sym;
+        return new GigPrice(text.trim(), min);
+    }
+
+    /** The coloured price badge, or null when the event carries no price (most do not). */
+    @Nullable
+    private TextView gigPriceView(@Nullable NdlbGigEvent e, float size, boolean bold) {
+        GigPrice p = gigPriceOf(e);
+        if (p == null) return null;
+        TextView tv = new TextView(ctx);
+        tv.setText(p.text);
+        tv.setTextSize(size);
+        tv.setTextColor(priceColor(p.min));
+        if (bold) tv.setTypeface(tv.getTypeface(), Typeface.BOLD);
+        return tv;
     }
 
     /** Open an external link (event page, ticket shop, map, ICS) in whatever app answers. */

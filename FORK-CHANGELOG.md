@@ -4,6 +4,34 @@ Fork builds add the `-ndlb.N` suffix to the upstream `versionName` (`4.34.0-ndlb
 v4.34.0 + fork build 52). `versionCode` stays upstream's. This file lists the fork's own changes;
 upstream's `CHANGELOG.md` is left exactly as upstream ships it.
 
+## ndlb.72 — 2026-12-22
+
+`4.34.0-ndlb.72` · 49 ndlb unit tests · source delta `ndlb-tempus.patch`.
+
+**The gigs view keeps your place (opened event → Back, month arrows, tab switches) and shows
+ticket prices**
+
+- Opening an event and coming back no longer resets the gigs view. Both Back paths (the in-page
+  `‹ Back` and system Back) return to the exact List | Calendar state: the month you were reading,
+  the day you picked, the rows and the scroll position. Before, closing an event rebuilt the page
+  and dropped `gigMonth` / `gigDayPick` / the per-month cache, so the calendar snapped back to its
+  first month and every lookup started over.
+- Coming back redraws from the rows and months already loaded: no re-fetch, no jump to the top, and
+  the pages pulled with "Show more" survive (they used to be wiped).
+- List | Calendar toggling and the location chips no longer refetch or clear the other view.
+- The calendar month is saved across tab switches and rotation (mode, month, picked day, search
+  text), and its grid draws at once from its own month read instead of waiting for — or being
+  hidden by — an empty list window.
+- A month whose read fails is no longer cached as an empty month: the grid offers a retry line.
+- Days without events cannot be picked (they printed the "widen the time range" line).
+- Filter and search changes advance the page generation, so a reply still in flight for the
+  previous filter is dropped instead of merged; the month-fetch latch is keyed per generation so an
+  invalidated read can no longer leave the grid stuck on "Loading events…"; a failed "Show more"
+  keeps the loaded rows and retries from there.
+- **Ticket prices on the mobile list rows** (and in the event detail), coloured green (cheap) to
+  red (dear). Events whose sources carry no price show nothing; a 0 € "price" (Lippu.fi's unknown
+  marker) is treated as no price.
+
 ## ndlb.70 — 2026-12-22
 
 `4.34.0-ndlb.70` · 49 ndlb unit tests · source delta `ndlb-tempus.patch`.
