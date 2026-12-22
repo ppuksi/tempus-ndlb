@@ -114,6 +114,21 @@ public final class NdlbActions {
         return m;
     }
 
+    /**
+     * A small grey refresh glyph for a section header (a manual reload: the rail's "More like …"
+     * header calls it to force a fresh fetch).
+     */
+    public static void reloadButton(Context ctx, TextView act) {
+        act.setTag("action");
+        act.setEnabled(true);
+        act.setAlpha(1f);
+        act.setText("");
+        act.setCompoundDrawablesWithIntrinsicBounds(null, null, null, null);
+        act.setCompoundDrawables(glyph(ctx, R.drawable.ic_refresh, 18, NEUTRAL_INK), null, null, null);
+        act.setPadding(dp(ctx, 8), dp(ctx, 6), dp(ctx, 4), dp(ctx, 6));
+        act.setContentDescription(ctx.getString(R.string.ndlb_refresh));
+    }
+
     /** The preview toggle at rest: a simple grey play triangle. */
     public static void previewPlay(Context ctx, TextView act) {
         act.setTag("action");

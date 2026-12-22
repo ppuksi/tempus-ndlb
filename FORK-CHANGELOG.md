@@ -4,6 +4,24 @@ Fork builds add the `-ndlb.N` suffix to the upstream `versionName` (`4.34.0-ndlb
 v4.34.0 + fork build 52). `versionCode` stays upstream's. This file lists the fork's own changes;
 upstream's `CHANGELOG.md` is left exactly as upstream ships it.
 
+## ndlb.66 — 2026-12-22
+
+`4.34.0-ndlb.66` · 49 ndlb unit tests · source delta `ndlb-tempus.patch`.
+
+**"More like <artist>" — a similar-songs rail at the top of the Discover landing**
+
+- The rail is built from the artist that is **playing** (the same thing the desktop Discover page
+  does): the bridge's `GET /similar-songs?artist=<nd artist id>` walks that artist's neighbours and
+  returns their top tracks with the library-owned rows dropped.
+- Rows carry a cover, title, "artist · album", the grey Preview glyph, the grey Fetch glyph (the
+  golden Play + 3-dot menu once the track is in the library), the title/subtitle taps (play or
+  fetch / open the artist) and the shared pending note.
+- A grey refresh glyph in the rail header forces a fresh fan-out (`refresh=1`) with a
+  "Searching…" line while it runs.
+- Seed handling: `NdlbNowPlaying` keeps the playing artist's Navidrome id + name (from the
+  player's MediaMetadata extras, music only) and remembers the last one in prefs, so a cold start
+  still has a seed. Nothing has played yet → no rail.
+
 ## ndlb.65 — 2026-12-22
 
 `4.34.0-ndlb.65` · 49 ndlb unit tests · source delta `ndlb-tempus.patch`.

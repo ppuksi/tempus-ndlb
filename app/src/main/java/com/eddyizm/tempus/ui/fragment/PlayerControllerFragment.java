@@ -386,6 +386,8 @@ public class PlayerControllerFragment extends Fragment {
     private void setMetadata(MediaMetadata mediaMetadata) {
         if (bind == null || (com.eddyizm.tempus.lan.LanRemoteSession.isActive() && !renderingRemote)) return;
         String type = mediaMetadata.extras != null ? mediaMetadata.extras.getString("type") : null;
+        // ndlb: the Discover landing's "More like …" rail follows whatever is playing
+        com.eddyizm.tempus.ndlb.NdlbNowPlaying.observe(getContext(), mediaMetadata);
         // ndlb: the Remixes chip reads the MEDIA METADATA, never the rendered label (a label can
         // carry a track-number prefix or a radio "Artist - Song" string), and it only exists for
         // music — radio station names and podcast episodes are not Deezer-searchable (cassandra,

@@ -140,6 +140,36 @@ data class NdlbTopSongs(
     val count: Int? = null,
 )
 
+/**
+ * One row of `GET /similar-songs?artist=<nd artist id>`: a fresh track from one of the seed
+ * artist's neighbours (the bridge drops what the library already holds). The artist differs per
+ * row, which is why this is not a NdlbTopSong.
+ */
+data class NdlbSimilarItem(
+    val title: String? = null,
+    val artist: String? = null,
+    val album: String? = null,
+    val cover: String? = null,
+    val preview: String? = null,
+    val deezerId: String? = null,
+    val durationMs: Int? = null,
+    val owned: Boolean? = null,
+    val source: String? = null,
+    /** the neighbour this row comes from ("Culture Club" for a Wham! seed) */
+    val similarTo: String? = null,
+)
+
+data class NdlbSimilarSongs(
+    val artist: NdlbArtistRef? = null,
+    /** the neighbours the bridge walked (names), oldest-first */
+    val neighbours: List<String>? = null,
+    val items: List<NdlbSimilarItem>? = null,
+    val count: Int? = null,
+    val cached: Boolean? = null,
+    /** true while the bridge is still resolving the seed / its neighbours */
+    val pending: Boolean? = null,
+)
+
 /** `POST /request-artist` -> artist, lidarrArtistId, requested[], skipped[], failed[], count. */
 data class NdlbArtistRequestResult(
     val artist: String? = null,
