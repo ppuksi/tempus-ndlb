@@ -7,15 +7,29 @@ index 00000000..947f1206
 +*.png binary
 diff --git a/FORK-CHANGELOG.md b/FORK-CHANGELOG.md
 new file mode 100644
-index 00000000..0c2f3bba
+index 00000000..af2f0717
 --- /dev/null
 +++ b/FORK-CHANGELOG.md
-@@ -0,0 +1,238 @@
+@@ -0,0 +1,252 @@
 +# Fork changelog — tempus-ndlb
 +
 +Fork builds add the `-ndlb.N` suffix to the upstream `versionName` (`4.34.0-ndlb.52` = upstream
 +v4.34.0 + fork build 52). `versionCode` stays upstream's. This file lists the fork's own changes;
 +upstream's `CHANGELOG.md` is left exactly as upstream ships it.
++
++## ndlb.69 — 2026-12-22
++
++`4.34.0-ndlb.69` · 49 ndlb unit tests · source delta `ndlb-tempus.patch`.
++
++**The playing artist's page is warmed in the background too**
++
++- Five seconds after the playing track settles, the same warm-up also resolves that artist's
++  MusicBrainz id (exact name hit) and pulls its discography, its top songs (both limits the two
++  artist screens ask for) and the library page's missing-albums answer. `NdlbArtistCache` keeps
++  them for ten minutes; the missing-albums section's own cache is seeded, so the library artist
++  page renders it before any read.
++- Both artist screens read the cache first (the Discover artist page paints the discography and
++  the top songs synchronously; a tap on the partial/unavailable notice still asks the bridge).
 +
 +## ndlb.68 — 2026-12-22
 +
@@ -553,7 +567,7 @@ index 96b0a095..52bfb633 100644
 +Issues and patches for the ndlb layer go here; player bugs that this diff does not touch belong
 +upstream. `FORK-NOTES.md` has the diff map and the rebase recipe.
 diff --git a/app/build.gradle b/app/build.gradle
-index 14093f98..b1e53751 100644
+index 14093f98..6472ecf8 100644
 --- a/app/build.gradle
 +++ b/app/build.gradle
 @@ -17,6 +17,9 @@ android {
@@ -562,7 +576,7 @@ index 14093f98..b1e53751 100644
          versionName '4.34.0'
 +        // ndlb fork: makes the fork's build identifiable on the phone (Settings/About) and in the
 +        // APK metadata. Bump the number for every build handed out.
-+        versionNameSuffix '-ndlb.68'
++        versionNameSuffix '-ndlb.69'
          testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
  
          javaCompileOptions {
@@ -1431,6 +1445,122 @@ index 00000000..885bdfc8
 +        return "$base/gigs/ics?id=" + enc(id)
 +    }
 +}
+diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbArtistCache.java b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbArtistCache.java
+new file mode 100644
+index 00000000..b2515446
+--- /dev/null
++++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbArtistCache.java
+@@ -0,0 +1,110 @@
++package com.eddyizm.tempus.ndlb;
++
++import androidx.annotation.Nullable;
++
++import java.util.Collections;
++import java.util.LinkedHashMap;
++import java.util.Map;
++
++/**
++ * The playing artist's page payloads in memory (owner, 2026-12-22: warm only the artist page of
++ * the artist that is playing, so "Go to artist" opens at once).
++ *
++ * Three answers make the artist page slow and none of them change within minutes: the MusicBrainz
++ * id resolved from the artist's NAME (used by the library page's missing-albums section), the
++ * discography (`GET /artist?mbid=`) and the top songs (`GET /top-songs`). {@link NdlbPrefetch}
++ * fills them five seconds after a track settles; both artist screens read them here first.
++ *
++ * Static and process-wide; the prefetch writes from a worker thread, the pages read on the main
++ * thread, so every access goes through the synchronized maps.
++ */
++public final class NdlbArtistCache {
++    /** The bridge caches these for days; ten minutes of memory keeps a page visit instant. */
++    public static final long TTL_MS = 10 * 60 * 1000L;
++
++    private static final class Entry<T> {
++        final T value;
++        final long at;
++
++        Entry(T value) {
++            this.value = value;
++            this.at = System.currentTimeMillis();
++        }
++
++        boolean fresh() {
++            return System.currentTimeMillis() - at < TTL_MS;
++        }
++    }
++
++    private static final Map<String, Entry<String>> MBIDS =
++            Collections.synchronizedMap(new LinkedHashMap<>());
++    private static final Map<String, Entry<NdlbOutcome<NdlbArtistInfo>>> INFOS =
++            Collections.synchronizedMap(new LinkedHashMap<>());
++    private static final Map<String, Entry<NdlbOutcome<NdlbTopSongs>>> TOPS =
++            Collections.synchronizedMap(new LinkedHashMap<>());
++
++    private NdlbArtistCache() {
++    }
++
++    /** Names are compared folded: "Armin van Buuren" and "armin van buuren" are one artist. */
++    private static String key(@Nullable String name) {
++        return name == null ? "" : name.trim().toLowerCase(java.util.Locale.ROOT);
++    }
++
++    /* ---------- name -> MusicBrainz id ---------- */
++
++    public static void putMbid(@Nullable String name, @Nullable String mbid) {
++        if (mbid == null || mbid.isEmpty()) return;
++        String k = key(name);
++        if (k.isEmpty()) return;
++        synchronized (MBIDS) {
++            MBIDS.put(k, new Entry<>(mbid));
++        }
++    }
++
++    @Nullable
++    public static String mbid(@Nullable String name) {
++        String k = key(name);
++        if (k.isEmpty()) return null;
++        synchronized (MBIDS) {
++            Entry<String> e = MBIDS.get(k);
++            return e != null && e.fresh() ? e.value : null;
++        }
++    }
++
++    /* ---------- discography ---------- */
++
++    public static void putInfo(@Nullable String mbid, @Nullable NdlbOutcome<NdlbArtistInfo> out) {
++        if (mbid == null || mbid.isEmpty() || out == null) return;
++        synchronized (INFOS) {
++            INFOS.put(mbid, new Entry<>(out));
++        }
++    }
++
++    @Nullable
++    public static NdlbOutcome<NdlbArtistInfo> info(@Nullable String mbid) {
++        if (mbid == null || mbid.isEmpty()) return null;
++        synchronized (INFOS) {
++            Entry<NdlbOutcome<NdlbArtistInfo>> e = INFOS.get(mbid);
++            return e != null && e.fresh() ? e.value : null;
++        }
++    }
++
++    /* ---------- top songs (per limit: the artist page asks 20, the section asks 10) ---------- */
++
++    public static void putTopSongs(@Nullable String mbid, int limit, @Nullable NdlbOutcome<NdlbTopSongs> out) {
++        if (mbid == null || out == null) return;
++        synchronized (TOPS) {
++            TOPS.put(mbid + "|" + limit, new Entry<>(out));
++        }
++    }
++
++    @Nullable
++    public static NdlbOutcome<NdlbTopSongs> topSongs(@Nullable String mbid, int limit) {
++        if (mbid == null || mbid.isEmpty()) return null;
++        synchronized (TOPS) {
++            Entry<NdlbOutcome<NdlbTopSongs>> e = TOPS.get(mbid + "|" + limit);
++            return e != null && e.fresh() ? e.value : null;
++        }
++    }
++}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbDeepLink.java b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbDeepLink.java
 new file mode 100644
 index 00000000..41afe9a6
@@ -1498,10 +1628,10 @@ index 00000000..41afe9a6
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbDiscoverFragment.java b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbDiscoverFragment.java
 new file mode 100644
-index 00000000..5254728c
+index 00000000..eff7c319
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbDiscoverFragment.java
-@@ -0,0 +1,3654 @@
+@@ -0,0 +1,3669 @@
 +package com.eddyizm.tempus.ndlb;
 +
 +import android.content.Context;
@@ -2791,26 +2921,41 @@ index 00000000..5254728c
 +        final boolean refreshNow = forceArtistRefresh;
 +        forceArtistRefresh = false;
 +        final int gen = pageGen;
-+        EXECUTOR.execute(() -> {
-+            // Cache-first on a normal open (the bridge holds the discography for days); only a tap
-+            // on the partial/unavailable notice forces a refresh, because that cached answer is
-+            // exactly what we are trying to replace (cassandra, .21 and .22 audits).
-+            final NdlbOutcome<NdlbArtistInfo> artOut = NdlbApi.INSTANCE.artistInfo(ctx, mbid, refreshNow);
-+            onPage(gen, () -> {
-+                if (destroyed) return;
-+                renderAlbums(mbid, name, artOut);
++        // Cache-first for the artist page of the artist that is playing: NdlbPrefetch warmed the
++        // discography and the top songs five seconds after the track settled (owner, 2026-12-22).
++        // The refresh flag (a tap on the partial/unavailable notice) always goes to the bridge.
++        final NdlbOutcome<NdlbArtistInfo> cachedArt = refreshNow ? null : NdlbArtistCache.info(mbid);
++        if (cachedArt != null) {
++            renderAlbums(mbid, name, cachedArt);
++        } else {
++            EXECUTOR.execute(() -> {
++                // Cache-first on a normal open (the bridge holds the discography for days); only a
++                // tap on the partial/unavailable notice forces a refresh, because that cached
++                // answer is exactly what we are trying to replace (cassandra, .21 and .22 audits).
++                final NdlbOutcome<NdlbArtistInfo> artOut = NdlbApi.INSTANCE.artistInfo(ctx, mbid, refreshNow);
++                if (artOut != null) NdlbArtistCache.putInfo(mbid, artOut);
++                onPage(gen, () -> {
++                    if (destroyed) return;
++                    renderAlbums(mbid, name, artOut);
++                });
 +            });
-+        });
-+        EXECUTOR.execute(() -> {
-+            final NdlbOutcome<NdlbTopSongs> topOut = NdlbApi.INSTANCE.topSongs(ctx, mbid, name, 20);
-+            onPage(gen, () -> {
-+                if (destroyed) return;
-+                if (ok(topOut) == null) {
-+                    android.util.Log.w(TAG, "top songs failed: " + NdlbUi.describe(topOut));
-+                }
-+                renderSongs(name, topOut);
++        }
++        final NdlbOutcome<NdlbTopSongs> cachedTop = refreshNow ? null : NdlbArtistCache.topSongs(mbid, 20);
++        if (cachedTop != null) {
++            renderSongs(name, cachedTop);
++        } else {
++            EXECUTOR.execute(() -> {
++                final NdlbOutcome<NdlbTopSongs> topOut = NdlbApi.INSTANCE.topSongs(ctx, mbid, name, 20);
++                NdlbArtistCache.putTopSongs(mbid, 20, topOut);
++                onPage(gen, () -> {
++                    if (destroyed) return;
++                    if (ok(topOut) == null) {
++                        android.util.Log.w(TAG, "top songs failed: " + NdlbUi.describe(topOut));
++                    }
++                    renderSongs(name, topOut);
++                });
 +            });
-+        });
++        }
 +        EXECUTOR.execute(() -> {
 +            // Library mixes: the sets already tagged in Navidrome (vera, 2026-12-19 — a mix is an
 +            // album under the DJ once ALBUMARTIST is the DJ and the genre says DJ Mix).
@@ -7218,10 +7363,10 @@ index 00000000..0d9a818f
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbPrefetch.java b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbPrefetch.java
 new file mode 100644
-index 00000000..d9e3a1b6
+index 00000000..385c1753
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbPrefetch.java
-@@ -0,0 +1,135 @@
+@@ -0,0 +1,169 @@
 +package com.eddyizm.tempus.ndlb;
 +
 +import android.content.Context;
@@ -7338,6 +7483,40 @@ index 00000000..d9e3a1b6
 +            if (!TextUtils.isEmpty(title) && !TextUtils.isEmpty(credit)) {
 +                if (superseded(mine)) return;
 +                NdlbApi.INSTANCE.remixes(app, title, credit, 12, false);
++            }
++
++            // 4. the artist page of the artist that is playing (owner, 2026-12-22: only this one):
++            //    the name -> MusicBrainz id resolve, the discography, the top songs (both limits the
++            //    two screens ask for) and the library missing-albums answer, so "Go to artist" and
++            //    the Discover artist page open from NdlbArtistCache / the seeded section cache.
++            if (!TextUtils.isEmpty(credit)) {
++                if (superseded(mine)) return;
++                String mbid = NdlbArtistCache.mbid(credit);
++                if (mbid == null) {
++                    NdlbSearchResult res = value(NdlbApi.INSTANCE.searchArtists(app, credit, 5));
++                    NdlbArtistHit hit = res == null ? null : NdlbText.exactArtist(res.getArtists(), credit);
++                    if (hit != null && !TextUtils.isEmpty(hit.getMbid())) {
++                        mbid = hit.getMbid();
++                        NdlbArtistCache.putMbid(credit, mbid);
++                    }
++                }
++                if (mbid != null && !TextUtils.isEmpty(mbid)) {
++                    if (superseded(mine)) return;
++                    NdlbArtistCache.putInfo(mbid, NdlbApi.INSTANCE.artistInfo(app, mbid, false));
++                    if (superseded(mine)) return;
++                    NdlbArtistCache.putTopSongs(mbid, 20,
++                            NdlbApi.INSTANCE.topSongs(app, mbid, credit, 20));
++                    if (superseded(mine)) return;
++                    NdlbArtistCache.putTopSongs(mbid, 10,
++                            NdlbApi.INSTANCE.topSongs(app, mbid, credit, 10));
++                }
++                if (!TextUtils.isEmpty(artistId)) {
++                    if (superseded(mine)) return;
++                    // the library artist page's missing-albums section (/missing?id=<nd artist id>):
++                    // seeding its cache makes that page render before any read
++                    NdlbMissing missing = value(NdlbApi.INSTANCE.missing(app, artistId, false));
++                    if (missing != null) NdlbSection.seedCache(artistId, missing);
++                }
 +            }
 +        } catch (Throwable t) {
 +            Log.w(TAG, "warm-up failed: " + t);
@@ -7992,10 +8171,10 @@ index 00000000..00a7a93d
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbSection.java b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbSection.java
 new file mode 100644
-index 00000000..2598e329
+index 00000000..61d0b834
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbSection.java
-@@ -0,0 +1,914 @@
+@@ -0,0 +1,940 @@
 +package com.eddyizm.tempus.ndlb;
 +
 +import android.content.Context;
@@ -8424,26 +8603,51 @@ index 00000000..2598e329
 +    @Nullable
 +    private String resolveMbidByName(String name) {
 +        if (TextUtils.isEmpty(name)) return null;
++        // the playing artist's page was warmed with this resolve (NdlbPrefetch → NdlbArtistCache)
++        String cached = NdlbArtistCache.mbid(name);
++        if (cached != null && !cached.isEmpty()) return cached;
 +        try {
 +            NdlbSearchResult r = okValue(NdlbApi.INSTANCE.searchArtists(context, name, 5));
 +            if (r == null) return null;
 +            NdlbArtistHit hit = NdlbText.exactArtist(r.getArtists(), name);
-+            return hit == null ? null : hit.getMbid();
++            if (hit == null) return null;
++            NdlbArtistCache.putMbid(name, hit.getMbid());
++            return hit.getMbid();
 +        } catch (Exception e) {
 +            Log.w(TAG, "resolveMbidByName failed: " + e.getClass().getSimpleName());
 +            return null;
 +        }
 +    }
 +
++    /**
++     * Seed the in-memory cache from the background warm-up (NdlbPrefetch): the next open of this
++     * artist's page renders the missing albums synchronously, before any read.
++     */
++    public static void seedCache(String artistId, NdlbMissing data) {
++        if (TextUtils.isEmpty(artistId) || data == null) return;
++        CACHE.put(artistId, new CacheEntry(System.currentTimeMillis(), data));
++    }
++
 +    private void fetchExtras(final String mbid, final String name, final boolean includeAlbums) {
 +        final int gen = pageGen;
 +        EXECUTOR.execute(() -> {
-+            final NdlbTopSongs top = okValue(NdlbApi.INSTANCE.topSongs(context, mbid, name, 10));
++            // The playing artist's page was warmed five seconds after the track settled
++            // (NdlbPrefetch → NdlbArtistCache): use that answer instead of asking again.
++            NdlbOutcome<NdlbTopSongs> topOutcome = NdlbArtistCache.topSongs(mbid, 10);
++            if (topOutcome == null) {
++                topOutcome = NdlbApi.INSTANCE.topSongs(context, mbid, name, 10);
++                NdlbArtistCache.putTopSongs(mbid, 10, topOutcome);
++            }
++            final NdlbTopSongs top = okValue(topOutcome);
 +            if (gen != pageGen) return;   // cancelled by a re-render: do not fire the next read
 +            final boolean wantAlbums = includeAlbums;
 +            final boolean haveMbid = !mbid.isEmpty();
 +            NdlbOutcome<NdlbArtistInfo> infoOutcome =
-+                    (wantAlbums && haveMbid) ? NdlbApi.INSTANCE.artistInfo(context, mbid) : null;
++                    (wantAlbums && haveMbid) ? NdlbArtistCache.info(mbid) : null;
++            if (wantAlbums && haveMbid && infoOutcome == null) {
++                infoOutcome = NdlbApi.INSTANCE.artistInfo(context, mbid);
++                NdlbArtistCache.putInfo(mbid, infoOutcome);
++            }
 +            NdlbArtistInfo info = okValue(infoOutcome);
 +            // MusicBrainz answers 200 with discographyError=true and a partial (or empty) list when
 +            // it is struggling. That answer is CACHED by the bridge, so a plain retry re-reads the
@@ -8459,6 +8663,7 @@ index 00000000..2598e329
 +                NdlbArtistInfo again = okValue(infoOutcome);
 +                if (again != null) info = again;
 +            }
++            if (haveMbid && infoOutcome != null) NdlbArtistCache.putInfo(mbid, infoOutcome);
 +            final NdlbArtistInfo infoFinal = info;
 +            onPage(gen, () -> {
 +                if (destroyed) return;
