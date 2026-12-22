@@ -154,4 +154,22 @@ class NdlbTextTest {
         assertFalse(NdlbText.remixMatches("Armin van Buuren", "No Fun", "No Fun2 (Live)", "Armin van Buuren"))
         assertTrue(NdlbText.remixMatches("Armin van Buuren", "No Fun", "No Fun 2", "Armin van Buuren"))
     }
+
+    /**
+     * The track menu's "DJ sets" / "Gigs" rows search for the FIRST artist only: the credit line
+     * can be a whole list, joined by ";" or Navidrome's " • " separator.
+     */
+    @Test
+    fun firstArtistKeepsOnlyTheFirstCredit() {
+        assertEquals("Dash Berlin", NdlbText.firstArtist("Dash Berlin; Cerf; Mitiska; Jaren"))
+        assertEquals("Dash Berlin", NdlbText.firstArtist("Dash Berlin • Cerf • Mitiska • Jaren"))
+        assertEquals("Dash Berlin", NdlbText.firstArtist("Dash Berlin feat. Jaren"))
+        assertEquals("Dash Berlin", NdlbText.firstArtist("Dash Berlin with Cerf, Mitiska & Jaren"))
+        assertEquals("Armin van Buuren", NdlbText.firstArtist("Armin van Buuren • Avalan"))
+        // "," and "&" are part of a name, never a separator (Simon & Garfunkel is one artist)
+        assertEquals("Simon & Garfunkel", NdlbText.firstArtist("Simon & Garfunkel"))
+        assertEquals("Tame Impala", NdlbText.firstArtist("Tame Impala"))
+        assertEquals("", NdlbText.firstArtist("   "))
+        assertEquals("", NdlbText.firstArtist(null))
+    }
 }

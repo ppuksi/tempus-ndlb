@@ -4,6 +4,36 @@ Fork builds add the `-ndlb.N` suffix to the upstream `versionName` (`4.34.0-ndlb
 v4.34.0 + fork build 52). `versionCode` stays upstream's. This file lists the fork's own changes;
 upstream's `CHANGELOG.md` is left exactly as upstream ships it.
 
+## ndlb.64 — 2026-12-22 (supersedes .62/.63)
+
+`4.34.0-ndlb.64` · 49 ndlb unit tests · source delta `ndlb-tempus.patch`.
+
+**The track menu (3 dots) gets the fork's rows**
+
+- Three rows in the song bottom sheet: **Remixes** at the top, and **DJ sets** / **Gigs** at the
+  bottom. They show only when the bridge is configured (Gigs also needs the gigs service URL).
+- Remixes opens the remix variants dialog for that track.
+- DJ sets opens the Discover tab's DJ Sets page and searches for the track's **first artist**;
+  Gigs does the same on the Gigs & Festivals page. The credit line is reduced to its first artist
+  (`NdlbText.firstArtist`, unit-tested: `;`, Navidrome's ` • `, `feat.`, `with` cut; `,` and `&` do
+  not, so "Simon & Garfunkel" stays whole).
+- The option list now scrolls: eleven rows do not fit a phone and the last row (Gigs) sat under
+  the navigation bar with no way to reach it.
+
+**Remixes dialog: `pending` is not "no remixes"**
+
+- The bridge answers `{pending: true, items: []}` while it fans its seven sources out in the
+  background. The dialog printed "No remix variants found" on that answer, which is what the owner
+  saw for "Man On The Run". It now says it is still searching, re-asks every 4 s for up to 100 s,
+  and only then shows an honest "still searching in the background" line.
+- The dialog title carries a **reload glyph** that forces a fresh fan-out (`GET /remixes?refresh=1`).
+  That also needed the bridge change on CT 114: `/remixes` now reads `refresh=1` and answers with
+  a synchronous seven-source fan-out instead of the stored answer (`remixes(force=True)` skips the
+  musicdb/stored path).
+- The search artist is now the track's first artist as well: the dialog was sending the full
+  credit line ("Armin van Buuren • Avalan"), which matched nothing on the bridge and was the
+  other reason a track with eight remixes answered "none".
+
 ## ndlb.61 — 2026-12-22
 
 `4.34.0-ndlb.61` · 48 ndlb unit tests · source delta `ndlb-tempus.patch`.

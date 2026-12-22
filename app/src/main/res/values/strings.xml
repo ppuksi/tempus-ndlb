@@ -1038,6 +1038,13 @@
     <string name="ndlb_remixes">Remixes</string>
     <string name="ndlb_remixes_badge">R</string>
     <string name="ndlb_remixes_none">No remix variants found</string>
+    <string name="ndlb_remixes_reload">Reload remixes</string>
+    <string name="ndlb_remixes_pending">Still searching the remix sources…</string>
+    <string name="ndlb_remixes_still">Still searching in the background — tap the reload icon to look again</string>
+    <!-- the track menu's three fork rows (SongBottomSheetDialog) -->
+    <string name="ndlb_menu_remixes">Remixes</string>
+    <string name="ndlb_menu_djsets">DJ sets</string>
+    <string name="ndlb_menu_gigs">Gigs</string>
     <string name="ndlb_preview">Preview</string>
     <string name="ndlb_preview_stop">Stop</string>
     <string name="ndlb_back">‹ Back</string>

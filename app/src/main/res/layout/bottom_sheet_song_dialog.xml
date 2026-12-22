@@ -76,6 +76,13 @@
         android:paddingStart="20dp"
         android:paddingEnd="12dp" />
 
+    <!-- The option list scrolls: the fork adds three rows (Remixes, DJ sets, Gigs) and eleven rows
+         do not fit a phone screen — the last one (Gigs) used to sit under the navigation bar with
+         no way to reach it (owner's screenshot, 2026-12-22). -->
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
     <LinearLayout
         android:id="@+id/option_linear_layout"
         android:layout_width="match_parent"
@@ -85,6 +92,21 @@
         android:paddingBottom="12dp"
         app:layout_constraintLeft_toLeftOf="parent"
         app:layout_constraintRight_toRightOf="parent">
+
+        <!-- ndlb: the fork's remix lookup for this track (owner, 2026-12-22: "Remixes on top") -->
+        <TextView
+            android:id="@+id/ndlb_remixes_text_view"
+            style="@style/LabelMedium"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:paddingStart="20dp"
+            android:paddingTop="12dp"
+            android:paddingEnd="20dp"
+            android:paddingBottom="12dp"
+            android:text="@string/ndlb_menu_remixes"
+            android:visibility="gone" />
 
         <TextView
             android:id="@+id/play_radio_text_view"
@@ -230,5 +252,35 @@
             android:paddingBottom="12dp"
             android:text="@string/song_bottom_sheet_share"
             android:visibility="gone"/>
+
+        <!-- ndlb: the two Discover searches for this track's first artist (bottom of the menu) -->
+        <TextView
+            android:id="@+id/ndlb_djsets_text_view"
+            style="@style/LabelMedium"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:paddingStart="20dp"
+            android:paddingTop="12dp"
+            android:paddingEnd="20dp"
+            android:paddingBottom="12dp"
+            android:text="@string/ndlb_menu_djsets"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/ndlb_gigs_text_view"
+            style="@style/LabelMedium"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:paddingStart="20dp"
+            android:paddingTop="12dp"
+            android:paddingEnd="20dp"
+            android:paddingBottom="12dp"
+            android:text="@string/ndlb_menu_gigs"
+            android:visibility="gone" />
     </LinearLayout>
+    </ScrollView>
 </LinearLayout>

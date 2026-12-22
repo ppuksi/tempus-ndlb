@@ -73,6 +73,23 @@ object NdlbText {
     }
 
     /**
+     * The FIRST artist of a credit line, for a plain search query (the track menu's "DJ sets" /
+     * "Gigs" rows and the remix search). Navidrome joins several artists with " • " and credits
+     * with ";", so "Dash Berlin; Cerf" and "Dash Berlin • Cerf" both give "Dash Berlin". "," and
+     * "&" are NOT separators here: "Simon & Garfunkel" is one artist, not a query for "Simon".
+     */
+    @JvmStatic
+    fun firstArtist(artistFull: String?): String {
+        var a = artistFull?.trim() ?: return ""
+        if (a.isEmpty()) return ""
+        for (sep in arrayOf(";", "•", " feat.", " featuring", " with ")) {
+            val i = a.indexOf(sep)
+            if (i > 0) a = a.substring(0, i)
+        }
+        return a.trim()
+    }
+
+    /**
      * Does a `/remixes` row belong to this track? Kept as ONE pure function so the admission rule
      * is unit-tested (audit M1, 2026-12-21: the search artist and the filter artist are not the
      * same string — the search gets [primaryCredit], the admission check gets the FULL credit line,

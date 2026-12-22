@@ -296,10 +296,13 @@ object NdlbApi {
         return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbChart::class.java)
     }
 
-    fun remixes(context: Context, title: String, artist: String, limit: Int = 12): NdlbOutcome<NdlbRemixes> {
+    @JvmOverloads
+    fun remixes(context: Context, title: String, artist: String, limit: Int = 12,
+                refresh: Boolean = false): NdlbOutcome<NdlbRemixes> {
         val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
         val url = "$base/remixes?title=" + java.net.URLEncoder.encode(title.trim(), "UTF-8") +
-            "&artist=" + java.net.URLEncoder.encode(artist.trim(), "UTF-8") + "&limit=$limit"
+            "&artist=" + java.net.URLEncoder.encode(artist.trim(), "UTF-8") + "&limit=$limit" +
+            if (refresh) "&refresh=1" else ""   // the reload glyph: fresh seven-source fan-out
         val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
         return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbRemixes::class.java)
     }

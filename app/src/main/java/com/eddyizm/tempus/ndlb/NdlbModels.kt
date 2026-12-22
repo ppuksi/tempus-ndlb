@@ -222,6 +222,11 @@ data class NdlbRemixes(
     val artist: String? = null,
     val items: List<NdlbRemixItem>? = null,
     val count: Int? = null,
+    /** true while the bridge is still fanning its sources out: an empty list is NOT "no remixes". */
+    val pending: Boolean? = null,
+    val cached: Boolean? = null,
+    /** per-source row counts (itunes / deezer / musicbrainz / mixlane / soundcloud / beatport / discogs) */
+    val sources: Map<String, Int>? = null,
 )
 
 /** `GET /mixes?q=` — full-length sets (mixlane, Mixcloud, podcast RSS, Apple Podcasts,

@@ -83,6 +83,28 @@ public final class NdlbDiscoverFragment extends Fragment {
     private NdlbPreviewer previewer;
     private NdlbArtistHit lastArtist;
 
+    /** The DJ Sets search box's text (a track-menu deep link prefills it, renderDjSets shows it). */
+    private String mixQuery = "";
+
+    /**
+     * The track menu's "DJ sets" / "Gigs" rows land here (NdlbDeepLink): the query is this
+     * track's first artist name and the page that owns the search box applies it.
+     */
+    private final NdlbDeepLink.Sink deepLinkSink = (which, query) -> applyDeepLink(which, query);
+
+    private void applyDeepLink(String which, String query) {
+        if (destroyed) return;
+        String q = query == null ? "" : query.trim();
+        if (NdlbDeepLink.PAGE_DJSETS.equals(which)) {
+            mixQuery = q;
+            openPage("djsets");
+            if (!q.isEmpty()) djSetSearch(q);
+        } else if (NdlbDeepLink.PAGE_GIGS.equals(which)) {
+            gigsQuery = q;
+            openPage("gigs");
+        }
+    }
+
     /**
      * Where NdlbFetches sends the landed / failed / slow lines while this screen is alive: one
      * process-wide registry drives every row, and the notice is the screen's own (tappable) toast.
@@ -375,6 +397,7 @@ public final class NdlbDiscoverFragment extends Fragment {
         };
         requireActivity().getOnBackPressedDispatcher().addCallback(getViewLifecycleOwner(), backCb);
         NdlbFetches.setNotice(fetchNotice);
+        NdlbDeepLink.attach(deepLinkSink);
         refreshChrome();
     }
 
@@ -383,6 +406,7 @@ public final class NdlbDiscoverFragment extends Fragment {
         destroyed = true;
         pageGen++;
         NdlbFetches.clearNotice(fetchNotice);
+        NdlbDeepLink.detach(deepLinkSink);
         NdlbApi.cancelPageReads();
         stopPreview();
         if (previewer != null) previewer.release();
@@ -2029,6 +2053,10 @@ public final class NdlbDiscoverFragment extends Fragment {
         final EditText box = new EditText(ctx);
         box.setHint(getString(R.string.ndlb_djsets_hint));
         box.setSingleLine(true);
+        if (!TextUtils.isEmpty(mixQuery)) {
+            box.setText(mixQuery);
+            box.setSelection(box.getText().length());
+        }
         box.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         box.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         searchRow.addView(box);
@@ -2327,6 +2355,7 @@ public final class NdlbDiscoverFragment extends Fragment {
 
     private void djSetSearch(final String q) {
         if (TextUtils.isEmpty(q)) return;
+        mixQuery = q;   // the box remembers it; a track-menu deep link prefills from here
         stopPreview();
         clear();
         page = "djsets";
