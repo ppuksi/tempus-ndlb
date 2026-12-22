@@ -3,8 +3,11 @@ package com.eddyizm.tempus.ndlb;
 import android.content.Context;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.widget.TextView;
+
+import androidx.annotation.Nullable;
 
 import com.eddyizm.tempus.R;
 
@@ -124,12 +127,45 @@ public final class NdlbActions {
         return d;
     }
 
-    /** In flight: the download icon stays, a "…" beside it, dimmed. */
+    /** In flight, no word yet (the POST has not answered): the icon + "…", dimmed. */
     public static void fetching(Context ctx, TextView act) {
+        fetching(ctx, act, null);
+    }
+
+    /**
+     * In flight: the download icon stays and the LANE'S OWN STATUS WORD sits beside it — queued /
+     * searching / downloading — dimmed. One renderer for every screen that shows a row for the
+     * track (NdlbFetches drives it), so the same job reads the same on the charts, the artist page
+     * and the Remixes dialog, and coming back to a screen shows the live state, not a fresh button.
+     */
+    public static void fetching(Context ctx, TextView act, @Nullable String status) {
         act.setTag("action");
         act.setEnabled(false);
         act.setAlpha(0.5f);
-        act.setText("…");
+        act.setTextSize(12f);
+        act.setMaxLines(1);
+        act.setEllipsize(TextUtils.TruncateAt.END);
+        String label = fetchLabel(ctx, status);
+        act.setCompoundDrawablesWithIntrinsicBounds(null, null, null, null);
+        act.setCompoundDrawables(glyph(ctx, R.drawable.ic_download, 18, NEUTRAL_INK), null, null, null);
+        act.setText(label);
+        act.setContentDescription(label);
+    }
+
+    /** "queued" -> "Queued…"; the lane's own word, so the row says what is really happening. */
+    public static String fetchLabel(Context ctx, @Nullable String status) {
+        if (status == null || status.isEmpty()) return ctx.getString(R.string.ndlb_state_fetching);
+        switch (status) {
+            case "queued":
+                return ctx.getString(R.string.ndlb_state_queued);
+            case "searching":
+                return ctx.getString(R.string.ndlb_state_searching);
+            case "downloading":
+                return ctx.getString(R.string.ndlb_state_downloading);
+            default:
+                return status.substring(0, 1).toUpperCase(java.util.Locale.US)
+                        + status.substring(1) + "…";
+        }
     }
 
     /** Back to the download icon (fetch failed, timed out or the job vanished). */

@@ -89,7 +89,24 @@ public final class NdlbSection {
     /** Last /missing answer + whether albums were requested, so a retry can re-run loadExtras. */
     private NdlbMissing lastData;
     private boolean lastIncludeAlbums;
-    private static final int POLL_MAX = 120;   // 120 x 2.5 s = 5 min: one Fetch took 90 s on the emulator, a slower Soulseek search outlasts 100 s
+
+    /** Where NdlbFetches sends the landed / failed / slow lines while this section is alive. */
+    private final NdlbFetches.Notice fetchNotice = new NdlbFetches.Notice() {
+        @Override
+        public void landed(NdlbTrackJob job, String artist, String title) {
+            toast(context.getString(R.string.ndlb_fetched_as, landedName(job, title)));
+        }
+
+        @Override
+        public void failed(String reason) {
+            toast(context.getString(R.string.ndlb_request_failed, reason));
+        }
+
+        @Override
+        public void slow() {
+            toast(context.getString(R.string.ndlb_fetch_slow));
+        }
+    };
 
     private static final class CacheEntry {
         final long at;
@@ -111,12 +128,14 @@ public final class NdlbSection {
         this.rowsLayout = rowsLayout;
         this.hintView = hintView;
         this.grabAllView = grabAllView;
+        NdlbFetches.setNotice(fetchNotice);
     }
 
     /** Call from the fragment's onDestroyView: late replies are dropped instead of touching views. */
     public void detach() {
         destroyed = true;
         pageGen++;
+        NdlbFetches.clearNotice(fetchNotice);
         NdlbApi.cancelPageReads();
         previewer.release();
     }
@@ -803,6 +822,8 @@ public final class NdlbSection {
             NdlbActions.goldPlay(context, action);
             action.setOnClickListener(v -> playSong(song));
             title.setOnClickListener(v -> playSong(song));
+        } else if (attachFetch(song, action, title)) {
+            // in flight: the row shows the lane's live status (NdlbFetches)
         } else if (canRequest()) {
             NdlbActions.dlIcon(context, action);
             action.setOnClickListener(v -> fetchSong(song, action, title));
@@ -815,87 +836,64 @@ public final class NdlbSection {
         return row;
     }
 
-    /** POST /track -> (202 + job id) poll GET /track/<id> to a terminal state. */
+    /**
+     * Paint the row with the live state of an in-flight fetch for this song and subscribe it to
+     * the process-wide registry (NdlbFetches). Returns false when nothing is in flight, so the
+     * row draws its normal download icon.
+     */
+    private boolean attachFetch(final NdlbTopSong song, final TextView action,
+                                @Nullable final TextView titleView) {
+        final String title = song.getTitle() == null ? "" : song.getTitle();
+        NdlbFetches.RowWatch w = new NdlbFetches.RowWatch() {
+            @Override
+            public void status(@Nullable String status) {
+                NdlbActions.fetching(context, action, status);
+            }
+
+            @Override
+            public void landed(NdlbTrackJob job) {
+                markRowPlayable(song, action, titleView);
+            }
+
+            @Override
+            public void failed(@Nullable String reason) {
+                action.setEnabled(true);
+                NdlbActions.resetDl(context, action);
+                action.setOnClickListener(v -> fetchSong(song, action, titleView));
+            }
+        };
+        return NdlbFetches.attach(context, action, artistNameOf(), title, w);
+    }
+
+    /**
+     * POST /track -> the shared registry polls GET /track/<id> to a terminal state and keeps the
+     * job alive across re-renders and screens. The prefs are keyed by the section's owner key,
+     * the request by the artist name the lane knows.
+     */
     private void fetchSong(final NdlbTopSong song, final TextView action,
                            @Nullable final TextView titleView) {
         final String title = song.getTitle();
         if (TextUtils.isEmpty(title)) return;
-        NdlbActions.fetching(context, action);
-        final int gen = pageGen;
-        EXECUTOR.execute(() -> {
-            // the fourth Fetch site (cassandra, .22 audit): top songs on the artist page carry
-            // durationMs too, and without it a variant request can land as the plain original
-            final double wantSec = song.getDurationMs() == null || song.getDurationMs() <= 0
-                    ? 0.0 : song.getDurationMs() / 1000.0;
-            final NdlbOutcome<NdlbTrackJob> outcome =
-                    NdlbApi.INSTANCE.track(context, artistNameOf(), title, wantSec);
-            onPage(gen, () -> {
-                if (destroyed) return;
-                NdlbTrackJob job = okValue(outcome);
-                if (job != null && (job.getAlready() != null && job.getAlready()
-                        || "done".equals(job.getStatus()))) {
-                    markRowPlayable(song, action, titleView);
-                    return;
-                }
-                if (job != null && job.getId() != null && !job.isTerminal()) {
-                    pollJob(job.getId(), song, action, titleView, 0);
-                    return;
-                }
-                action.setEnabled(true);
-                NdlbActions.resetDl(context, action);
-                toast(context.getString(R.string.ndlb_request_failed, NdlbUi.describe(outcome)));
-            });
-        });
-    }
-
-    private void pollJob(final String jobId, final NdlbTopSong song, final TextView action,
-                         @Nullable final TextView titleView, final int attempt) {
-        if (destroyed || attempt >= POLL_MAX) {
-            if (!destroyed) {
-                action.setEnabled(true);
-                NdlbActions.resetDl(context, action);
-                // The POST succeeded: the job is still running server-side, so do not claim the
-                // download failed just because the poll ran out.
-                toast(context.getString(R.string.ndlb_fetch_slow));
-            }
+        // A row with no artist name cannot be handed to the lane at all: say why instead of
+        // drawing a button that does nothing.
+        if (TextUtils.isEmpty(artistNameOf())) {
+            toast(context.getString(R.string.ndlb_request_failed, "artist name unknown"));
             return;
         }
-        // A poll belongs to a job, not to a page generation: a render() while the Fetch runs
-        // (a Request on another row) must not forget the job — it still lands and still marks
-        // the prefs (cassandra D3).
-        MAIN.postDelayed(() -> EXECUTOR.execute(() -> {
-            final NdlbOutcome<NdlbTrackJob> jobOutcome = NdlbApi.INSTANCE.trackJob(context, jobId);
-            final NdlbTrackJob job = okValue(jobOutcome);
-            MAIN.post(() -> {
-                if (destroyed) return;
-                if (job == null) {
-                    // A vanished job (404 "no such job", live-probed by cassandra) must not spin the
-                    // button for two minutes: it is terminal, reset now.
-                    if (NdlbOutcome.isNotFound(jobOutcome)) {
-                        action.setEnabled(true);
-                        NdlbActions.resetDl(context, action);
-                        toast(context.getString(R.string.ndlb_request_failed, "job gone"));
-                        return;
-                    }
-                    pollJob(jobId, song, action, titleView, attempt + 1);
-                    return;
-                }
-                String st = job.getStatus() == null ? "" : job.getStatus();
-                if ("done".equals(st)) {
-                    markRowPlayable(song, action, titleView);
-                } else if (job.isTerminal()) {
-                    action.setEnabled(true);
-                    NdlbActions.resetDl(context, action);
-                    toast(context.getString(R.string.ndlb_request_failed,
-                            job.getError() != null ? job.getError() : st));
-                } else {
-                    // glyph-only, like every other fetch site (audit M2: the status word grew a
-                    // text label on top of the download icon)
-                    NdlbActions.fetching(context, action);
-                    pollJob(jobId, song, action, titleView, attempt + 1);
-                }
-            });
-        }), 2500);
+        // the fourth Fetch site (cassandra, .22 audit): top songs on the artist page carry
+        // durationMs too, and without it a variant request can land as the plain original
+        final double wantSec = song.getDurationMs() == null || song.getDurationMs() <= 0
+                ? 0.0 : song.getDurationMs() / 1000.0;
+        NdlbFetches.start(context, artistNameOf(), title, wantSec, ownerKey(), title);
+        attachFetch(song, action, titleView);
+    }
+
+    /** The landed file's basename as the lane reported it (a wrong variant must be visible). */
+    private static String landedName(@Nullable NdlbTrackJob job, String fallback) {
+        if (job == null || TextUtils.isEmpty(job.getPath())) return fallback;
+        String p = job.getPath();
+        int i = p.lastIndexOf('/');
+        return i >= 0 ? p.substring(i + 1) : p;
     }
 
     private String artistNameOf() {
