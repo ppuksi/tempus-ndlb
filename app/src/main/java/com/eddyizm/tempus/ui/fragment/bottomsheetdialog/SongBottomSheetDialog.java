@@ -25,6 +25,10 @@ import androidx.navigation.fragment.NavHostFragment;
 import com.eddyizm.tempus.R;
 import com.eddyizm.tempus.glide.CustomGlideRequest;
 import com.eddyizm.tempus.model.Download;
+import com.eddyizm.tempus.ndlb.NdlbDeepLink;
+import com.eddyizm.tempus.ndlb.NdlbRemixDialog;
+import com.eddyizm.tempus.ndlb.NdlbSettings;
+import com.eddyizm.tempus.ndlb.NdlbText;
 import com.eddyizm.tempus.repository.PlaylistRepository;
 import com.eddyizm.tempus.service.MediaManager;
 import com.eddyizm.tempus.service.MediaService;
@@ -358,6 +362,69 @@ public class SongBottomSheetDialog extends BottomSheetDialogFragment implements 
         }));
 
         share.setVisibility(Preferences.isSharingEnabled() ? View.VISIBLE : View.GONE);
+
+        initNdlbRows(view);
+    }
+
+    /**
+     * The fork's three rows in the track menu (owner, 2026-12-22): "Remixes" at the top, and
+     * "DJ sets" / "Gigs" at the bottom. They only exist when the bridge is configured — a row
+     * that cannot do anything is worse than no row, and with no bridge the menu is upstream's.
+     * The two Discover rows search for this track's FIRST artist (the credit line can carry a
+     * whole list: "A; B; C" / "A • B • C").
+     *
+     * Each row is an icon row like upstream's (BottomSheetIconRow: icon + label since v4.35.0), so
+     * the ids point at the ROW container, not a bare TextView.
+     */
+    private void initNdlbRows(View view) {
+        final View remixes = view.findViewById(R.id.ndlb_remixes_row);
+        final View djSets = view.findViewById(R.id.ndlb_djsets_row);
+        final View gigs = view.findViewById(R.id.ndlb_gigs_row);
+        if (remixes == null && djSets == null && gigs == null) return;
+
+        Context app = requireContext().getApplicationContext();
+        boolean bridge = NdlbSettings.INSTANCE.isConfigured(app);
+        final String artist = song.getArtist() == null ? "" : song.getArtist();
+        final String title = song.getTitle() == null ? "" : song.getTitle();
+        final String credit = NdlbText.firstArtist(artist);
+
+        if (remixes != null && bridge && !title.isEmpty()) {
+            remixes.setVisibility(View.VISIBLE);
+            remixes.setOnClickListener(v -> {
+                Context ctx = requireContext();
+                dismissBottomSheet();
+                NdlbRemixDialog.show(ctx, artist, title);
+            });
+        }
+        if (djSets != null && bridge && !credit.isEmpty()) {
+            djSets.setVisibility(View.VISIBLE);
+            djSets.setOnClickListener(v -> openDiscover(NdlbDeepLink.PAGE_DJSETS, credit));
+        }
+        if (gigs != null && bridge && NdlbSettings.INSTANCE.gigsUrl(app) != null
+                && !credit.isEmpty()) {
+            gigs.setVisibility(View.VISIBLE);
+            gigs.setOnClickListener(v -> openDiscover(NdlbDeepLink.PAGE_GIGS, credit));
+        }
+    }
+
+    /**
+     * Hand the query to the Discover tab's own page and close the sheet. When the Discover tab is
+     * the screen underneath (it registered a sink) the page opens itself; otherwise the tab is
+     * opened after the sheet's own back-stack pop has landed, so the pop cannot take Discover
+     * with it.
+     */
+    private void openDiscover(final String page, final String query) {
+        final MainActivity activity = (MainActivity) getActivity();
+        boolean handled = NdlbDeepLink.request(page, query);
+        dismissBottomSheet();
+        if (handled || activity == null || activity.navController == null) return;
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+            androidx.navigation.NavController nc = activity.navController;
+            if (nc == null || nc.getCurrentDestination() == null) return;
+            android.util.Log.i(TAG, "ndlb: opening Discover for " + page + " / " + query);
+            nc.navigate(R.id.ndlbDiscoverFragment, null,
+                    new androidx.navigation.NavOptions.Builder().setLaunchSingleTop(true).build());
+        }, 250);
     }
 
     @Override

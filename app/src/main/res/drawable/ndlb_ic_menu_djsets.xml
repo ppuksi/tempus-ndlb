@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ndlb: track menu row icon — "DJ sets" (queue with a note) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp"
+    android:height="20dp"
+    android:viewportWidth="960"
+    android:viewportHeight="960">
+    <path
+        android:fillColor="@color/titleTextColor"
+        android:pathData="M120,240L120,160L680,160L680,240L120,240ZM120,400L120,320L680,320L680,400L120,400ZM120,560L120,480L680,480L680,560L120,560ZM680,840Q614,840 567,793Q520,746 520,680Q520,614 567,567Q614,520 680,520Q746,520 793,567Q840,614 840,680Q840,746 793,793Q746,840 680,840ZM120,720L120,640L440,640Q440,662 442,682Q444,702 452,720L120,720Z" />
+</vector>

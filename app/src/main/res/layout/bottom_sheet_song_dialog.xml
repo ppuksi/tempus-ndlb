@@ -76,6 +76,13 @@
         android:paddingStart="20dp"
         android:paddingEnd="12dp" />
 
+    <!-- The option list scrolls: the fork adds three rows (Remixes, DJ sets, Gigs) and the menu
+         does not fit a phone screen — the last one (Gigs) used to sit under the navigation bar
+         with no way to reach it (owner's screenshot, 2026-12-22). -->
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
     <LinearLayout
         android:id="@+id/option_linear_layout"
         android:layout_width="match_parent"
@@ -85,6 +92,23 @@
         android:paddingBottom="12dp"
         app:layout_constraintLeft_toLeftOf="parent"
         app:layout_constraintRight_toRightOf="parent">
+
+        <!-- ndlb: the fork's remix lookup for this track (owner, 2026-12-22: "Remixes on top") -->
+        <LinearLayout
+            android:id="@+id/ndlb_remixes_row"
+            style="@style/BottomSheetIconRow"
+            android:visibility="gone">
+
+            <ImageView
+                style="@style/BottomSheetIconRowIcon"
+                android:src="@drawable/ndlb_ic_menu_remixes" />
+
+            <TextView
+                style="@style/LabelMedium"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/ndlb_menu_remixes" />
+        </LinearLayout>
 
         <LinearLayout
             android:id="@+id/instant_mix_row"
@@ -255,5 +279,39 @@
                 android:layout_height="wrap_content"
                 android:text="@string/album_bottom_sheet_share" />
         </LinearLayout>
+
+        <!-- ndlb: the two Discover searches for this track's first artist (bottom of the menu) -->
+        <LinearLayout
+            android:id="@+id/ndlb_djsets_row"
+            style="@style/BottomSheetIconRow"
+            android:visibility="gone">
+
+            <ImageView
+                style="@style/BottomSheetIconRowIcon"
+                android:src="@drawable/ndlb_ic_menu_djsets" />
+
+            <TextView
+                style="@style/LabelMedium"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/ndlb_menu_djsets" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/ndlb_gigs_row"
+            style="@style/BottomSheetIconRow"
+            android:visibility="gone">
+
+            <ImageView
+                style="@style/BottomSheetIconRowIcon"
+                android:src="@drawable/ndlb_ic_menu_gigs" />
+
+            <TextView
+                style="@style/LabelMedium"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/ndlb_menu_gigs" />
+        </LinearLayout>
     </LinearLayout>
+    </ScrollView>
 </LinearLayout>

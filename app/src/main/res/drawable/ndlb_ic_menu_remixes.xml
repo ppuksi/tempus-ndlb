@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ndlb: track menu row icon — "Remixes" (shuffle glyph, the fork's own; upstream's menu rows
+     all carry an icon since v4.35.0, so the fork's three rows carry one too) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp"
+    android:height="20dp"
+    android:viewportWidth="960"
+    android:viewportHeight="960">
+    <path
+        android:fillColor="@color/titleTextColor"
+        android:pathData="M560,760L560,680L652,680L551.27,579.27L607.27,523.27L708,624.55L708,532L788,532L788,760L560,760ZM607.27,436.73L551.27,380.73L652,280L560,280L560,200L788,200L788,428L708,428L708,335.45L607.27,436.73ZM200,760L200,680L433,680L633,280L788,280L788,360L678,360L478,760L200,760ZM200,360L200,280L478,280L528.4,380.8L470,468.1L433,360L200,360Z" />
+</vector>
