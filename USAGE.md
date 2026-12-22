@@ -47,6 +47,13 @@
     - [Artists and Instant Mix](#artists-and-instant-mix)
     - [A-Z and search](#a-z-and-search)
     - [Shortcuts](#shortcuts)
+- [The ndlb tabs (this fork)](#the-ndlb-tabs-this-fork)
+    - [Discover](#discover)
+    - [Top Lists, DJ Sets, Gigs & Festivals](#top-lists-dj-sets-gigs--festivals)
+    - [Fetching a track](#fetching-a-track)
+    - [The 3-dot track menu](#the-3-dot-track-menu)
+    - [Remixes](#remixes)
+    - [Settings -> Music requests & Discover](#settings---music-requests--discover)
 - [Known Issues](#known-issues)
     - [Airsonic Distorted Playback](#airsonic-distorted-playback)
     - [Support](#support)
@@ -644,6 +651,62 @@ Shortcuts are displayed only if the function is selected from root level:
 - On starred albums page: jump to albums
 - On artists page: jump to starred artists
 - On starred artists page: jump to artists
+
+[Back to top](#table-of-contents)
+
+## The ndlb tabs (this fork)
+
+This fork adds a Discover tab host on top of the `ndlb` bridge (`navidrome-lidarr-bridge`). The
+tabs only appear once a bridge URL is set in the settings; without one the app behaves like
+upstream Tempus.
+
+### Discover
+
+The landing page, top to bottom:
+
+- **"More like <artist>"** — a similar-songs rail built from the artist that is playing right now.
+  Every row can be previewed, fetched, or played once it is in the library; the artist line opens
+  that artist. The grey refresh glyph in the header forces a fresh fan-out.
+- **The charts** (two genre top-5s) with **See all** to open the full chart in Top Lists.
+- **The rails**: DJ sets, New & fresh, and the gigs rail (when a gigs service URL is set).
+
+The whole landing is kept in memory for five minutes and repainted from there, and a background
+warm-up refreshes it (plus the similar rail for the playing artist, the remixes of the playing
+track and the playing artist's page) five seconds after a track settles. Fast track changes cancel
+that warm-up, so skipping through a queue does nothing in the background.
+
+### Top Lists, DJ Sets, Gigs & Festivals
+
+- **Top Lists** — monthly charts with the in-library rows already marked as owned.
+- **DJ Sets** — DJ-set search for artists you own, with several engines and a "mixed bag" mode.
+- **Gigs & Festivals** — events near the configured location from the optional gigs service.
+
+### Fetching a track
+
+A grey download glyph starts a fetch through the bridge's single-track lane. The row then shows
+the lane's live status word ("Queued…", "Fetching…") until the track lands, at which point the
+golden play button replaces it. The same status shows on every screen for that track, not only on
+the row where the fetch was started. A grey play glyph plays the 30-second preview, where the
+bridge has one.
+
+### The 3-dot track menu
+
+Every row that shows the golden play also carries the app's 3-dot track menu (the one the player
+opens), with three fork rows on top: **Remixes**, **DJ sets** and **Gigs**. DJ sets and Gigs open
+the matching tab with the track's first artist searched.
+
+### Remixes
+
+The Remixes row (and the small badge in the player) opens a dialog that asks the bridge for the
+track's remix variants across several sources. Its header carries a reload glyph that forces a
+fresh fan-out; while the bridge is still searching it says so and keeps re-asking.
+
+### Settings -> Music requests & Discover
+
+One row in Tempus Settings opens the fork's own page: the bridge URL and token (with a **Test
+connection** row), the gigs service URL and location, the DJ-set source and mixed-bag size, the
+weekly-shows follow list, **Clear fetched markers**, and an **About** row naming the running fork
+build.
 
 [Back to top](#table-of-contents)
 

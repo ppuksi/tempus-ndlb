@@ -4,9 +4,9 @@ Fork of [eddyizm/tempus](https://github.com/eddyizm/tempus) (Android Subsonic/Op
 with the ndlb tabs added on top of the bridge: Discover, Top Lists, DJ Sets, Gigs & Festivals.
 
 - Upstream base: `v4.34.0`
-- Branch: `ndlb` (50 commits, 35 files, +8,417 lines for the source change, `ndlb-tempus.patch`,
-  i.e. `git diff v4.34.0..4fca637c`; the docs commit on top adds this README, FORK-NOTES,
-  `FORK-CHANGELOG.md`, `docs/screenshots/` and the patch file itself)
+- Branch: `ndlb` (73 commits, 50 files, +11,142/−156 for the source change; `ndlb-tempus.patch`
+  is `git diff v4.34.0..HEAD`, 11,829 lines over 50 file headers, the patch file itself and
+  `docs/screenshots/` excluded)
 - Licence: GPL-3.0 (upstream's licence, kept)
 
 ## What this fork adds
@@ -15,7 +15,7 @@ A Discover tab host at the top level with four tabs:
 
 | tab | what it does |
 |---|---|
-| **Discover** | similar artists and albums, top songs, artist catalogue, missing albums, album detail, artist image, request album / discography / artist |
+| **Discover** | a **"More like <artist>" rail** built from the artist that is playing, similar artists and albums, top songs, artist catalogue, missing albums, album detail, artist image, request album / discography / artist |
 | **Top Lists** | monthly charts (in-library vs not owned) |
 | **DJ Sets** | DJ-set search and fetch for artists you own, with in-library detection |
 | **Gigs & Festivals** | gigs and festivals from the optional `gigs` service |
@@ -25,14 +25,25 @@ single-track lane hooked to the bridge's `POST /track`.
 
 Row actions are glyphs, not words: a small grey download icon for a fetch, the round golden play
 button once a track is in the library, and a grey play/pause glyph for the 30-second preview.
-Downloads' "Latest tracks" lists the actual tracks the bridge reports as newly added.
+Every row that shows the golden play also carries the app's **3-dot track menu** (the same one the
+player opens), with the fork's Remixes / DJ sets / Gigs rows on top. A fetch that is in flight
+shows the lane's own status word ("Queued…", "Fetching…") on every screen, not just on the row
+that started it. Downloads' "Latest tracks" lists the actual tracks the bridge reports as newly
+added.
 
-The new code is the package `com.eddyizm.tempus.ndlb` (thirteen files, about 6,200 lines):
+The Discover landing and the artist page **paint from memory**: their payloads are kept in a
+short-lived in-memory cache and a background warm-up refreshes them five seconds after the playing
+track settles (a fast track change cancels it), so opening the tab or the playing artist's page
+takes no read at all.
+
+The new code is the package `com.eddyizm.tempus.ndlb` (twenty files, about 9,180 lines):
 `NdlbDiscoverFragment.java`, `NdlbSection.java`, `NdlbDownloads.java`, `NdlbPlay.java`,
-`NdlbRemixDialog.java`, `NdlbActions.java`, `NdlbPreviewer.java`, `NdlbApi.kt`, `NdlbModels.kt`,
-`NdlbSettings.kt`, `NdlbText.kt`, `NdlbSettingsActivity.kt`, `NdlbSettingsFragment.kt`.
-Small upstream edits wire the fragment, the layout sector, the strings, the settings entry and
-the settings activity. Five unit test files (48 tests) sit under
+`NdlbRemixDialog.java`, `NdlbActions.java`, `NdlbPreviewer.java`, `NdlbFetches.java`,
+`NdlbNowPlaying.java`, `NdlbPrefetch.java`, `NdlbLandingCache.java`, `NdlbArtistCache.java`,
+`NdlbDeepLink.java`, `NdlbImages.java`, `NdlbApi.kt`, `NdlbModels.kt`, `NdlbSettings.kt`,
+`NdlbText.kt`, `NdlbSettingsActivity.kt`, `NdlbSettingsFragment.kt`.
+Small upstream edits wire the fragment, the layout sector, the strings, the settings entry, the
+track menu and the settings activity. Five unit test files (49 tests) sit under
 `app/src/test/java/com/eddyizm/tempus/ndlb/`.
 
 ## Screenshots
@@ -65,11 +76,15 @@ page:
 | `ndlb_base_url` | the bridge base URL, e.g. `http://your-bridge:8687` |
 | `ndlb_token` | the `BRIDGE_TOKEN` value, sent as `X-NDLB-Token` |
 | `ndlb_gigs_url` | the optional gigs service base URL (empty = the Gigs tab hides) |
+| `ndlb_gigs_locations` | the location the Gigs rail and the Gigs tab filter on (blank = the service's home) |
 | `ndlb_mix_source` | default DJ-set search source (YouTube / Mixcloud / … / Mixed bag) |
 | `ndlb_mix_persource` | rows per engine for the mixed bag (0 = bridge default) |
+| `ndlb_shows_follow` | the weekly-shows follow list |
+| `ndlb_clear_fetched` | drops the local "already fetched" markers (the library keeps the tracks) |
 
-The same page has a **Test connection** row (`GET /status` on the bridge) and shows which mixed-bag
-engines are ticked on the DJ Sets page.
+The same page has a **Test connection** row (`GET /status` on the bridge), an **About** row that
+names the running fork build, and a line showing which mixed-bag engines are ticked on the DJ
+Sets page.
 
 Without `ndlb_base_url` the Discover tabs hide themselves and the app behaves like upstream
 Tempus.
@@ -81,7 +96,7 @@ wrapper (9.8.0) fetches itself. Upstream flavors apply unchanged.
 
 ```bash
 ./gradlew assembleTempusDebug          # flavor names come from upstream's app/build.gradle
-./gradlew :app:testTempusDebugUnitTest --tests "com.eddyizm.tempus.ndlb.*"   # 48 unit tests
+./gradlew :app:testTempusDebugUnitTest --tests "com.eddyizm.tempus.ndlb.*"   # 49 unit tests
 ```
 
 Installable builds are attached to the Releases of this repo (debug-signed, like upstream's
@@ -89,10 +104,10 @@ prerelease builds).
 
 ## Versioning and changelog
 
-- `versionName` is the upstream base plus the fork suffix: **`4.34.0-ndlb.52`** = upstream v4.34.0,
-  fork build 52. `versionCode` stays upstream's, so a fork build installs over the same upstream
+- `versionName` is the upstream base plus the fork suffix: **`4.34.0-ndlb.69`** = upstream v4.34.0,
+  fork build 69. `versionCode` stays upstream's, so a fork build installs over the same upstream
   build and back.
-- Every public cut is a tag/release `ndlb.N` (e.g. `ndlb.52`) carrying its APK; the release notes
+- Every public cut is a tag/release `ndlb.N` (e.g. `ndlb.69`) carrying its APK; the release notes
   name the APK, its sha256 and the test count.
 - **`FORK-CHANGELOG.md`** lists what each fork build changed. Upstream's `CHANGELOG.md` is
   untouched and still describes upstream's own releases.
