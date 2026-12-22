@@ -426,26 +426,51 @@ public final class NdlbSection {
     @Nullable
     private String resolveMbidByName(String name) {
         if (TextUtils.isEmpty(name)) return null;
+        // the playing artist's page was warmed with this resolve (NdlbPrefetch → NdlbArtistCache)
+        String cached = NdlbArtistCache.mbid(name);
+        if (cached != null && !cached.isEmpty()) return cached;
         try {
             NdlbSearchResult r = okValue(NdlbApi.INSTANCE.searchArtists(context, name, 5));
             if (r == null) return null;
             NdlbArtistHit hit = NdlbText.exactArtist(r.getArtists(), name);
-            return hit == null ? null : hit.getMbid();
+            if (hit == null) return null;
+            NdlbArtistCache.putMbid(name, hit.getMbid());
+            return hit.getMbid();
         } catch (Exception e) {
             Log.w(TAG, "resolveMbidByName failed: " + e.getClass().getSimpleName());
             return null;
         }
     }
 
+    /**
+     * Seed the in-memory cache from the background warm-up (NdlbPrefetch): the next open of this
+     * artist's page renders the missing albums synchronously, before any read.
+     */
+    public static void seedCache(String artistId, NdlbMissing data) {
+        if (TextUtils.isEmpty(artistId) || data == null) return;
+        CACHE.put(artistId, new CacheEntry(System.currentTimeMillis(), data));
+    }
+
     private void fetchExtras(final String mbid, final String name, final boolean includeAlbums) {
         final int gen = pageGen;
         EXECUTOR.execute(() -> {
-            final NdlbTopSongs top = okValue(NdlbApi.INSTANCE.topSongs(context, mbid, name, 10));
+            // The playing artist's page was warmed five seconds after the track settled
+            // (NdlbPrefetch → NdlbArtistCache): use that answer instead of asking again.
+            NdlbOutcome<NdlbTopSongs> topOutcome = NdlbArtistCache.topSongs(mbid, 10);
+            if (topOutcome == null) {
+                topOutcome = NdlbApi.INSTANCE.topSongs(context, mbid, name, 10);
+                NdlbArtistCache.putTopSongs(mbid, 10, topOutcome);
+            }
+            final NdlbTopSongs top = okValue(topOutcome);
             if (gen != pageGen) return;   // cancelled by a re-render: do not fire the next read
             final boolean wantAlbums = includeAlbums;
             final boolean haveMbid = !mbid.isEmpty();
             NdlbOutcome<NdlbArtistInfo> infoOutcome =
-                    (wantAlbums && haveMbid) ? NdlbApi.INSTANCE.artistInfo(context, mbid) : null;
+                    (wantAlbums && haveMbid) ? NdlbArtistCache.info(mbid) : null;
+            if (wantAlbums && haveMbid && infoOutcome == null) {
+                infoOutcome = NdlbApi.INSTANCE.artistInfo(context, mbid);
+                NdlbArtistCache.putInfo(mbid, infoOutcome);
+            }
             NdlbArtistInfo info = okValue(infoOutcome);
             // MusicBrainz answers 200 with discographyError=true and a partial (or empty) list when
             // it is struggling. That answer is CACHED by the bridge, so a plain retry re-reads the
@@ -461,6 +486,7 @@ public final class NdlbSection {
                 NdlbArtistInfo again = okValue(infoOutcome);
                 if (again != null) info = again;
             }
+            if (haveMbid && infoOutcome != null) NdlbArtistCache.putInfo(mbid, infoOutcome);
             final NdlbArtistInfo infoFinal = info;
             onPage(gen, () -> {
                 if (destroyed) return;

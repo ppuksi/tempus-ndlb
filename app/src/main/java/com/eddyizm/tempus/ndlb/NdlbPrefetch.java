@@ -115,6 +115,40 @@ public final class NdlbPrefetch {
                 if (superseded(mine)) return;
                 NdlbApi.INSTANCE.remixes(app, title, credit, 12, false);
             }
+
+            // 4. the artist page of the artist that is playing (owner, 2026-12-22: only this one):
+            //    the name -> MusicBrainz id resolve, the discography, the top songs (both limits the
+            //    two screens ask for) and the library missing-albums answer, so "Go to artist" and
+            //    the Discover artist page open from NdlbArtistCache / the seeded section cache.
+            if (!TextUtils.isEmpty(credit)) {
+                if (superseded(mine)) return;
+                String mbid = NdlbArtistCache.mbid(credit);
+                if (mbid == null) {
+                    NdlbSearchResult res = value(NdlbApi.INSTANCE.searchArtists(app, credit, 5));
+                    NdlbArtistHit hit = res == null ? null : NdlbText.exactArtist(res.getArtists(), credit);
+                    if (hit != null && !TextUtils.isEmpty(hit.getMbid())) {
+                        mbid = hit.getMbid();
+                        NdlbArtistCache.putMbid(credit, mbid);
+                    }
+                }
+                if (mbid != null && !TextUtils.isEmpty(mbid)) {
+                    if (superseded(mine)) return;
+                    NdlbArtistCache.putInfo(mbid, NdlbApi.INSTANCE.artistInfo(app, mbid, false));
+                    if (superseded(mine)) return;
+                    NdlbArtistCache.putTopSongs(mbid, 20,
+                            NdlbApi.INSTANCE.topSongs(app, mbid, credit, 20));
+                    if (superseded(mine)) return;
+                    NdlbArtistCache.putTopSongs(mbid, 10,
+                            NdlbApi.INSTANCE.topSongs(app, mbid, credit, 10));
+                }
+                if (!TextUtils.isEmpty(artistId)) {
+                    if (superseded(mine)) return;
+                    // the library artist page's missing-albums section (/missing?id=<nd artist id>):
+                    // seeding its cache makes that page render before any read
+                    NdlbMissing missing = value(NdlbApi.INSTANCE.missing(app, artistId, false));
+                    if (missing != null) NdlbSection.seedCache(artistId, missing);
+                }
+            }
         } catch (Throwable t) {
             Log.w(TAG, "warm-up failed: " + t);
         }

@@ -1287,26 +1287,41 @@ public final class NdlbDiscoverFragment extends Fragment {
         final boolean refreshNow = forceArtistRefresh;
         forceArtistRefresh = false;
         final int gen = pageGen;
-        EXECUTOR.execute(() -> {
-            // Cache-first on a normal open (the bridge holds the discography for days); only a tap
-            // on the partial/unavailable notice forces a refresh, because that cached answer is
-            // exactly what we are trying to replace (cassandra, .21 and .22 audits).
-            final NdlbOutcome<NdlbArtistInfo> artOut = NdlbApi.INSTANCE.artistInfo(ctx, mbid, refreshNow);
-            onPage(gen, () -> {
-                if (destroyed) return;
-                renderAlbums(mbid, name, artOut);
+        // Cache-first for the artist page of the artist that is playing: NdlbPrefetch warmed the
+        // discography and the top songs five seconds after the track settled (owner, 2026-12-22).
+        // The refresh flag (a tap on the partial/unavailable notice) always goes to the bridge.
+        final NdlbOutcome<NdlbArtistInfo> cachedArt = refreshNow ? null : NdlbArtistCache.info(mbid);
+        if (cachedArt != null) {
+            renderAlbums(mbid, name, cachedArt);
+        } else {
+            EXECUTOR.execute(() -> {
+                // Cache-first on a normal open (the bridge holds the discography for days); only a
+                // tap on the partial/unavailable notice forces a refresh, because that cached
+                // answer is exactly what we are trying to replace (cassandra, .21 and .22 audits).
+                final NdlbOutcome<NdlbArtistInfo> artOut = NdlbApi.INSTANCE.artistInfo(ctx, mbid, refreshNow);
+                if (artOut != null) NdlbArtistCache.putInfo(mbid, artOut);
+                onPage(gen, () -> {
+                    if (destroyed) return;
+                    renderAlbums(mbid, name, artOut);
+                });
             });
-        });
-        EXECUTOR.execute(() -> {
-            final NdlbOutcome<NdlbTopSongs> topOut = NdlbApi.INSTANCE.topSongs(ctx, mbid, name, 20);
-            onPage(gen, () -> {
-                if (destroyed) return;
-                if (ok(topOut) == null) {
-                    android.util.Log.w(TAG, "top songs failed: " + NdlbUi.describe(topOut));
-                }
-                renderSongs(name, topOut);
+        }
+        final NdlbOutcome<NdlbTopSongs> cachedTop = refreshNow ? null : NdlbArtistCache.topSongs(mbid, 20);
+        if (cachedTop != null) {
+            renderSongs(name, cachedTop);
+        } else {
+            EXECUTOR.execute(() -> {
+                final NdlbOutcome<NdlbTopSongs> topOut = NdlbApi.INSTANCE.topSongs(ctx, mbid, name, 20);
+                NdlbArtistCache.putTopSongs(mbid, 20, topOut);
+                onPage(gen, () -> {
+                    if (destroyed) return;
+                    if (ok(topOut) == null) {
+                        android.util.Log.w(TAG, "top songs failed: " + NdlbUi.describe(topOut));
+                    }
+                    renderSongs(name, topOut);
+                });
             });
-        });
+        }
         EXECUTOR.execute(() -> {
             // Library mixes: the sets already tagged in Navidrome (vera, 2026-12-19 — a mix is an
             // album under the DJ once ALBUMARTIST is the DJ and the genre says DJ Mix).
