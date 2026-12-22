@@ -164,6 +164,9 @@ public class MainActivity extends BaseActivity {
         isLandscape = (getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE);
 
         init();
+        // Warm the Discover landing + the "More like …" rail in the background from the last
+        // playing artist, so the tab paints from memory on the first visit.
+        com.eddyizm.tempus.ndlb.NdlbPrefetch.onAppStart(this);
         setupLoginRedirection(savedInstanceState != null);
         toggleNavigationDrawerLockOnOrientationChange();
         checkConnectionType();

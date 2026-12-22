@@ -347,6 +347,8 @@ data class NdlbReleaseGroup(
     val owned: Boolean? = null,
     val albumId: String? = null,
     val partial: Boolean? = null,
+    /** The bridge is still warming a cold MusicBrainz answer: `{partial:true, pending:true}`. */
+    val pending: Boolean? = null,
 )
 
 /** `GET /status` — the bridge's own health line (settings page's "Test connection"). */

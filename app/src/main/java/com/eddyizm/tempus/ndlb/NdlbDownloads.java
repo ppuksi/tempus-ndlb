@@ -88,6 +88,11 @@ public final class NdlbDownloads {
         sv.setFillViewport(true);
         final LinearLayout box = new LinearLayout(ctx);
         box.setOrientation(LinearLayout.VERTICAL);
+        // Room for the bottom nav + the peek player bar: without it the last tracks sat behind
+        // them and could not be scrolled clear (owner, 2026-12-22: "the menus and active song
+        // eats the bottom tracks").
+        box.setPadding(0, 0, 0, NdlbUi.bottomReserve(ctx));
+        sv.setClipToPadding(false);
         sv.addView(box);
         sv.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -186,13 +191,17 @@ public final class NdlbDownloads {
             box.addView(none);
             return;
         }
+        final List<NdlbPlay.Row> rows = new ArrayList<>();
         for (String key : list) {
             int bar = key.indexOf('|');
             final String artist = bar < 0 ? "" : key.substring(0, bar);
             final String title = bar < 0 ? key : key.substring(bar + 1);
             // The stored key is lowercased (NdlbText.fetchKey); title-case it back for the screen.
+            // The visible list is the queue: tapping a row plays it and walks the rows around it.
+            final int at = rows.size();
+            rows.add(new NdlbPlay.Row(null, artist, title));
             box.addView(trackRow(ctx, pretty(title), pretty(artist),
-                    v -> NdlbPlay.play(ctx, artist, title), artist, NdlbDownloads.pretty(title), null));
+                    v -> NdlbPlay.playList(ctx, rows, at), artist, NdlbDownloads.pretty(title), null));
         }
     }
 
@@ -225,6 +234,8 @@ public final class NdlbDownloads {
                 List<NdlbRecentTrack> tracks = recent.getTracks();
                 if (tracks != null && !tracks.isEmpty()) {
                     int shown = 0;
+                    // The visible list is the queue (owner, 2026-12-22): top row first, bottom last.
+                    final List<NdlbPlay.Row> rows = new ArrayList<>();
                     for (final NdlbRecentTrack t : tracks) {
                         // skip before the cap: a null element or an empty title must not eat a row
                         // of the 60 (audit M5, 2026-12-21)
@@ -238,8 +249,10 @@ public final class NdlbDownloads {
                             sub.append(sub.length() > 0 ? " · " : "").append(t.getAlbum());
                         }
                         final String artist = t.getArtist() == null ? "" : t.getArtist();
+                        final int at = rows.size();
+                        rows.add(new NdlbPlay.Row(t.getSongId(), artist, title));
                         box.addView(trackRow(ctx, title, sub.toString(),
-                                v -> NdlbPlay.playById(ctx, t.getSongId(), artist, title),
+                                v -> NdlbPlay.playList(ctx, rows, at),
                                 artist, title, t.getSongId()));
                     }
                     return;

@@ -6,6 +6,8 @@ import android.os.Looper;
 import android.text.TextUtils;
 import android.widget.Toast;
 
+import androidx.annotation.Nullable;
+
 import com.eddyizm.tempus.R;
 
 /**
@@ -61,6 +63,111 @@ public final class NdlbPlay {
                 }
             });
         });
+    }
+
+    /**
+     * One row of a playable list (the Downloads tab's Tracks and Bridge views). The list IS the
+     * queue: the top row is the first track, the bottom row the last, so the player's previous
+     * goes up the list and next goes down it (owner, 2026-12-22: "when you click song it should
+     * make a automatic list … basicly top song is left most and bottom is right most").
+     */
+    public static final class Row {
+        public final String songId;
+        public final String artist;
+        public final String title;
+
+        public Row(@Nullable String songId, @Nullable String artist, @Nullable String title) {
+            this.songId = songId;
+            this.artist = artist;
+            this.title = title;
+        }
+    }
+
+    /**
+     * Play a whole list: every row is resolved to its library song (its own id first, then the
+     * name search, one attempt each), in a small pool so a 60-row list does not take seconds.
+     * Rows that resolve nothing are dropped and the tapped row keeps its place in what is left;
+     * when the tapped row itself cannot be found, the old single-track toast appears instead of
+     * starting the wrong song.
+     */
+    public static void playList(final Context ctx, final java.util.List<Row> rows, final int index) {
+        if (ctx == null || rows == null || rows.isEmpty()) return;
+        NdlbPreviewer.stopActive();
+        final int tapped = Math.max(0, Math.min(index, rows.size() - 1));
+        final Handler main = new Handler(Looper.getMainLooper());
+        EXECUTOR.execute(() -> {
+            final int n = rows.size();
+            final com.eddyizm.tempus.subsonic.models.Child[] got =
+                    new com.eddyizm.tempus.subsonic.models.Child[n];
+            java.util.concurrent.ExecutorService pool =
+                    java.util.concurrent.Executors.newFixedThreadPool(Math.min(6, Math.max(1, n)));
+            java.util.List<java.util.concurrent.Future<?>> pending = new java.util.ArrayList<>(n);
+            for (int i = 0; i < n; i++) {
+                final int at = i;
+                pending.add(pool.submit(() -> {
+                    got[at] = resolveRow(rows.get(at));
+                }));
+            }
+            for (java.util.concurrent.Future<?> f : pending) {
+                try {
+                    f.get();
+                } catch (Exception ignored) {
+                    // a row that could not be resolved simply has no place in the queue
+                }
+            }
+            pool.shutdown();
+            final java.util.List<com.eddyizm.tempus.subsonic.models.Child> songs =
+                    new java.util.ArrayList<>();
+            int start = -1;
+            for (int i = 0; i < n; i++) {
+                if (got[i] == null) continue;
+                if (i == tapped) start = songs.size();
+                songs.add(got[i]);
+            }
+            final int startIndex = start;
+            final String tappedTitle = rows.get(tapped).title == null ? "" : rows.get(tapped).title;
+            main.post(() -> {
+                if (startIndex < 0 || songs.isEmpty()) {
+                    Toast.makeText(ctx, ctx.getString(R.string.ndlb_play_not_found,
+                            NdlbDownloads.pretty(tappedTitle)), Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                if (ctx instanceof com.eddyizm.tempus.ui.activity.base.BaseActivity) {
+                    com.eddyizm.tempus.service.MediaManager.startQueue(
+                            ((com.eddyizm.tempus.ui.activity.base.BaseActivity) ctx)
+                                    .getMediaBrowserListenableFuture(), songs, startIndex);
+                    if (ctx instanceof com.eddyizm.tempus.ui.activity.MainActivity) {
+                        ((com.eddyizm.tempus.ui.activity.MainActivity) ctx).setBottomSheetInPeek(true);
+                    }
+                }
+            });
+        });
+    }
+
+    /** One list row -> its library song: its own id first, then the exact-title name search. */
+    private static com.eddyizm.tempus.subsonic.models.Child resolveRow(final Row r) {
+        if (r == null) return null;
+        com.eddyizm.tempus.subsonic.models.Child found = null;
+        if (!TextUtils.isEmpty(r.songId)) found = byId(r.songId);
+        if (found == null && !TextUtils.isEmpty(r.title)) {
+            found = searchOwnSong(r.artist == null ? "" : r.artist, r.title);
+        }
+        return found;
+    }
+
+    /** getSong(id): null on any failure. */
+    private static com.eddyizm.tempus.subsonic.models.Child byId(String songId) {
+        try {
+            retrofit2.Response<com.eddyizm.tempus.subsonic.base.ApiResponse> r =
+                    com.eddyizm.tempus.App.getSubsonicClientInstance(false).getBrowsingClient()
+                            .getSong(songId).execute();
+            if (r.isSuccessful() && r.body() != null && r.body().getSubsonicResponse() != null) {
+                return r.body().getSubsonicResponse().getSong();
+            }
+        } catch (Exception ignored) {
+            // silent, like every other read path here
+        }
+        return null;
     }
 
     /**
