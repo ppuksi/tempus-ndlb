@@ -7,15 +7,33 @@ index 00000000..947f1206
 +*.png binary
 diff --git a/FORK-CHANGELOG.md b/FORK-CHANGELOG.md
 new file mode 100644
-index 00000000..eec9980c
+index 00000000..f2c45df9
 --- /dev/null
 +++ b/FORK-CHANGELOG.md
-@@ -0,0 +1,252 @@
+@@ -0,0 +1,270 @@
 +# Fork changelog — tempus-ndlb
 +
 +Fork builds add the `-ndlb.N` suffix to the upstream `versionName` (`4.34.0-ndlb.52` = upstream
 +v4.34.0 + fork build 52). `versionCode` stays upstream's. This file lists the fork's own changes;
 +upstream's `CHANGELOG.md` is left exactly as upstream ships it.
++
++## ndlb.70 — 2026-12-22
++
++`4.34.0-ndlb.70` · 49 ndlb unit tests · source delta `ndlb-tempus.patch`.
++
++**Audit fixes (independent audit of ndlb.60–.69; no crash or stuck row was found, the defects were
++about what the screen told the truth about)**
++
++- The artist page's name → MusicBrainz id is answered by `/search` again, never from the folded-name
++  warm-up hint (two artists sharing a name could show each other's discography for up to 10 min).
++- A failed background warm-up is no longer remembered as a fresh answer: only successful rail answers
++  are cached, so a bridge hiccup shows the rails error with its retry instead of a chart-only page.
++- Changing the bridge URL in Settings drops the process-wide caches (landing, artist page,
++  missing-albums) and re-arms the warm-up, so another bridge's data cannot leak across the switch.
++- The "+5 s after the track settles" warm-up re-arms for the same track once the landing cache has
++  gone stale (a long track no longer leaves Discover cold), while metadata re-emits still do not
++  re-arm it.
++- A terminal fetch answer that is not "done" reports the lane's own error word.
 +
 +## ndlb.69 — 2026-12-22
 +
@@ -321,7 +339,7 @@ index 00000000..00f928cf
 +This repo is published standalone, not as a GitHub fork: GitHub hides forks from repository search by default.
 +Push the branch as a normal repo, keep GPL-3.0, credit upstream in the first README line.
 diff --git a/README.md b/README.md
-index 96b0a095..366548bd 100644
+index 96b0a095..a88f14a1 100644
 --- a/README.md
 +++ b/README.md
 @@ -1,172 +1,120 @@
@@ -580,10 +598,10 @@ index 96b0a095..366548bd 100644
 -Tempus is released under the [GNU General Public License v3.0](LICENSE). Feel free to modify, distribute, and use the app in accordance with the terms of the license. Contributions to the project are also welcome. 
 +## Versioning and changelog
  
-+- `versionName` is the upstream base plus the fork suffix: **`4.34.0-ndlb.69`** = upstream v4.34.0,
-+  fork build 69. `versionCode` stays upstream's, so a fork build installs over the same upstream
++- `versionName` is the upstream base plus the fork suffix: **`4.34.0-ndlb.70`** = upstream v4.34.0,
++  fork build 70. `versionCode` stays upstream's, so a fork build installs over the same upstream
 +  build and back.
-+- Every public cut is a tag/release `ndlb.N` (e.g. `ndlb.69`) carrying its APK; the release notes
++- Every public cut is a tag/release `ndlb.N` (e.g. `ndlb.70`) carrying its APK; the release notes
 +  name the APK, its sha256 and the test count.
 +- **`FORK-CHANGELOG.md`** lists what each fork build changed. Upstream's `CHANGELOG.md` is
 +  untouched and still describes upstream's own releases.
@@ -679,7 +697,7 @@ index 8555ea93..e507e71a 100644
  
  ### Airsonic Distorted Playback
 diff --git a/app/build.gradle b/app/build.gradle
-index 14093f98..6472ecf8 100644
+index 14093f98..52543a96 100644
 --- a/app/build.gradle
 +++ b/app/build.gradle
 @@ -17,6 +17,9 @@ android {
@@ -688,7 +706,7 @@ index 14093f98..6472ecf8 100644
          versionName '4.34.0'
 +        // ndlb fork: makes the fork's build identifiable on the phone (Settings/About) and in the
 +        // APK metadata. Bump the number for every build handed out.
-+        versionNameSuffix '-ndlb.69'
++        versionNameSuffix '-ndlb.70'
          testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
  
          javaCompileOptions {
@@ -1559,10 +1577,10 @@ index 00000000..885bdfc8
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbArtistCache.java b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbArtistCache.java
 new file mode 100644
-index 00000000..b2515446
+index 00000000..00af11f7
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbArtistCache.java
-@@ -0,0 +1,110 @@
+@@ -0,0 +1,129 @@
 +package com.eddyizm.tempus.ndlb;
 +
 +import androidx.annotation.Nullable;
@@ -1611,12 +1629,31 @@ index 00000000..b2515446
 +    private NdlbArtistCache() {
 +    }
 +
++    /** Drop everything: called when the bridge base URL changes (audit F3, 2026-12-22). */
++    public static void clear() {
++        synchronized (MBIDS) {
++            MBIDS.clear();
++        }
++        synchronized (INFOS) {
++            INFOS.clear();
++        }
++        synchronized (TOPS) {
++            TOPS.clear();
++        }
++    }
++
 +    /** Names are compared folded: "Armin van Buuren" and "armin van buuren" are one artist. */
 +    private static String key(@Nullable String name) {
 +        return name == null ? "" : name.trim().toLowerCase(java.util.Locale.ROOT);
 +    }
 +
 +    /* ---------- name -> MusicBrainz id ---------- */
++
++    /**
++     * A WARM-UP HINT only: the prefetch uses it to avoid re-resolving the playing artist. It is
++     * keyed by folded NAME, so two artists sharing a name collide — never answer a page from it
++     * (audit F1, 2026-12-22: `NdlbSection.resolveMbidByName` must use the /search exact hit).
++     */
 +
 +    public static void putMbid(@Nullable String name, @Nullable String mbid) {
 +        if (mbid == null || mbid.isEmpty()) return;
@@ -5971,10 +6008,10 @@ index 00000000..5dec8c9d
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbFetches.java b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbFetches.java
 new file mode 100644
-index 00000000..5b9139ee
+index 00000000..a8d418ac
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbFetches.java
-@@ -0,0 +1,341 @@
+@@ -0,0 +1,346 @@
 +package com.eddyizm.tempus.ndlb;
 +
 +import android.content.Context;
@@ -6196,7 +6233,12 @@ index 00000000..5b9139ee
 +            schedulePoll(e, 0);
 +            return;
 +        }
-+        fail(e, NdlbUi.describe(out));
++        // The lane's own error word beats a generic describe() (an Ok terminal answer that is not
++        // "done" describes to "" — audit F9): prefer job.getError(), keep describe() as fallback.
++        String why = job != null && job.getError() != null && !job.getError().isEmpty()
++                ? job.getError()
++                : NdlbUi.describe(out);
++        fail(e, why);
 +    }
 +
 +    private static void schedulePoll(final Entry e, final int attempt) {
@@ -6368,10 +6410,10 @@ index 00000000..12ff8a76
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbLandingCache.java b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbLandingCache.java
 new file mode 100644
-index 00000000..d962bd82
+index 00000000..5eb4860b
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbLandingCache.java
-@@ -0,0 +1,119 @@
+@@ -0,0 +1,148 @@
 +package com.eddyizm.tempus.ndlb;
 +
 +import android.content.Context;
@@ -6414,6 +6456,26 @@ index 00000000..d962bd82
 +    private NdlbLandingCache() {
 +    }
 +
++    /* ---------- invalidation ---------- */
++
++    /**
++     * Drop everything: called when the bridge base URL changes (audit F3, 2026-12-22). The caches
++     * are process-wide and were not keyed by the URL, so the first frame after pointing at another
++     * bridge could otherwise paint the previous bridge's charts and rails.
++     */
++    public static void clear() {
++        charts = null;
++        chartsAt = 0L;
++        setsOut = null;
++        latestOut = null;
++        gigsOut = null;
++        gigsLoc = "";
++        railsAt = 0L;
++        simOut = null;
++        simSeed = "";
++        simAt = 0L;
++    }
++
 +    private static boolean fresh(long at) {
 +        return at > 0 && System.currentTimeMillis() - at < TTL_MS;
 +    }
@@ -6438,11 +6500,20 @@ index 00000000..d962bd82
 +                                @Nullable NdlbOutcome<NdlbDjSets> sets,
 +                                @Nullable NdlbOutcome<NdlbLatest> latest,
 +                                @Nullable NdlbOutcome<NdlbGigsResponse> gigs) {
-+        setsOut = sets;
-+        latestOut = latest;
-+        gigsOut = gigs;
++        // Only an Ok answer is worth remembering: a failed one stored as "fresh" made the landing
++        // fast path keep an empty rail for the whole TTL with no retry (audit F2, 2026-12-22).
++        setsOut = okOnly(sets);
++        latestOut = okOnly(latest);
++        gigsOut = okOnly(gigs);
 +        gigsLoc = gigsLocOf(ctx);
-+        railsAt = System.currentTimeMillis();
++        if (setsOut != null || latestOut != null || gigsOut != null) {
++            railsAt = System.currentTimeMillis();
++        }
++    }
++
++    @Nullable
++    private static <T> NdlbOutcome<T> okOnly(@Nullable NdlbOutcome<T> out) {
++        return out instanceof NdlbOutcome.Ok ? out : null;
 +    }
 +
 +    public static boolean railsFresh() {
@@ -7475,10 +7546,10 @@ index 00000000..0d9a818f
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbPrefetch.java b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbPrefetch.java
 new file mode 100644
-index 00000000..385c1753
+index 00000000..dd394011
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbPrefetch.java
-@@ -0,0 +1,169 @@
+@@ -0,0 +1,182 @@
 +package com.eddyizm.tempus.ndlb;
 +
 +import android.content.Context;
@@ -7531,8 +7602,17 @@ index 00000000..385c1753
 +    private static volatile int token;
 +    /** The track the timer is armed for: the same track re-observed never re-arms (see below). */
 +    private static volatile String lastKey = "";
++    /** When the timer for `lastKey` was armed: lets a long-playing track re-warm once the
++     *  landing cache has gone stale (audit F4, 2026-12-22). */
++    private static volatile long lastWarmAt = 0L;
 +
 +    private NdlbPrefetch() {
++    }
++
++    /** Called when the bridge base URL changes: the next track observation must arm again. */
++    public static void reset() {
++        lastKey = "";
++        lastWarmAt = 0L;
 +    }
 +
 +    /** Called on every metadata change of a music track (see NdlbNowPlaying.observe). */
@@ -7543,10 +7623,14 @@ index 00000000..385c1753
 +        final String tr = title == null ? "" : title;
 +        // The player re-emits its metadata for reasons that are not a track change (play/pause, a
 +        // notification update). Re-arming on those would push the 5 s timer forward forever, so
-+        // only a different track arms it.
++        // the same track never re-arms inside the landing TTL — but once that cache has gone stale
++        // the same track DOES re-warm (a track that plays for an hour must not leave Discover
++        // cold), and a different track always arms.
 +        final String key = id + "|" + tr + "|" + name;
-+        if (key.equals(lastKey)) return;
++        final long now = System.currentTimeMillis();
++        if (key.equals(lastKey) && now - lastWarmAt < NdlbLandingCache.TTL_MS) return;
 +        lastKey = key;
++        lastWarmAt = now;
 +        final Context app = ctx.getApplicationContext();
 +        final int mine = ++token;
 +        if (pending != null) MAIN.removeCallbacks(pending);
@@ -8283,10 +8367,10 @@ index 00000000..00a7a93d
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbSection.java b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbSection.java
 new file mode 100644
-index 00000000..61d0b834
+index 00000000..c937960d
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbSection.java
-@@ -0,0 +1,940 @@
+@@ -0,0 +1,946 @@
 +package com.eddyizm.tempus.ndlb;
 +
 +import android.content.Context;
@@ -8715,9 +8799,10 @@ index 00000000..61d0b834
 +    @Nullable
 +    private String resolveMbidByName(String name) {
 +        if (TextUtils.isEmpty(name)) return null;
-+        // the playing artist's page was warmed with this resolve (NdlbPrefetch → NdlbArtistCache)
-+        String cached = NdlbArtistCache.mbid(name);
-+        if (cached != null && !cached.isEmpty()) return cached;
++        // Answer from the search, NEVER from NdlbArtistCache.mbid(name): that map is a folded-name
++        // hint filled from whatever was playing, so two artists sharing a name would serve each
++        // other's discography (audit F1, 2026-12-22). The bridge caches /search itself, and the
++        // prefetch keeps it warm, so this read is cheap.
 +        try {
 +            NdlbSearchResult r = okValue(NdlbApi.INSTANCE.searchArtists(context, name, 5));
 +            if (r == null) return null;
@@ -8738,6 +8823,11 @@ index 00000000..61d0b834
 +    public static void seedCache(String artistId, NdlbMissing data) {
 +        if (TextUtils.isEmpty(artistId) || data == null) return;
 +        CACHE.put(artistId, new CacheEntry(System.currentTimeMillis(), data));
++    }
++
++    /** Drop the per-artist missing-albums cache: called when the bridge base URL changes. */
++    public static void clearCache() {
++        CACHE.clear();
 +    }
 +
 +    private void fetchExtras(final String mbid, final String name, final boolean includeAlbums) {
@@ -9229,10 +9319,10 @@ index 00000000..61d0b834
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbSettings.kt b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbSettings.kt
 new file mode 100644
-index 00000000..8cd3033b
+index 00000000..d349d7d9
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbSettings.kt
-@@ -0,0 +1,102 @@
+@@ -0,0 +1,109 @@
 +package com.eddyizm.tempus.ndlb
 +
 +import android.content.Context
@@ -9300,6 +9390,13 @@ index 00000000..8cd3033b
 +
 +    fun setBaseUrl(context: Context, value: String?) {
 +        prefs(context).edit { putString(KEY_BASE_URL, value?.trim().orEmpty()) }
++        // Another bridge means another library: the process-wide caches of the landing and the
++        // artist page must not survive the switch (audit F3, 2026-12-22), and the next track
++        // observation has to arm the warm-up again.
++        NdlbLandingCache.clear()
++        NdlbArtistCache.clear()
++        NdlbSection.clearCache()
++        NdlbPrefetch.reset()
 +    }
 +
 +    fun setToken(context: Context, value: String?) {
