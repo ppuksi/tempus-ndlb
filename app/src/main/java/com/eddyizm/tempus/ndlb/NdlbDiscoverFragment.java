@@ -83,6 +83,28 @@ public final class NdlbDiscoverFragment extends Fragment {
     private NdlbPreviewer previewer;
     private NdlbArtistHit lastArtist;
 
+    /**
+     * Where NdlbFetches sends the landed / failed / slow lines while this screen is alive: one
+     * process-wide registry drives every row, and the notice is the screen's own (tappable) toast.
+     */
+    private final NdlbFetches.Notice fetchNotice = new NdlbFetches.Notice() {
+        @Override
+        public void landed(NdlbTrackJob job, String artist, String title) {
+            toastPlayable(getString(R.string.ndlb_fetched_as, landedName(job, title)),
+                    () -> playSong(artist, title));
+        }
+
+        @Override
+        public void failed(String reason) {
+            toast(getString(R.string.ndlb_request_failed, reason));
+        }
+
+        @Override
+        public void slow() {
+            toast(getString(R.string.ndlb_fetch_slow));
+        }
+    };
+
     /* ---------- page chrome + Gigs page state (the gigs service has its own base URL) ---------- */
 
     /** Which screen of the Discover tab is showing: discover / toplists / djsets / gigs. */
@@ -352,6 +374,7 @@ public final class NdlbDiscoverFragment extends Fragment {
             }
         };
         requireActivity().getOnBackPressedDispatcher().addCallback(getViewLifecycleOwner(), backCb);
+        NdlbFetches.setNotice(fetchNotice);
         refreshChrome();
     }
 
@@ -359,6 +382,7 @@ public final class NdlbDiscoverFragment extends Fragment {
     public void onDestroyView() {
         destroyed = true;
         pageGen++;
+        NdlbFetches.clearNotice(fetchNotice);
         NdlbApi.cancelPageReads();
         stopPreview();
         if (previewer != null) previewer.release();
@@ -730,12 +754,15 @@ public final class NdlbDiscoverFragment extends Fragment {
         TextView act = dlAction();
         r.addView(act);
         boolean inLib = Boolean.TRUE.equals(it.getOwned()) || isFetched(artist, title);
+        final double wantSec = secsOf(it.getDurationMs());
         if (TextUtils.isEmpty(artist) || TextUtils.isEmpty(title)) {
             act.setVisibility(View.GONE);
         } else if (inLib) {
             bindPlayable(r, act, artist, title);
+        } else if (attachFetch(artist, title, act, r, wantSec)) {
+            // a fetch for this track is already in flight: the row shows its live status
         } else if (canPost()) {
-            act.setOnClickListener(v -> fetchTrack(artist, title, act, r, secsOf(it.getDurationMs())));
+            act.setOnClickListener(v -> fetchTrack(artist, title, act, r, wantSec));
         } else {
             act.setAlpha(0.4f);
             act.setEnabled(false);
@@ -802,12 +829,15 @@ public final class NdlbDiscoverFragment extends Fragment {
         // songId set). Chart rows used to read only the local fetched-prefs, so a track already in
         // the library offered Fetch — and tapping it sent tracklane hunting for a song on the disk.
         final boolean inLib = Boolean.TRUE.equals(it.getOwned()) || isFetched(artist, title);
+        final double wantSec = secsOf(it.getDurationMs());
         if (TextUtils.isEmpty(artist) || TextUtils.isEmpty(title)) {
             act.setVisibility(View.GONE);
         } else if (inLib) {
             bindPlayable(r, act, artist, title);
+        } else if (attachFetch(artist, title, act, r, wantSec)) {
+            // a fetch for this track is already in flight: the row shows its live status
         } else if (canPost()) {
-            act.setOnClickListener(v -> fetchTrack(artist, title, act, r, secsOf(it.getDurationMs())));
+            act.setOnClickListener(v -> fetchTrack(artist, title, act, r, wantSec));
         } else {
             act.setAlpha(0.4f);
             act.setEnabled(false);
@@ -820,7 +850,7 @@ public final class NdlbDiscoverFragment extends Fragment {
             final TextView titleView = texts.get(0);
             titleView.setOnClickListener(v -> {
                 if (inLib) playSong(artist, title);
-                else if (canPost()) fetchTrack(artist, title, act, r, secsOf(it.getDurationMs()));
+                else if (canPost()) fetchTrack(artist, title, act, r, wantSec);
             });
         }
         if (texts.size() > 1 && !TextUtils.isEmpty(artist)) {
@@ -855,11 +885,6 @@ public final class NdlbDiscoverFragment extends Fragment {
         TextView t = actionText("");
         NdlbActions.dlIcon(ctx, t);
         return t;
-    }
-
-    /** In flight: the icon stays, a "…" beside it, dimmed. */
-    private void markFetching(final TextView act) {
-        NdlbActions.fetching(ctx, act);
     }
 
     /** Back to the download icon (fetch failed, timed out or the job vanished). */
@@ -1236,10 +1261,13 @@ public final class NdlbDiscoverFragment extends Fragment {
                 TextView act = dlAction();
                 r.addView(act);
                 final boolean owned = Boolean.TRUE.equals(s.getOwned()) || isFetched(name, st);
+                final double wantSec = secsOf(s.getDurationMs());
                 if (owned) {
                     bindPlayable(r, act, name, st);
+                } else if (attachFetch(name, st, act, r, wantSec)) {
+                    // in flight: the row shows the lane's live status
                 } else if (canPost()) {
-                    act.setOnClickListener(v -> fetchTrack(name, st, act, r, secsOf(s.getDurationMs())));
+                    act.setOnClickListener(v -> fetchTrack(name, st, act, r, wantSec));
                 } else {
                     act.setAlpha(0.4f);
                     act.setEnabled(false);
@@ -1251,7 +1279,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                     final TextView titleView = texts.get(0);
                     titleView.setOnClickListener(v -> {
                         if (isFetched(name, st) || Boolean.TRUE.equals(s.getOwned())) playSong(name, st);
-                        else if (canPost()) fetchTrack(name, st, act, r, secsOf(s.getDurationMs()));
+                        else if (canPost()) fetchTrack(name, st, act, r, wantSec);
                     });
                 }
                 if (texts.size() > 1) {
@@ -1373,12 +1401,14 @@ public final class NdlbDiscoverFragment extends Fragment {
                         final String tt = t.getTitle() == null ? "" : t.getTitle();
                         TextView act = dlAction();
                         r.addView(act);
+                        final double wantSec = secsOf(t.getLengthMs());
                         if (Boolean.TRUE.equals(t.getOwned()) || isFetched(artistName, tt)) {
                             paintGoldPlay(act);
                             act.setOnClickListener(v -> playSong(artistName, tt));
+                        } else if (attachFetch(artistName, tt, act, r, wantSec)) {
+                            // in flight: the row shows the lane's live status
                         } else if (canPost()) {
-                            act.setOnClickListener(v -> fetchTrack(artistName, tt, act, null,
-                                    secsOf(t.getLengthMs())));
+                            act.setOnClickListener(v -> fetchTrack(artistName, tt, act, r, wantSec));
                         } else {
                             act.setAlpha(0.4f);
                             act.setEnabled(false);
@@ -1905,81 +1935,56 @@ public final class NdlbDiscoverFragment extends Fragment {
         fetchTrack(artist, title, action, row, 0.0);
     }
 
-    private void fetchTrack(final String artist, final String title, final TextView action,
-                            @Nullable final LinearLayout row, final double wantSec) {
-        markFetching(action);
-        final int gen = pageGen;
-        EXECUTOR.execute(() -> {
-            final NdlbOutcome<NdlbTrackJob> out = NdlbApi.INSTANCE.track(ctx, artist, title, wantSec);
-            onPage(gen, () -> {
-                if (destroyed) return;
-                NdlbTrackJob job = ok(out);
-                if (job != null && (Boolean.TRUE.equals(job.getAlready()) || "done".equals(job.getStatus()))) {
-                    markFetched(artist, title);
-                    if (row != null) bindPlayable(row, action, artist, title);
-                    else {
-                        paintGoldPlay(action);
-                        action.setOnClickListener(v -> playSong(artist, title));
-                    }
-                    toastPlayable(getString(R.string.ndlb_fetched_as, landedName(job, title)),
-                            () -> playSong(artist, title));
-                    return;
-                }
-                if (job != null && job.getId() != null && !job.isTerminal()) {
-                    poll(job.getId(), action, 0, row);
-                    return;
-                }
-                resetFetchAction(action);
-                toast(getString(R.string.ndlb_request_failed, NdlbUi.describe(out)));
-            });
-        });
+    /**
+     * Paint a row's action with the LIVE in-flight state of (artist,title) and subscribe the row
+     * to it (NdlbFetches owns the POST and the poll). Returns false when nothing is in flight, so
+     * the caller draws its normal download icon.
+     *
+     * This is what makes the state survive a re-render: the row is rebuilt from the registry's
+     * status word ("Queued…" / "Searching…" / "Downloading…") instead of a fresh dl icon, and when
+     * the track lands the row flips to the golden Play button (owner, 2026-12-22).
+     */
+    private boolean attachFetch(final String artist, final String title, final TextView act,
+                               @Nullable final LinearLayout row, final double wantSec) {
+        NdlbFetches.RowWatch w = new NdlbFetches.RowWatch() {
+            @Override
+            public void status(@Nullable String status) {
+                NdlbActions.fetching(ctx, act, status);
+            }
+
+            @Override
+            public void landed(NdlbTrackJob job) {
+                markFetched(artist, title);
+                applyPlayable(row, act, artist, title);
+            }
+
+            @Override
+            public void failed(@Nullable String reason) {
+                resetFetchAction(act);
+                act.setOnClickListener(v -> fetchTrack(artist, title, act, row, wantSec));
+            }
+        };
+        return NdlbFetches.attach(ctx, act, artist, title, w);
     }
 
-    private void poll(final String jobId, final TextView action, final int attempt,
-                      @Nullable final LinearLayout row) {
-        if (destroyed || attempt >= 120) {   // 120 x 2.5 s = 5 min (a Fetch took 90 s on the emulator)
-            if (!destroyed) {
-                resetFetchAction(action);
-                toast(getString(R.string.ndlb_fetch_slow));
-            }
+    /** A landed row: the golden Play button, with or without a row container to make clickable. */
+    private void applyPlayable(@Nullable final LinearLayout row, final TextView act,
+                               final String artist, final String title) {
+        if (row != null) {
+            bindPlayable(row, act, artist, title);
             return;
         }
-        // A poll belongs to a job, not to a page generation: a re-render while the Fetch runs
-        // (e.g. a Request on the artist page) must not forget it (cassandra D3).
-        MAIN.postDelayed(() -> EXECUTOR.execute(() -> {
-            final NdlbOutcome<NdlbTrackJob> out = NdlbApi.INSTANCE.trackJob(ctx, jobId);
-            MAIN.post(() -> {
-                if (destroyed) return;
-                NdlbTrackJob job = ok(out);
-                if (job == null) {
-                    if (NdlbOutcome.isNotFound(out)) {
-                        resetFetchAction(action);
-                        return;
-                    }
-                    poll(jobId, action, attempt + 1, row);
-                    return;
-                }
-                if ("done".equals(job.getStatus())) {
-                    String a = job.getArtist() == null ? "" : job.getArtist();
-                    String t = job.getTitle() == null ? "" : job.getTitle();
-                    markFetched(a, t);
-                    if (row != null) bindPlayable(row, action, a, t);
-                    else bindPlayable(new LinearLayout(ctx), action, a, t);
-                    toastPlayable(getString(R.string.ndlb_fetched_as, landedName(job, "done")),
-                            () -> playSong(job.getArtist() == null ? "" : job.getArtist(),
-                                    job.getTitle() == null ? "" : job.getTitle()));
-                } else if (job.isTerminal()) {
-                    resetFetchAction(action);
-                    toast(getString(R.string.ndlb_request_failed,
-                            job.getError() != null ? job.getError() : String.valueOf(job.getStatus())));
-                } else {
-                    String st = job.getStatus() == null ? "" : job.getStatus();
-                    action.setText(st.isEmpty() ? "…"
-                            : (st.substring(0, 1).toUpperCase() + st.substring(1) + "…"));
-                    poll(jobId, action, attempt + 1, row);
-                }
-            });
-        }), 2500);
+        paintGoldPlay(act);
+        act.setEnabled(true);
+        act.setOnClickListener(v -> playSong(artist, title));
+    }
+
+    private void fetchTrack(final String artist, final String title, final TextView action,
+                            @Nullable final LinearLayout row, final double wantSec) {
+        // The registry dedupes: a second tap on a track that is already in flight joins the
+        // running job instead of POSTing again.
+        NdlbFetches.start(ctx, artist, title, wantSec, artist, title);
+        attachFetch(artist, title, action, row, wantSec);
     }
 
     /* ---------- DJ sets page (library sets + weekly shows + search via /mixes) ---------- */
