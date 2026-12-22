@@ -23,9 +23,11 @@ public final class NdlbNowPlaying {
     private static final String PREFS = "ndlb_seed";
     private static final String KEY_ID = "artist_id";
     private static final String KEY_NAME = "artist_name";
+    private static final String KEY_TITLE = "track_title";
 
     private static volatile String artistId = "";
     private static volatile String artistName = "";
+    private static volatile String trackTitle = "";
 
     private NdlbNowPlaying() {
     }
@@ -42,14 +44,18 @@ public final class NdlbNowPlaying {
             String title = md.extras.getString("title");
             if (TextUtils.isEmpty(title) && md.title != null) title = String.valueOf(md.title);
             if (TextUtils.isEmpty(id)) return;
-            boolean unchanged = id.equals(artistId) && name != null && name.equals(artistName);
+            final String tr = title == null ? "" : title;
+            boolean unchanged = id.equals(artistId) && artistName.equals(name == null ? "" : name)
+                    && tr.equals(trackTitle);
             artistId = id;
             artistName = name == null ? "" : name;
+            trackTitle = tr;
             if (!unchanged) {
                 try {
                     SharedPreferences p = ctx.getApplicationContext()
                             .getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-                    p.edit().putString(KEY_ID, artistId).putString(KEY_NAME, artistName).apply();
+                    p.edit().putString(KEY_ID, artistId).putString(KEY_NAME, artistName)
+                            .putString(KEY_TITLE, trackTitle).apply();
                 } catch (Exception ignored) {
                     // a failed prefs write must never break playback
                 }
@@ -73,5 +79,13 @@ public final class NdlbNowPlaying {
         if (ctx == null) return "";
         return ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .getString(KEY_NAME, "");
+    }
+
+    /** The title of the track that is playing (or the last one): the +1 s warm needs it too. */
+    public static String trackTitle(@Nullable Context ctx) {
+        if (!TextUtils.isEmpty(trackTitle)) return trackTitle;
+        if (ctx == null) return "";
+        return ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_TITLE, "");
     }
 }

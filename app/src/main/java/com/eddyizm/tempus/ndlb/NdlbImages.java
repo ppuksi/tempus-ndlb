@@ -42,6 +42,24 @@ final class NdlbImages {
         }
     }
 
+    /** True when the cause chain carries an HTTP 404: the archive simply has no art for it. */
+    private static boolean is404(@androidx.annotation.Nullable Throwable e) {
+        Throwable t = e;
+        for (int depth = 0; t != null && depth < 8; depth++) {
+            if (t instanceof com.bumptech.glide.load.HttpException
+                    && ((com.bumptech.glide.load.HttpException) t).getStatusCode() == 404) {
+                return true;
+            }
+            // The app's own fetcher (IPv6StringLoader$IPv6StreamFetcher) reports it as a plain
+            // IOException — "Request failed with status code: 404" — so the class check alone
+            // never fired and the 404 rows stayed on screen (measured on the AVD, ndlb.74).
+            final String m = t.getMessage();
+            if (m != null && m.contains("status code: 404")) return true;
+            t = t.getCause();
+        }
+        return false;
+    }
+
     /**
      * Same load, plus "it answered nothing": a Cover Art Archive URL for a release group with no
      * art is a 404, and the row then showed the grey disc placeholder (owner, 2026-12-22: "some
@@ -63,7 +81,10 @@ final class NdlbImages {
             public boolean onLoadFailed(@androidx.annotation.Nullable com.bumptech.glide.load.engine.GlideException e,
                                         Object model, com.bumptech.glide.request.target.Target<android.graphics.drawable.Drawable> target,
                                         boolean isFirstResource) {
-                if (onFail != null) onFail.run();
+                // Only a cover the archive does not have (404) takes the row out. Any other failure
+                // is this device (offline, timeout) and must not empty the whole rail (audit
+                // ndlb.73 MEDIUM 5).
+                if (onFail != null && is404(e)) onFail.run();
                 return false;
             }
 

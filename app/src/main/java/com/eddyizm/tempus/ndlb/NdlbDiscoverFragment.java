@@ -443,6 +443,10 @@ public final class NdlbDiscoverFragment extends Fragment {
     public void onDestroyView() {
         destroyed = true;
         pageGen++;
+        // The view (and with it the opened artist/album/event) is gone: a flag that outlives it
+        // would leave backCb enabled on the rebuilt landing and eat the next Back (audit LOW 10).
+        discoverDeep = false;
+        gigDetailOpen = false;
         NdlbFetches.clearNotice(fetchNotice);
         NdlbDeepLink.detach(deepLinkSink);
         NdlbApi.cancelPageReads();
@@ -774,6 +778,7 @@ public final class NdlbDiscoverFragment extends Fragment {
      */
     private void loadFrontPage() {
         if (TextUtils.isEmpty(NdlbSettings.INSTANCE.baseUrl(ctx))) return;
+        lastArtist = null;   // the landing has no parent artist (audit ndlb.73 HIGH 2)
         final String[] genres = {"all", "trance"};
         final int gen = pageGen;
         // Instant path (owner, 2026-12-22: "can it load on background so that discover page is
@@ -930,16 +935,20 @@ public final class NdlbDiscoverFragment extends Fragment {
         // New & fresh: the newest releases the store knows (album rows open the album page).
         final NdlbLatest latest = ok(latestOut);
         if (latest != null && latest.getAlbums() != null && !latest.getAlbums().isEmpty()) {
-            content.addView(row(getString(R.string.ndlb_latest_title), "", null));
-            int shown = 0;
+            // One container so a row removed for a 404 cover can take the whole rail with it when
+            // nothing is left under the header (audit ndlb.73 MEDIUM 5).
+            final LinearLayout rail = new LinearLayout(ctx);
+            rail.setOrientation(LinearLayout.VERTICAL);
+            rail.addView(row(getString(R.string.ndlb_latest_title), "", null));
             int rendered = 0;
             for (final NdlbLatestAlbum al : latest.getAlbums()) {
-                if (shown++ >= 15) break;
                 final String atitle = nz(al.getTitle());
                 final String ambid = nz(al.getMbid());
                 // An album the store cannot identify (no title, or no real MusicBrainz id: the
                 // Deezer-sourced rows carry "dz:…") has no album page to open — hide the row
-                // (owner, 2026-12-22: "if album info is missing it shouldnt show").
+                // (owner, 2026-12-22: "if album info is missing it shouldnt show"). The cap below
+                // counts RENDERED rows: a filtered row used to eat a slot of the 15, so fifteen
+                // junk rows at the top could empty the rail (audit ndlb.73 MEDIUM 4).
                 if (atitle.isEmpty() || !isMbid(ambid)) continue;
                 StringBuilder sub = new StringBuilder();
                 if (!TextUtils.isEmpty(al.getArtist())) sub.append(al.getArtist());
@@ -949,21 +958,27 @@ public final class NdlbDiscoverFragment extends Fragment {
                 final LinearLayout r = row(atitle, sub.toString(), null);
                 final ImageView cover = thumb(null, 48);
                 r.addView(cover, 0);
-                // No cover art = no row: Cover Art Archive 404s for release groups without art and
-                // the grey disc placeholder was what the owner saw as "missing images".
-                NdlbImages.loadOrFail(ctx, cover, al.getCover(), () -> {
-                    if (content != null) content.removeView(r);
-                });
                 // The dl button on the right (owner, 2026-12-22): ask the bridge to grab the album.
-                final TextView act = actionText("");
-                NdlbActions.dlIcon(ctx, act);
-                act.setOnClickListener(v -> requestAlbumAction(ambid, act));
-                r.addView(act);
+                // Only when this session can post at all: the action used to be a dead glyph that
+                // silently did nothing without a bridge password (audit ndlb.73 MEDIUM 6).
+                if (canPost()) {
+                    final TextView act = actionText("");
+                    NdlbActions.dlIcon(ctx, act);
+                    act.setOnClickListener(v -> requestAlbumAction(ambid, act));
+                    r.addView(act);
+                }
                 final String aartist = nz(al.getArtist());
                 r.setOnClickListener(v -> showAlbum(ambid, atitle, aartist));
-                content.addView(r);
+                // Attach FIRST, then load: the removal only works on an attached row, and an empty
+                // cover answers onFail synchronously (audit ndlb.73 MEDIUM 5).
+                rail.addView(r);
+                NdlbImages.loadOrFail(ctx, cover, al.getCover(), () -> {
+                    rail.removeView(r);
+                    if (rail.getChildCount() <= 1 && content != null) content.removeView(rail);
+                });
                 if (++rendered >= 15) break;
             }
+            if (rendered > 0) content.addView(rail);
         }
 
     }
@@ -2784,6 +2799,12 @@ public final class NdlbDiscoverFragment extends Fragment {
     private void openPage(final String which) {
         page = which;
         discoverDeep = false;   // every top-level page (and the landing) leaves a drill-down
+        // A top-level page has no parent artist and no open event: `lastArtist` stayed set after
+        // ANY artist visit, so an album opened later from the landing sent Back to that stale
+        // artist instead of the landing (audit ndlb.73 HIGH 2), and a stale gigDetailOpen left
+        // backCb enabled on the landing, eating the next Back (LOW 10).
+        lastArtist = null;
+        gigDetailOpen = false;
         refreshChrome();
         if ("gigs".equals(which)) {
             gigsEvents.clear();

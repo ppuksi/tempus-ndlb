@@ -133,6 +133,17 @@ public final class NdlbLandingCache {
 
     public static void putSimilar(@Nullable String seedId, @Nullable NdlbOutcome<NdlbSimilarSongs> out) {
         if (seedId == null || seedId.isEmpty() || out == null) return;
+        // Only a usable answer is remembered. A Fail or a pending answer with nothing in it used
+        // to be cached here and came back non-null on every landing open: the rail was invisible
+        // on a Fail and stuck on "still fetching" on a pending, and the prefetch counted it as
+        // warm, so nothing ever retried it (audit ndlb.73 MEDIUM 3). Not caching it means the next
+        // landing open simply asks again.
+        if (!(out instanceof NdlbOutcome.Ok)) return;
+        final NdlbSimilarSongs sim = ((NdlbOutcome.Ok<NdlbSimilarSongs>) out).getValue();
+        if ((sim.getItems() == null || sim.getItems().isEmpty())
+                && Boolean.TRUE.equals(sim.getPending())) {
+            return;
+        }
         simSeed = seedId;
         simOut = out;
         simAt = System.currentTimeMillis();
