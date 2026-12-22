@@ -1,5 +1,430 @@
+diff --git a/.gitattributes b/.gitattributes
+new file mode 100644
+index 00000000..947f1206
+--- /dev/null
++++ b/.gitattributes
+@@ -0,0 +1 @@
++*.png binary
+diff --git a/FORK-CHANGELOG.md b/FORK-CHANGELOG.md
+new file mode 100644
+index 00000000..cc93155b
+--- /dev/null
++++ b/FORK-CHANGELOG.md
+@@ -0,0 +1,109 @@
++# Fork changelog — tempus-ndlb
++
++Fork builds add the `-ndlb.N` suffix to the upstream `versionName` (`4.34.0-ndlb.52` = upstream
++v4.34.0 + fork build 52). `versionCode` stays upstream's. This file lists the fork's own changes;
++upstream's `CHANGELOG.md` is left exactly as upstream ships it.
++
++## ndlb.52 — 2026-12-21
++
++`4.34.0-ndlb.52` · 48 ndlb unit tests · APK on the `ndlb.52` release · source delta
++`ndlb-tempus.patch` (35 files, +8,417 / -1 vs v4.34.0).
++
++**Downloads — four sub-tabs**
++
++- The Downloads tab now has four sub-tabs: **Bridge** (tracks fetched for you), **Tracks** (the
++  newest library additions, track name + artist · album), **Albums** (the newest library albums
++  as a cover grid) and **DJ sets** (the library's DJ sets as a cover grid).
++- Tapping an album icon opens the album's own library page; tapping a DJ set opens its album page
++  too. The Tracks tab keeps the golden play button per row.
++
++**Library cover art**
++
++- Library cover ids (`al-…`) are not URLs: they now go through the app's cover-art provider, so
++  library rows show real artwork. The stray note glyph in front of some DJ-set rows was the song
++  placeholder a failed Glide load left behind; it is gone.
++
++**Discover — Gigs & Festivals**
++
++- The Discover landing has a **Gigs & Festivals** rail again (next five events near the chosen
++  location, "See all" opens the tab).
++- **Gigs locations** in the app settings: add a location from the city list, pick one of several,
++  remove one. The picked location is sent as `loc=` on every gigs query, so distances and the
++  "nearby" filter follow that place instead of only the service's configured home. The Gigs tab
++  shows the locations as chips.
++
++**DJ Sets page**
++
++- Library stats line ("47 sets · 104.0 hours · 13 artists"), a **Set of the day** row, sort chips
++  (Newest / Longest / A–Z / Artist) and category chips (All / Radio shows / Live sets / Other)
++  beside the existing filter box.
++
++**Settings**
++
++- The fork's settings entry is a bare **ndlb** row at the bottom of Settings.
++- **Weekly shows** dialog: lists the tracked shows, tap one to drop it (built-in shows are hidden
++  on the bridge), tap a dropped show to follow it again, "Add show" follows a new one
++  (`POST /follow`). Works with the bridge's `hidden` list from `GET /shows`.
++
++**Fixes**
++
++- The Downloads tab's bridge reads are no longer page-scoped: a page change elsewhere in the app
++  used to cancel the in-flight `/recent` and `/dj-sets` calls and the tab came up empty.
++
++## ndlb.51 — 2026-12-21
++
++`4.34.0-ndlb.51` · 48 ndlb unit tests · APK on the `ndlb.51` release · source delta
++`ndlb-tempus.patch` (35 files, +7,565 / -1 vs v4.34.0).
++
++**Hardening of the ndlb.48-50 changes after an independent audit**
++
++- A 30-second preview is now one audio app-wide: starting a preview on one screen stops the preview
++  sounding on another (charts, artist page's Top songs, the Remixes dialog).
++- Starting playback anywhere silences a sounding preview, and a preview fetch that is still in
++  flight when playback starts is cancelled instead of pausing the playback afterwards.
++- A preview fetch cancelled because the page moved on no longer falls back to an expired link.
++- Remix admission is a unit-tested pure rule: the search sends the primary artist credit,
++  the filter checks the full credit line and wants a word boundary after the base title.
++- The Remixes dialog's fetch poll shows a glyph-only progress state, toasts when the fetch is slow,
++  stops when the dialog closes, and records the landed variant under the row's own artist/title.
++- The fork's settings screen no longer writes a default DJ-set source just by being opened.
++- Downloads skips empty rows before its row cap; "play by id" retries the name search like the
++  other play paths do.
++
++## ndlb.50 — 2026-12-21
++
++`4.34.0-ndlb.50` · 47 ndlb unit tests.
++
++Audit fixes for ndlb.48/.49: one preview owner app-wide, app playback silences previews on every
++path, cancelled preview reads abort, the remix admission rule became a tested helper, dialog poll
++clean-ups, settings lifecycle fixes, two dead strings removed, Downloads cap/credits fixes.
++
++## ndlb.49 — 2026-12-21
++
++`4.34.0-ndlb.49` · 43 ndlb unit tests.
++
++- The Remixes dialog now searches with the primary artist credit only. Navidrome writes
++  multi-artist lines as `Artist; Featured`, and that whole string matched no remix rows at all.
++
++## ndlb.48 — 2026-12-21
++
++`4.34.0-ndlb.48` · 43 ndlb unit tests.
++
++- **Downloads → "Latest tracks" shows track names** instead of only album titles: it renders the
++  bridge's `GET /recent` `tracks[]` rows (song title, `artist, album`, play button), falling back
++  to the album list when a bridge sends no tracks.
++- **Row actions are one shared glyph set** (golden play button when owned/fetched, small grey
++  download icon for a fetch, grey play/pause for the 30-second preview) used by every row site.
++- **Discover preview is a grey play glyph** with no "Preview"/"Stop" text, on charts, search
++  results, top songs, artist-page top songs and remix rows.
++- **Remixes dialog**: grey download icon instead of "Fetch", golden play button for variants already
++  in the library (and it plays them), a grey preview toggle per row, and the fetch polls to a
++  terminal state.
++- **Own settings page** in the app: Settings → *Music requests & Discover* (bridge URL and token,
++  gigs service URL, default DJ-set source, rows per engine, mixed-bag engines, Test connection).
++
++## ndlb.47 — 2026-12-20
++
++First public cut of the fork (branch `ndlb`, upstream tag v4.34.0, 46 commits / 26 files). Adds the
++ndlb tabs to Tempus (Discover, Top Lists, DJ Sets, Gigs & Festivals), the Remixes dialog, the
++track fetch flow and the artist-page missing-albums section. 35 unit tests.
+diff --git a/FORK-NOTES.md b/FORK-NOTES.md
+new file mode 100644
+index 00000000..e3edd2f2
+--- /dev/null
++++ b/FORK-NOTES.md
+@@ -0,0 +1,44 @@
++# FORK-NOTES — tempus-ndlb
++
++## Identity
++
++| | |
++|---|---|
++| upstream | eddyizm/tempus, tag `v4.34.0` (upstream `main` HEAD at fork time) |
++| branch | `ndlb` |
++| delta | 50 commits, 35 files, +8,417 lines, -1 for the source change (`ndlb-tempus.patch`,
++8,769 lines, 35 file headers, `git diff v4.34.0..4fca637c`; the docs commit on top is not
++in the patch) |
++| licence | GPL-3.0, upstream's, unchanged |
++| new code | `app/src/main/java/com/eddyizm/tempus/ndlb/` — 13 files, about 6,300 lines |
++
++## What the diff touches
++
++New package `com.eddyizm.tempus.ndlb`: `NdlbDiscoverFragment.java` (the tab host: Discover, Top
++Lists, DJ Sets, Gigs & Festivals), `NdlbSection.java` (artist-page section), `NdlbDownloads.java`
++(Downloads tab bridge section, fetch flow, Latest tracks), `NdlbPlay.java`,
++`NdlbRemixDialog.java`, `NdlbActions.java` (the shared row glyphs: golden play, grey download,
++grey preview play/pause), `NdlbPreviewer.java` (the 30 s preview player), and the Kotlin pieces
++`NdlbApi.kt` (bridge client), `NdlbModels.kt`, `NdlbSettings.kt`, `NdlbText.kt`,
++`NdlbSettingsActivity.kt` + `NdlbSettingsFragment.kt` (the fork's own settings page,
++`res/xml/ndlb_preferences.xml`). Unit tests for the models and text helpers are new files too
++(`Ndlb*Test.kt`, 48 tests, all green).
++
++Upstream edits: the artist page (fragment + layout sector), the player controller (the Remixes
++badge), `strings.xml`, `global_preferences.xml` (one row that opens the ndlb settings page),
++manifest/build wiring. `UPSTREAM.md` sits in the clone's `.git/info/exclude` and is not part of
++the patch.
++
++## Rebase recipe
++
++```bash
++git fetch upstream --tags
++git rebase upstream/v4.34.0   # branch ndlb
++./gradlew assembleTempusDebug
++```
++
++The upstream Java UI (Views, not Compose) is the moving part: the artist fragment and the
++preference XML are where conflicts will land. Re-run the app against the bridge before pushing.
++
++This repo is published standalone, not as a GitHub fork: GitHub hides forks from repository search by default.
++Push the branch as a normal repo, keep GPL-3.0, credit upstream in the first README line.
+diff --git a/README.md b/README.md
+index 96b0a095..52bfb633 100644
+--- a/README.md
++++ b/README.md
+@@ -1,172 +1,105 @@
+-<p align="center">
+-  <img alt="Tempus" title="Tempus" src="mockup/svg/tempus-horizontal-banner.png" width="250">
+-</p>
+-
+----
+-
+-<p align="center">
+-  <b>Access your music library on all your android devices</b>
+-</p>
+-
+-<div align="center">
+-
+-<a href="https://github.com/eddyizm/tempus/releases/">
+-    <img alt="Releases" src="https://img.shields.io/github/downloads/eddyizm/tempus/total.svg?color=4B95DE&style=flat">
+-</a>
+-  <!-- Reproducible build  -->
+-<a href="https://shields.rbtlog.dev/com.eddyizm.degoogled.tempus"><img src="https://shields.rbtlog.dev/simple/com.eddyizm.degoogled.tempus" alt="RB Status"></a>
+-<a href="https://www.gnu.org/licenses/gpl-3.0">
+-    <img src="https://img.shields.io/badge/license-GPL%20v3-2B6DBE.svg?style=flat">
+-</a>
+-</div>
+-
+-<p align="center">
+-    <a href="https://f-droid.org/packages/com.eddyizm.degoogled.tempus">
+-    <img src="https://f-droid.org/badge/get-it-on.png"
+-    alt="Get it on F-Droid"
+-    height="80">
+-    </a>
+-    <a href="https://github.com/eddyizm/tempus/releases"><img src="https://i.ibb.co/q0mdc4Z/get-it-on-github.png" width="200"></a>
+-    <a href="https://apt.izzysoft.de/fdroid/index/apk/com.eddyizm.degoogled.tempus"><img src="https://gitlab.com/IzzyOnDroid/repo/-/raw/master/assets/IzzyOnDroid.png" width="200"></a>
+-    <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22com.eddyizm.tempus%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Feddyizm%2Ftempus%22%2C%22author%22%3A%22eddyizm%22%2C%22name%22%3A%22Tempus%22%2C%22preferredApkIndex%22%3A0%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Afalse%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%2C%5C%22filterReleaseTitlesByRegEx%5C%22%3A%5C%22%5C%22%2C%5C%22filterReleaseNotesByRegEx%5C%22%3A%5C%22%5C%22%2C%5C%22verifyLatestTag%5C%22%3Afalse%2C%5C%22sortMethodChoice%5C%22%3A%5C%22date%5C%22%2C%5C%22useLatestAssetDateAsReleaseDate%5C%22%3Afalse%2C%5C%22releaseTitleAsVersion%5C%22%3Afalse%2C%5C%22trackOnly%5C%22%3Afalse%2C%5C%22versionExtractionRegEx%5C%22%3A%5C%22%5C%22%2C%5C%22matchGroupToUse%5C%22%3A%5C%22%5C%22%2C%5C%22versionDetection%5C%22%3Atrue%2C%5C%22releaseDateAsVersion%5C%22%3Afalse%2C%5C%22useVersionCodeAsOSVersion%5C%22%3Afalse%2C%5C%22apkFilterRegEx%5C%22%3A%5C%22tempus%5C%22%2C%5C%22invertAPKFilter%5C%22%3Afalse%2C%5C%22autoApkFilterByArch%5C%22%3Atrue%2C%5C%22appName%5C%22%3A%5C%22%5C%22%2C%5C%22appAuthor%5C%22%3A%5C%22%5C%22%2C%5C%22shizukuPretendToBeGooglePlay%5C%22%3Afalse%2C%5C%22allowInsecure%5C%22%3Afalse%2C%5C%22exemptFromBackgroundUpdates%5C%22%3Afalse%2C%5C%22skipUpdateNotifications%5C%22%3Afalse%2C%5C%22about%5C%22%3A%5C%22%5C%22%2C%5C%22refreshBeforeDownload%5C%22%3Afalse%2C%5C%22includeZips%5C%22%3Afalse%2C%5C%22zippedApkFilterRegEx%5C%22%3A%5C%22%5C%22%7D%22%2C%22overrideSource%22%3A%22GitHub%22%7D"><img width="200" src="https://github.com/user-attachments/assets/119e7ff4-2636-43cb-ab7f-1b6a58ac3570" /></a>
+-    <a href="https://www.openapk.net/tempus/com.eddyizm.degoogled.tempus/"><img src="https://camo.githubusercontent.com/cd56895b28a73ebd781a65b4f567add5419e45797a5cf1485ce408e851c2318e/68747470733a2f2f7777772e6f70656e61706b2e6e65742f696d616765732f6f70656e61706b2d62616467652e706e67" width="200"></a>
+-</p>
+- 
+-
+-**Tempus** is an open-source and privacy focused music client for Subsonic, designed and built natively for Android. It provides a seamless and intuitive music streaming experience, allowing you to access and play your Subsonic music library directly from your Android device. 
+-
+-Tempus does not rely on magic algorithms to decide what you should listen to. Instead, the interface is built around your listening history, randomness, and optionally integrates with services like Listenbrainz.org and Last.fm to personalize your music experience (These must be supported by your backend). 
+-
+-The project is a fork of [Tempo](#credits).
+-
+-[Changelog](CHANGELOG.md)  
+-[Wiki](USAGE.md)  
+-[Donate](https://github.com/eddyizm/tempus#donate)
++# tempus-ndlb
+ 
+-**If you find Tempus useful, please consider starring the project on GitHub. It would mean a lot to me and help promote the app to a wider audience.**
++Fork of [eddyizm/tempus](https://github.com/eddyizm/tempus) (Android Subsonic/OpenSubsonic player)
++with the ndlb tabs added on top of the bridge: Discover, Top Lists, DJ Sets, Gigs & Festivals.
+ 
+-**Use the Github version of the app for full Android Auto and Chromecast support.**
++- Upstream base: `v4.34.0`
++- Branch: `ndlb` (50 commits, 35 files, +8,417 lines for the source change, `ndlb-tempus.patch`,
++  i.e. `git diff v4.34.0..4fca637c`; the docs commit on top adds this README, FORK-NOTES,
++  `FORK-CHANGELOG.md`, `docs/screenshots/` and the patch file itself)
++- Licence: GPL-3.0 (upstream's licence, kept)
+ 
+-sha256 signing key fingerprint   
+-`B7:85:01:B9:34:D0:4E:0A:CA:8D:94:AF:D6:72:6A:4D:1D:CE:65:79:7F:1D:41:71:0F:64:3C:29:00:EB:1D:1D`  
++## What this fork adds
+ 
+-### Releases  
++A Discover tab host at the top level with four tabs:
+ 
+-Please note the two variants in the release assets include release/debug and 32/64 bit flavors.
++| tab | what it does |
++|---|---|
++| **Discover** | similar artists and albums, top songs, artist catalogue, missing albums, album detail, artist image, request album / discography / artist |
++| **Top Lists** | monthly charts (in-library vs not owned) |
++| **DJ Sets** | DJ-set search and fetch for artists you own, with in-library detection |
++| **Gigs & Festivals** | gigs and festivals from the optional `gigs` service |
+ 
+-🟥 `app-tempus` <- The github release with all the android auto/chromecast features 
++Plus: a remix dialog on a track, a "request a song" (fetch) flow in the Downloads tab, and the
++single-track lane hooked to the bridge's `POST /track`.
+ 
+-🟩`app-degoogled*` <- The izzyOnDroid release that goes without any of the google stuff. It is now available on izzyOnDroid (64bit) I am releasing the both 32/64bit apk's here on github for those who need a 32bit version.
++Row actions are glyphs, not words: a small grey download icon for a fetch, the round golden play
++button once a track is in the library, and a grey play/pause glyph for the 30-second preview.
++Downloads' "Latest tracks" lists the actual tracks the bridge reports as newly added.
+ 
++The new code is the package `com.eddyizm.tempus.ndlb` (thirteen files, about 6,200 lines):
++`NdlbDiscoverFragment.java`, `NdlbSection.java`, `NdlbDownloads.java`, `NdlbPlay.java`,
++`NdlbRemixDialog.java`, `NdlbActions.java`, `NdlbPreviewer.java`, `NdlbApi.kt`, `NdlbModels.kt`,
++`NdlbSettings.kt`, `NdlbText.kt`, `NdlbSettingsActivity.kt`, `NdlbSettingsFragment.kt`.
++Small upstream edits wire the fragment, the layout sector, the strings, the settings entry and
++the settings activity. Five unit test files (48 tests) sit under
++`app/src/test/java/com/eddyizm/tempus/ndlb/`.
+ 
+-## Features
+-
+-### 🟩F-droid & 🟥Github
+-- **Subsonic Integration**: Tempus seamlessly integrates with your Subsonic server, providing you with easy access to your entire music collection on the go.
+-- **Servers Supported**: Lightweight Media Server (LMS), Navidrome, Gonic, NextCloud Music, Ampache, Airsonic Advanced and more
+-- **Sleek and Intuitive UI**: Enjoy a clean and user-friendly interface designed to enhance your music listening experience, tailored to your preferences and listening history.
+-- **Browse and Search**: Easily navigate through your music library using various browsing and searching options, including artists, albums, genres, playlists, decades and more.
+-- **Streaming and Offline Mode**: Stream music directly from your Subsonic server. Offline mode is currently under active development and may have limitations when using multiple servers.
+-- **Auto Download**: New experimental feature to save every successfully streamed song to download are for offline usage and save bandwidth.
+-- **Playlist Management**: Create, edit, and manage playlists to curate your perfect music collection.
+-- **Gapless Playback**: Experience uninterrupted playback with gapless listening mode.
+-- **ReplayGain**: Volume normalization, preamp offset and clipping prevention if your metadata provide the information.
+-- **Scrobbling Integration**: Optionally integrate Tempus with Last.fm or Listenbrainz.org to scrobble your played tracks, gather music insights, and further personalize your music recommendations, if supported by your Subsonic server.
+-- **Podcasts**: If your Subsonic server supports it, listen to podcasts directly within Tempus, expanding your audio entertainment options.
+-- **Radio**: Tempus can now also search and save Internet radio stations on local device even without a backend subsonic api support. 
+-- **Instant Mix**: Full refactor of instant mix function which leverages subsonics similarSongs2 by artist/album and similarSongs endpoints to server a larger play queue more reliably.
+-- **Transcoding Support**: Activate transcoding of tracks on your Subsonic server, allowing you to set a transcoding profile for optimized streaming directly from the app. This feature requires support from your Subsonic server.
+-- **Multiple Libraries**: Tempus handles multi-library setups gracefully. They are displayed as Library folders.
+-- **Equalizer**: Option to use built-in or third-party equalizer.
+-- **Widget**: New widget to keeping the basic controls on your screen at all times.
+-- **Available in 14 languages**: Currently in Basque, Catalan, Chinese, French, German, Italian, Japanese, Korean, Polish, Portuguese, Russian, Spanish (Spain), Spanish (Latam) and Turkish
+-
+-### 🟥GitHub version only
+-- **Chromecast Support**: Stream your music to Chromecast devices. The support is currently in a rudimentary state.
+-- **Android Auto Support**: Enjoy your favorite music on the go with full Android Auto integration, allowing you to seamlessly control and listen to your tracks directly from your mobile device while driving.
+- 
+-## Screenshot
+-
+-<p align="center">
+-  <b>Light theme</b>
+-</p>
+-
+-<p align="center">
+-    <img src="mockup/1_light_tempus.png" width=200>
+-    <img src="mockup/2_light_tempus.png" width=200>
+-    <img src="mockup/3_light_tempus.png" width=200>
+-    <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4_light.png" width=200>
+-    <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/5_light.png" width=200>
+-    <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/6_light.png" width=200>
+-    <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/7_light.png" width=200>
+-</p>
+-
+-<br>
++## Screenshots
+ 
+ <p align="center">
+-  <b>Dark theme</b>
++  <img src="docs/screenshots/discover.png" width="22%" />
++  <img src="docs/screenshots/toplists.png" width="22%" />
++  <img src="docs/screenshots/djsets.png" width="22%" />
++  <img src="docs/screenshots/gigs.png" width="22%" />
+ </p>
+-
+ <p align="center">
+-    <img src="mockup/1_dark_tempus.png" width=200>
+-    <img src="mockup/2_dark_tempus.png" width=200>
+-    <img src="mockup/3_dark_tempus.png" width=200>
+-    <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4_dark.png" width=200>
+-    <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/5_dark.png" width=200>
+-    <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/6_dark.png" width=200>
+-    <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/7_dark.png" width=200>
+-    
++  <img src="docs/screenshots/artist-discography.png" width="22%" />
++  <img src="docs/screenshots/artist-albums.png" width="22%" />
++  <img src="docs/screenshots/remixes.png" width="22%" />
++  <img src="docs/screenshots/player.png" width="22%" />
+ </p>
+ 
+-## 🟥Github (Android Auto)
+-<p>
+-    <p align="left">
+-        <img src="mockup/usage/aa_thumbnails.jpg" width=317 style="margin-right:16px;">
+-        <img src="mockup/usage/aa_list.jpg" width=317>
+-    </p>
+-    <p align="left">
+-        <img src="mockup/usage/aa_tracks.jpg" width=317 style="margin-right:16px;">
+-        <img src="mockup/usage/aa_for_you.jpg" width=317>
+-    </p>
+-    <p align="left">
+-        <img src="mockup/usage/aa_AZ.jpg" width=317 style="margin-right:16px;">
+-        <img src="mockup/usage/aa_search.jpg" width=317>
+-    </p>
+-</p>
+-
+-## Contributing  
+-
+-Please fork and open PR's against the development branch. Make sure your PR builds successfully. 
+-
+-If there is an UI change, please include a before/after screenshot and a short video/gif if that helps elaborating the fix/feature in the PR. 
++## It needs the bridge
+ 
+-Please add simple unit tests when applicable.
++Same bridge as the desktop client (the `ndlb` repo). Field-level contract:
++`docs/DISCOVER-CONTRACT.md` in the bridge repo.
+ 
+-Not a hard requirement but any new feature/change should ideally include an update to the nacent documentation. 
++## Configuration
+ 
+-*Special Thanks -> core contributors*  
++In the app: **Settings -> Music requests & Discover** — one row that opens the fork's own settings
++page:
+ 
+-[tvillega](https://github.com/tvillega)  
+-[herrerad85](https://github.com/herrerad85)  
+-[MaFo-28](https://github.com/MaFo-28) for his amazing AA refactor
++| key | what |
++|---|---|
++| `ndlb_base_url` | the bridge base URL, e.g. `http://your-bridge:8687` |
++| `ndlb_token` | the `BRIDGE_TOKEN` value, sent as `X-NDLB-Token` |
++| `ndlb_gigs_url` | the optional gigs service base URL (empty = the Gigs tab hides) |
++| `ndlb_mix_source` | default DJ-set search source (YouTube / Mixcloud / … / Mixed bag) |
++| `ndlb_mix_persource` | rows per engine for the mixed bag (0 = bridge default) |
+ 
+-and everyone else who has helped move the fork forward with comments, feedback, testing and of course 
+-❤️ [contributors](https://github.com/eddyizm/tempus/graphs/contributors) ❤️
++The same page has a **Test connection** row (`GET /status` on the bridge) and shows which mixed-bag
++engines are ticked on the DJ Sets page.
+ 
+-## Donate
++Without `ndlb_base_url` the Discover tabs hide themselves and the app behaves like upstream
++Tempus.
+ 
+-<a href="https://liberapay.com/eddyizm/donate"><img alt="Donate using Liberapay" src="https://liberapay.com/assets/widgets/donate.svg"></a>  
++## Build
+ 
+-bitcoin: `3QVHSSCJvn6yXEcJ3A3cxYLMmbvFsrnUs5`    
++Toolchain: JDK 21, Android SDK with `platforms;android-37.0` and build-tools 36.1.0, the Gradle
++wrapper (9.8.0) fetches itself. Upstream flavors apply unchanged.
+ 
+-[**Buy me a Ko-Fi**](https://ko-fi.com/eddyizm)  
++```bash
++./gradlew assembleTempusDebug          # flavor names come from upstream's app/build.gradle
++./gradlew :app:testTempusDebugUnitTest --tests "com.eddyizm.tempus.ndlb.*"   # 48 unit tests
++```
+ 
+-## License
++Installable builds are attached to the Releases of this repo (debug-signed, like upstream's
++prerelease builds).
+ 
+-Tempus is released under the [GNU General Public License v3.0](LICENSE). Feel free to modify, distribute, and use the app in accordance with the terms of the license. Contributions to the project are also welcome. 
++## Versioning and changelog
+ 
++- `versionName` is the upstream base plus the fork suffix: **`4.34.0-ndlb.52`** = upstream v4.34.0,
++  fork build 52. `versionCode` stays upstream's, so a fork build installs over the same upstream
++  build and back.
++- Every public cut is a tag/release `ndlb.N` (e.g. `ndlb.52`) carrying its APK; the release notes
++  name the APK, its sha256 and the test count.
++- **`FORK-CHANGELOG.md`** lists what each fork build changed. Upstream's `CHANGELOG.md` is
++  untouched and still describes upstream's own releases.
++- The whole source delta against the pinned upstream tag is `ndlb-tempus.patch`; `FORK-NOTES.md`
++  names the exact commit range and the rebase recipe.
+ 
+-## Credits
+-Thanks to the original repo/creator [CappielloAntonio](https://github.com/CappielloAntonio) (forked from v3.9.0)
++## Reporting
+ 
+-[SeattleGuy](https://github.com/SeattleGuy) for the new logo design. 
++Issues and patches for the ndlb layer go here; player bugs that this diff does not touch belong
++upstream. `FORK-NOTES.md` has the diff map and the rebase recipe.
 diff --git a/app/build.gradle b/app/build.gradle
-index 14093f98..b0bd12dd 100644
+index 14093f98..52c8f837 100644
 --- a/app/build.gradle
 +++ b/app/build.gradle
 @@ -17,6 +17,9 @@ android {
@@ -8,7 +433,7 @@ index 14093f98..b0bd12dd 100644
          versionName '4.34.0'
 +        // ndlb fork: makes the fork's build identifiable on the phone (Settings/About) and in the
 +        // APK metadata. Bump the number for every build handed out.
-+        versionNameSuffix '-ndlb.52'
++        versionNameSuffix '-ndlb.60'
          testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
  
          javaCompileOptions {
@@ -39,17 +464,20 @@ index c28df146..cf9909be 100644
                  destId == R.id.artistCatalogueFragment ||
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbActions.java b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbActions.java
 new file mode 100644
-index 00000000..c565f32b
+index 00000000..af809d76
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbActions.java
-@@ -0,0 +1,139 @@
+@@ -0,0 +1,175 @@
 +package com.eddyizm.tempus.ndlb;
 +
 +import android.content.Context;
 +import android.graphics.drawable.Drawable;
 +import android.graphics.drawable.GradientDrawable;
++import android.text.TextUtils;
 +import android.view.Gravity;
 +import android.widget.TextView;
++
++import androidx.annotation.Nullable;
 +
 +import com.eddyizm.tempus.R;
 +
@@ -169,12 +597,45 @@ index 00000000..c565f32b
 +        return d;
 +    }
 +
-+    /** In flight: the download icon stays, a "…" beside it, dimmed. */
++    /** In flight, no word yet (the POST has not answered): the icon + "…", dimmed. */
 +    public static void fetching(Context ctx, TextView act) {
++        fetching(ctx, act, null);
++    }
++
++    /**
++     * In flight: the download icon stays and the LANE'S OWN STATUS WORD sits beside it — queued /
++     * searching / downloading — dimmed. One renderer for every screen that shows a row for the
++     * track (NdlbFetches drives it), so the same job reads the same on the charts, the artist page
++     * and the Remixes dialog, and coming back to a screen shows the live state, not a fresh button.
++     */
++    public static void fetching(Context ctx, TextView act, @Nullable String status) {
 +        act.setTag("action");
 +        act.setEnabled(false);
 +        act.setAlpha(0.5f);
-+        act.setText("…");
++        act.setTextSize(12f);
++        act.setMaxLines(1);
++        act.setEllipsize(TextUtils.TruncateAt.END);
++        String label = fetchLabel(ctx, status);
++        act.setCompoundDrawablesWithIntrinsicBounds(null, null, null, null);
++        act.setCompoundDrawables(glyph(ctx, R.drawable.ic_download, 18, NEUTRAL_INK), null, null, null);
++        act.setText(label);
++        act.setContentDescription(label);
++    }
++
++    /** "queued" -> "Queued…"; the lane's own word, so the row says what is really happening. */
++    public static String fetchLabel(Context ctx, @Nullable String status) {
++        if (status == null || status.isEmpty()) return ctx.getString(R.string.ndlb_state_fetching);
++        switch (status) {
++            case "queued":
++                return ctx.getString(R.string.ndlb_state_queued);
++            case "searching":
++                return ctx.getString(R.string.ndlb_state_searching);
++            case "downloading":
++                return ctx.getString(R.string.ndlb_state_downloading);
++            default:
++                return status.substring(0, 1).toUpperCase(java.util.Locale.US)
++                        + status.substring(1) + "…";
++        }
 +    }
 +
 +    /** Back to the download icon (fetch failed, timed out or the job vanished). */
@@ -791,10 +1252,10 @@ index 00000000..296b2757
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbDiscoverFragment.java b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbDiscoverFragment.java
 new file mode 100644
-index 00000000..b603fdf7
+index 00000000..9c9a80c5
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbDiscoverFragment.java
-@@ -0,0 +1,3001 @@
+@@ -0,0 +1,3432 @@
 +package com.eddyizm.tempus.ndlb;
 +
 +import android.content.Context;
@@ -812,6 +1273,7 @@ index 00000000..b603fdf7
 +import android.view.ViewGroup;
 +import android.view.inputmethod.EditorInfo;
 +import android.widget.EditText;
++import android.widget.GridLayout;
 +import android.widget.ImageView;
 +import android.widget.HorizontalScrollView;
 +import android.widget.LinearLayout;
@@ -879,6 +1341,28 @@ index 00000000..b603fdf7
 +    private NdlbPreviewer previewer;
 +    private NdlbArtistHit lastArtist;
 +
++    /**
++     * Where NdlbFetches sends the landed / failed / slow lines while this screen is alive: one
++     * process-wide registry drives every row, and the notice is the screen's own (tappable) toast.
++     */
++    private final NdlbFetches.Notice fetchNotice = new NdlbFetches.Notice() {
++        @Override
++        public void landed(NdlbTrackJob job, String artist, String title) {
++            toastPlayable(getString(R.string.ndlb_fetched_as, landedName(job, title)),
++                    () -> playSong(artist, title));
++        }
++
++        @Override
++        public void failed(String reason) {
++            toast(getString(R.string.ndlb_request_failed, reason));
++        }
++
++        @Override
++        public void slow() {
++            toast(getString(R.string.ndlb_fetch_slow));
++        }
++    };
++
 +    /* ---------- page chrome + Gigs page state (the gigs service has its own base URL) ---------- */
 +
 +    /** Which screen of the Discover tab is showing: discover / toplists / djsets / gigs. */
@@ -938,6 +1422,22 @@ index 00000000..b603fdf7
 +    private int gigsFestivals;
 +    private LinearLayout gigsBody;
 +    private TextView gigsStats;
++    /** Custom search in the gigs view (artist / keyword) - sent as `q=` to /gigs/events. */
++    private String gigsQuery = "";
++    /** "list" or "calendar": the gigs view can be browsed either way (owner, 2026-12-21). */
++    private String gigsMode = "list";
++    /** True while a single event's detail is on screen: Back must return to the gigs list. */
++    private boolean gigDetailOpen;
++    /** Month shown in the gigs calendar view (yyyy-MM, null = the first event's month). */
++    private String gigMonth = null;
++    /** Day picked in the calendar (yyyy-MM-dd), null = every day of the month. */
++    private String gigDayPick = null;
++    /** Pending debounce runnable for the gigs search field. */
++    private Runnable gigsSearchRun;
++    /** Months whose events are being fetched right now (calendar nav/swipe). */
++    private final java.util.Set<String> gigsMonthBusy = new java.util.HashSet<>();
++    /** Month calendar data: yyyy-MM -> that month's complete event list (own paged fetch). */
++    private final java.util.Map<String, java.util.List<NdlbGigEvent>> gigsCalendar = new java.util.HashMap<>();
 +
 +    private interface OnChip {
 +        void pick(String key);
@@ -1109,10 +1609,30 @@ index 00000000..b603fdf7
 +        backCb = new androidx.activity.OnBackPressedCallback(false) {
 +            @Override
 +            public void handleOnBackPressed() {
++                // The big player screen is the activity's bottom sheet. Back there must do what
++                // a swipe-down does: collapse the sheet and leave the tab you were reading alone.
++                // (owner, 2026-12-21: "when track is on big screen clicking back it reverts to
++                // discover main page instead of the open tab; swiping track down keeps the right
++                // tab page" - this callback was eating that Back press.)
++                android.app.Activity act = getActivity();
++                if (act instanceof com.eddyizm.tempus.ui.activity.MainActivity
++                        && ((com.eddyizm.tempus.ui.activity.MainActivity) act).isBottomSheetExpanded()) {
++                    ((com.eddyizm.tempus.ui.activity.MainActivity) act).collapseBottomSheetDelayed();
++                    return;
++                }
++                // Back inside the gigs tab walks back one level (detail -> gigs list) instead of
++                // jumping to the Discover landing page (owner, 2026-12-21: "if I click back from
++                // that opened view it reverts back to discover tab and not on the gig view").
++                if ("gigs".equals(page) && gigDetailOpen) {
++                    gigDetailOpen = false;
++                    renderGigs();
++                    return;
++                }
 +                openPage("discover");
 +            }
 +        };
 +        requireActivity().getOnBackPressedDispatcher().addCallback(getViewLifecycleOwner(), backCb);
++        NdlbFetches.setNotice(fetchNotice);
 +        refreshChrome();
 +    }
 +
@@ -1120,6 +1640,7 @@ index 00000000..b603fdf7
 +    public void onDestroyView() {
 +        destroyed = true;
 +        pageGen++;
++        NdlbFetches.clearNotice(fetchNotice);
 +        NdlbApi.cancelPageReads();
 +        stopPreview();
 +        if (previewer != null) previewer.release();
@@ -1157,14 +1678,9 @@ index 00000000..b603fdf7
 +        iv.setLayoutParams(lp);
 +        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
 +        if (!TextUtils.isEmpty(url)) {
-+            String src = url;
-+            if (!src.startsWith("http")) {
-+                // Library cover ids ("al-…", "ar-…") are not URLs: the app's own cover-art provider
-+                // serves them. Plain Glide.load(id) failed into the song placeholder, which read as
-+                // an odd note glyph in front of some DJ-set rows (owner, 2026-12-21).
-+                src = com.eddyizm.tempus.provider.AlbumArtContentProvider.contentUri(url).toString();
-+            }
-+            Glide.with(ctx).load(src).into(iv);
++            // Direct load: the content provider runs a nested Glide request inside openFile and
++            // deadlocks Glide's source pool (owner, 2026-12-21: covers blank across the app).
++            NdlbImages.load(ctx, iv, url);
 +        }
 +        return iv;
 +    }
@@ -1496,12 +2012,15 @@ index 00000000..b603fdf7
 +        TextView act = dlAction();
 +        r.addView(act);
 +        boolean inLib = Boolean.TRUE.equals(it.getOwned()) || isFetched(artist, title);
++        final double wantSec = secsOf(it.getDurationMs());
 +        if (TextUtils.isEmpty(artist) || TextUtils.isEmpty(title)) {
 +            act.setVisibility(View.GONE);
 +        } else if (inLib) {
 +            bindPlayable(r, act, artist, title);
++        } else if (attachFetch(artist, title, act, r, wantSec)) {
++            // a fetch for this track is already in flight: the row shows its live status
 +        } else if (canPost()) {
-+            act.setOnClickListener(v -> fetchTrack(artist, title, act, r, secsOf(it.getDurationMs())));
++            act.setOnClickListener(v -> fetchTrack(artist, title, act, r, wantSec));
 +        } else {
 +            act.setAlpha(0.4f);
 +            act.setEnabled(false);
@@ -1568,12 +2087,15 @@ index 00000000..b603fdf7
 +        // songId set). Chart rows used to read only the local fetched-prefs, so a track already in
 +        // the library offered Fetch — and tapping it sent tracklane hunting for a song on the disk.
 +        final boolean inLib = Boolean.TRUE.equals(it.getOwned()) || isFetched(artist, title);
++        final double wantSec = secsOf(it.getDurationMs());
 +        if (TextUtils.isEmpty(artist) || TextUtils.isEmpty(title)) {
 +            act.setVisibility(View.GONE);
 +        } else if (inLib) {
 +            bindPlayable(r, act, artist, title);
++        } else if (attachFetch(artist, title, act, r, wantSec)) {
++            // a fetch for this track is already in flight: the row shows its live status
 +        } else if (canPost()) {
-+            act.setOnClickListener(v -> fetchTrack(artist, title, act, r, secsOf(it.getDurationMs())));
++            act.setOnClickListener(v -> fetchTrack(artist, title, act, r, wantSec));
 +        } else {
 +            act.setAlpha(0.4f);
 +            act.setEnabled(false);
@@ -1586,7 +2108,7 @@ index 00000000..b603fdf7
 +            final TextView titleView = texts.get(0);
 +            titleView.setOnClickListener(v -> {
 +                if (inLib) playSong(artist, title);
-+                else if (canPost()) fetchTrack(artist, title, act, r, secsOf(it.getDurationMs()));
++                else if (canPost()) fetchTrack(artist, title, act, r, wantSec);
 +            });
 +        }
 +        if (texts.size() > 1 && !TextUtils.isEmpty(artist)) {
@@ -1621,11 +2143,6 @@ index 00000000..b603fdf7
 +        TextView t = actionText("");
 +        NdlbActions.dlIcon(ctx, t);
 +        return t;
-+    }
-+
-+    /** In flight: the icon stays, a "…" beside it, dimmed. */
-+    private void markFetching(final TextView act) {
-+        NdlbActions.fetching(ctx, act);
 +    }
 +
 +    /** Back to the download icon (fetch failed, timed out or the job vanished). */
@@ -2002,10 +2519,13 @@ index 00000000..b603fdf7
 +                TextView act = dlAction();
 +                r.addView(act);
 +                final boolean owned = Boolean.TRUE.equals(s.getOwned()) || isFetched(name, st);
++                final double wantSec = secsOf(s.getDurationMs());
 +                if (owned) {
 +                    bindPlayable(r, act, name, st);
++                } else if (attachFetch(name, st, act, r, wantSec)) {
++                    // in flight: the row shows the lane's live status
 +                } else if (canPost()) {
-+                    act.setOnClickListener(v -> fetchTrack(name, st, act, r, secsOf(s.getDurationMs())));
++                    act.setOnClickListener(v -> fetchTrack(name, st, act, r, wantSec));
 +                } else {
 +                    act.setAlpha(0.4f);
 +                    act.setEnabled(false);
@@ -2017,7 +2537,7 @@ index 00000000..b603fdf7
 +                    final TextView titleView = texts.get(0);
 +                    titleView.setOnClickListener(v -> {
 +                        if (isFetched(name, st) || Boolean.TRUE.equals(s.getOwned())) playSong(name, st);
-+                        else if (canPost()) fetchTrack(name, st, act, r, secsOf(s.getDurationMs()));
++                        else if (canPost()) fetchTrack(name, st, act, r, wantSec);
 +                    });
 +                }
 +                if (texts.size() > 1) {
@@ -2139,12 +2659,14 @@ index 00000000..b603fdf7
 +                        final String tt = t.getTitle() == null ? "" : t.getTitle();
 +                        TextView act = dlAction();
 +                        r.addView(act);
++                        final double wantSec = secsOf(t.getLengthMs());
 +                        if (Boolean.TRUE.equals(t.getOwned()) || isFetched(artistName, tt)) {
 +                            paintGoldPlay(act);
 +                            act.setOnClickListener(v -> playSong(artistName, tt));
++                        } else if (attachFetch(artistName, tt, act, r, wantSec)) {
++                            // in flight: the row shows the lane's live status
 +                        } else if (canPost()) {
-+                            act.setOnClickListener(v -> fetchTrack(artistName, tt, act, null,
-+                                    secsOf(t.getLengthMs())));
++                            act.setOnClickListener(v -> fetchTrack(artistName, tt, act, r, wantSec));
 +                        } else {
 +                            act.setAlpha(0.4f);
 +                            act.setEnabled(false);
@@ -2671,81 +3193,56 @@ index 00000000..b603fdf7
 +        fetchTrack(artist, title, action, row, 0.0);
 +    }
 +
-+    private void fetchTrack(final String artist, final String title, final TextView action,
-+                            @Nullable final LinearLayout row, final double wantSec) {
-+        markFetching(action);
-+        final int gen = pageGen;
-+        EXECUTOR.execute(() -> {
-+            final NdlbOutcome<NdlbTrackJob> out = NdlbApi.INSTANCE.track(ctx, artist, title, wantSec);
-+            onPage(gen, () -> {
-+                if (destroyed) return;
-+                NdlbTrackJob job = ok(out);
-+                if (job != null && (Boolean.TRUE.equals(job.getAlready()) || "done".equals(job.getStatus()))) {
-+                    markFetched(artist, title);
-+                    if (row != null) bindPlayable(row, action, artist, title);
-+                    else {
-+                        paintGoldPlay(action);
-+                        action.setOnClickListener(v -> playSong(artist, title));
-+                    }
-+                    toastPlayable(getString(R.string.ndlb_fetched_as, landedName(job, title)),
-+                            () -> playSong(artist, title));
-+                    return;
-+                }
-+                if (job != null && job.getId() != null && !job.isTerminal()) {
-+                    poll(job.getId(), action, 0, row);
-+                    return;
-+                }
-+                resetFetchAction(action);
-+                toast(getString(R.string.ndlb_request_failed, NdlbUi.describe(out)));
-+            });
-+        });
++    /**
++     * Paint a row's action with the LIVE in-flight state of (artist,title) and subscribe the row
++     * to it (NdlbFetches owns the POST and the poll). Returns false when nothing is in flight, so
++     * the caller draws its normal download icon.
++     *
++     * This is what makes the state survive a re-render: the row is rebuilt from the registry's
++     * status word ("Queued…" / "Searching…" / "Downloading…") instead of a fresh dl icon, and when
++     * the track lands the row flips to the golden Play button (owner, 2026-12-22).
++     */
++    private boolean attachFetch(final String artist, final String title, final TextView act,
++                               @Nullable final LinearLayout row, final double wantSec) {
++        NdlbFetches.RowWatch w = new NdlbFetches.RowWatch() {
++            @Override
++            public void status(@Nullable String status) {
++                NdlbActions.fetching(ctx, act, status);
++            }
++
++            @Override
++            public void landed(NdlbTrackJob job) {
++                markFetched(artist, title);
++                applyPlayable(row, act, artist, title);
++            }
++
++            @Override
++            public void failed(@Nullable String reason) {
++                resetFetchAction(act);
++                act.setOnClickListener(v -> fetchTrack(artist, title, act, row, wantSec));
++            }
++        };
++        return NdlbFetches.attach(ctx, act, artist, title, w);
 +    }
 +
-+    private void poll(final String jobId, final TextView action, final int attempt,
-+                      @Nullable final LinearLayout row) {
-+        if (destroyed || attempt >= 120) {   // 120 x 2.5 s = 5 min (a Fetch took 90 s on the emulator)
-+            if (!destroyed) {
-+                resetFetchAction(action);
-+                toast(getString(R.string.ndlb_fetch_slow));
-+            }
++    /** A landed row: the golden Play button, with or without a row container to make clickable. */
++    private void applyPlayable(@Nullable final LinearLayout row, final TextView act,
++                               final String artist, final String title) {
++        if (row != null) {
++            bindPlayable(row, act, artist, title);
 +            return;
 +        }
-+        // A poll belongs to a job, not to a page generation: a re-render while the Fetch runs
-+        // (e.g. a Request on the artist page) must not forget it (cassandra D3).
-+        MAIN.postDelayed(() -> EXECUTOR.execute(() -> {
-+            final NdlbOutcome<NdlbTrackJob> out = NdlbApi.INSTANCE.trackJob(ctx, jobId);
-+            MAIN.post(() -> {
-+                if (destroyed) return;
-+                NdlbTrackJob job = ok(out);
-+                if (job == null) {
-+                    if (NdlbOutcome.isNotFound(out)) {
-+                        resetFetchAction(action);
-+                        return;
-+                    }
-+                    poll(jobId, action, attempt + 1, row);
-+                    return;
-+                }
-+                if ("done".equals(job.getStatus())) {
-+                    String a = job.getArtist() == null ? "" : job.getArtist();
-+                    String t = job.getTitle() == null ? "" : job.getTitle();
-+                    markFetched(a, t);
-+                    if (row != null) bindPlayable(row, action, a, t);
-+                    else bindPlayable(new LinearLayout(ctx), action, a, t);
-+                    toastPlayable(getString(R.string.ndlb_fetched_as, landedName(job, "done")),
-+                            () -> playSong(job.getArtist() == null ? "" : job.getArtist(),
-+                                    job.getTitle() == null ? "" : job.getTitle()));
-+                } else if (job.isTerminal()) {
-+                    resetFetchAction(action);
-+                    toast(getString(R.string.ndlb_request_failed,
-+                            job.getError() != null ? job.getError() : String.valueOf(job.getStatus())));
-+                } else {
-+                    String st = job.getStatus() == null ? "" : job.getStatus();
-+                    action.setText(st.isEmpty() ? "…"
-+                            : (st.substring(0, 1).toUpperCase() + st.substring(1) + "…"));
-+                    poll(jobId, action, attempt + 1, row);
-+                }
-+            });
-+        }), 2500);
++        paintGoldPlay(act);
++        act.setEnabled(true);
++        act.setOnClickListener(v -> playSong(artist, title));
++    }
++
++    private void fetchTrack(final String artist, final String title, final TextView action,
++                            @Nullable final LinearLayout row, final double wantSec) {
++        // The registry dedupes: a second tap on a track that is already in flight joins the
++        // running job instead of POSTing again.
++        NdlbFetches.start(ctx, artist, title, wantSec, artist, title);
++        attachFetch(artist, title, action, row, wantSec);
 +    }
 +
 +    /* ---------- DJ sets page (library sets + weekly shows + search via /mixes) ---------- */
@@ -3323,10 +3820,70 @@ index 00000000..b603fdf7
 +    private void renderGigs() {
 +        stopPreview();
 +        clear();
++        gigDetailOpen = false;
++        // a rebuilt page (new filters, new view mode) starts the calendar from the earliest event
++        gigMonth = null;
++        gigDayPick = null;
++        gigsCalendar.clear();
 +        page = "gigs";
 +        refreshChrome();
 +        // The tab strip above is the way back now; the page keeps its title only.
 +        content.addView(row(getString(R.string.ndlb_gigs_title), "", null));
++        // Custom search (artist or keyword) -> `q=` on /gigs/events. Debounced, and it reloads
++        // only the list body so the keyboard and the caret stay where they are.
++        final android.widget.EditText gigSearch = new android.widget.EditText(ctx);
++        gigSearch.setSingleLine(true);
++        gigSearch.setTextSize(15f);
++        gigSearch.setHint(getString(R.string.ndlb_gigs_search_hint));
++        gigSearch.setText(gigsQuery);
++        gigSearch.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
++        gigSearch.setPadding(dp(4), dp(6), dp(4), dp(6));
++        gigSearch.setOnEditorActionListener((tv, actionId, ev) -> {
++            if (scrollView != null) scrollView.removeCallbacks(gigsSearchRun);
++            final String q = tv.getText().toString().trim();
++            if (!q.equals(gigsQuery)) {
++                gigsQuery = q;
++                gigDayPick = null;
++                loadGigs(true);
++            }
++            return true;
++        });
++        gigSearch.addTextChangedListener(new android.text.TextWatcher() {
++            @Override
++            public void beforeTextChanged(CharSequence c, int a, int b, int d) { }
++
++            @Override
++            public void onTextChanged(CharSequence c, int a, int b, int d) { }
++
++            @Override
++            public void afterTextChanged(android.text.Editable e) {
++                final String q = e.toString().trim();
++                if (scrollView == null) return;
++                scrollView.removeCallbacks(gigsSearchRun);
++                gigsSearchRun = () -> {
++                    if (destroyed || "gigs".equals(page) == false) return;
++                    if (!q.equals(gigsQuery)) {
++                        gigsQuery = q;
++                        gigDayPick = null;
++                        loadGigs(true);
++                    }
++                };
++                scrollView.postDelayed(gigsSearchRun, 450);
++            }
++        });
++        content.addView(gigSearch);
++        // List | Calendar toggle (owner, 2026-12-21: "no calendar view or toggle between").
++        content.addView(chipRow(new String[]{"list", "calendar"},
++                new String[]{getString(R.string.ndlb_gigs_mode_list),
++                        getString(R.string.ndlb_gigs_mode_calendar)}, gigsMode, k -> {
++                    gigsMode = k;
++                    gigDayPick = null;
++                    renderGigs();
++                }));
++        if ("calendar".equals(gigsMode)) {
++            // the calendar has its own (much longer) range: a month view over the whole list
++            // still filters by the when-chips below, but the grid itself is driven by dates
++        }
 +        content.addView(chipRow(GIG_WHEN, new String[]{
 +                getString(R.string.ndlb_gigs_when_week),
 +                getString(R.string.ndlb_gigs_when_month),
@@ -3431,7 +3988,9 @@ index 00000000..b603fdf7
 +        final int offset = reset ? 0 : gigsEvents.size();
 +        EXECUTOR.execute(() -> {
 +            final NdlbOutcome<NdlbGigsResponse> out = NdlbApi.INSTANCE.gigsEvents(
-+                    ctx, from, to, gigsSort, null, country, radius, gigsMatchOnly, GIGS_PAGE, offset,
++                    ctx, from, to, gigsSort,
++                    gigsQuery == null || gigsQuery.trim().isEmpty() ? null : gigsQuery.trim(),
++                    country, radius, gigsMatchOnly, GIGS_PAGE, offset,
 +                    NdlbSettings.INSTANCE.gigsLoc(ctx));
 +            onPage(gen, () -> {
 +                if (destroyed || gigsBody == null) return;
@@ -3479,6 +4038,10 @@ index 00000000..b603fdf7
 +            gigsBody.addView(none);
 +            return;
 +        }
++        if ("calendar".equals(gigsMode)) {
++            renderGigsCalendar();   // draws its own rows and its own "Show more"
++            return;
++        }
 +        for (NdlbGigEvent e : gigsEvents) gigsBody.addView(gigRow(e));
 +        if (gigsEvents.size() < gigsTotal) {
 +            TextView more = actionText(getString(R.string.ndlb_gigs_show_more, gigsEvents.size(), gigsTotal));
@@ -3491,7 +4054,294 @@ index 00000000..b603fdf7
 +        }
 +    }
 +
-+    /** True when an event with this id is already in the accumulated list (page overlap guard). */
++    /** yyyy-MM-dd of an ISO start ("" when it cannot be read). */
++    private static String gigDateKey(@Nullable String iso) {
++        if (iso != null && iso.length() >= 10 && iso.charAt(4) == '-' && iso.charAt(7) == '-') {
++            return iso.substring(0, 10);
++        }
++        java.util.Date d = parseIso(iso);
++        return d == null ? "" : new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(d);
++    }
++
++    private static String monthAdd(String yyyyMm, int delta) {
++        try {
++            int y = Integer.parseInt(yyyyMm.substring(0, 4));
++            int m = Integer.parseInt(yyyyMm.substring(5, 7)) - 1 + delta;
++            while (m < 0) { m += 12; y--; }
++            while (m > 11) { m -= 12; y++; }
++            return String.format(java.util.Locale.US, "%04d-%02d", y, m + 1);
++        } catch (Exception exc) {  // noqa: BLE001
++            return isoDay(0).substring(0, 7);
++        }
++    }
++
++    private static String monthLabel(String yyyyMm, int delta) {
++        try {
++            int y = Integer.parseInt(yyyyMm.substring(0, 4));
++            int m = Integer.parseInt(yyyyMm.substring(5, 7)) - 1 + delta;
++            while (m < 0) { m += 12; y--; }
++            while (m > 11) { m -= 12; y++; }
++            java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("MMM yyyy", java.util.Locale.getDefault());
++            return f.format(new java.util.GregorianCalendar(y, m, 1).getTime());
++        } catch (Exception exc) {  // noqa: BLE001
++            return yyyyMm;
++        }
++    }
++
++    /** The month the calendar is showing (or would default to when none is picked yet). */
++    private String currentGigMonth() {
++        if (gigMonth != null && gigMonth.length() == 7) return gigMonth;
++        String earliest = "";
++        for (NdlbGigEvent e : gigsEvents) {
++            String d = gigDateKey(e.getStart());
++            if (d.length() >= 10 && (earliest.isEmpty() || d.compareTo(earliest) < 0)) earliest = d;
++        }
++        return earliest.length() >= 10 ? earliest.substring(0, 7) : isoDay(0).substring(0, 7);
++    }
++
++    /** Previous/next month: redraw at once, then make sure that month's events are loaded. */
++    private void changeGigMonth(int delta) {
++        gigMonth = monthAdd(currentGigMonth(), delta);
++        gigDayPick = null;
++        renderGigsCalendar();
++        ensureGigsMonth(gigMonth);
++    }
++
++    /** Last day of a yyyy-MM month as "YYYY-MM-DDT23:59:59" (the service rejects an invalid date
++     *  like 2027-02-31 and then falls back to now+90 days, which quietly returns another window). */
++    private static String monthEndIso(String yyyyMm) {
++        try {
++            int y = Integer.parseInt(yyyyMm.substring(0, 4));
++            int mo = Integer.parseInt(yyyyMm.substring(5, 7));
++            java.util.Calendar c = new java.util.GregorianCalendar(y, mo - 1, 1);
++            int last = c.getActualMaximum(java.util.Calendar.DAY_OF_MONTH);
++            return String.format(java.util.Locale.US, "%04d-%02d-%02dT23:59:59", y, mo, last);
++        } catch (Exception exc) {  // noqa: BLE001
++            return yyyyMm + "-28T23:59:59";
++        }
++    }
++
++    /**
++     * Load one month's events into {@link #gigsCalendar}, paging 200 per call until the month is
++     * complete. A month with a big weekend easily exceeds one page (Feb 6 2027 had 32 events, the
++     * while list window is a single 150-row page), so a single call is what left the rest of the
++     * month blank (owner, 2026-12-21: "missing months of data").
++     */
++    private void ensureGigsMonth(final String m) {
++        if (m == null || m.length() != 7) return;
++        if (gigsCalendar.containsKey(m) || !gigsMonthBusy.add(m)) return;
++        final int gen = pageGen;
++        final String from = m + "-01";
++        final String to = monthEndIso(m);
++        final String country = "fi".equals(gigsWhere) ? "FI"
++                : "nordics".equals(gigsWhere) ? "nordics" : null;
++        final Integer radius = "nearby".equals(gigsWhere) ? 25 : null;
++        final String q = gigsQuery == null || gigsQuery.trim().isEmpty() ? null : gigsQuery.trim();
++        EXECUTOR.execute(() -> {
++            final java.util.List<NdlbGigEvent> got = new java.util.ArrayList<>();
++            int offset = 0;
++            int total = -1;
++            for (int pg = 0; pg < 8; pg++) {                 // hard cap 1600 events in one month
++                final NdlbOutcome<NdlbGigsResponse> out = NdlbApi.INSTANCE.gigsEvents(
++                        ctx, from, to, "date", q, country, radius, gigsMatchOnly, 200, offset,
++                        NdlbSettings.INSTANCE.gigsLoc(ctx));
++                final NdlbGigsResponse resp = ok(out);
++                if (resp == null) break;
++                final java.util.List<NdlbGigEvent> evs = resp.getEvents() == null
++                        ? java.util.Collections.<NdlbGigEvent>emptyList() : resp.getEvents();
++                got.addAll(evs);
++                total = resp.getTotal();
++                offset += evs.size();
++                if (evs.isEmpty() || evs.size() < 200 || (total > 0 && offset >= total)) break;
++            }
++            MAIN.post(() -> {
++                gigsMonthBusy.remove(m);
++                if (destroyed || gen != pageGen) return;
++                gigsCalendar.put(m, got);
++                if ("gigs".equals(page) && "calendar".equals(gigsMode) && m.equals(currentGigMonth())) {
++                    renderGigsCalendar();
++                }
++            });
++        });
++    }
++
++    /**
++     * The gigs as a month calendar (owner, 2026-12-21: "no calendar view or toggle between").
++     * 7 columns, Monday first; a day with events is accent + bold and tapping it lists that day's
++     * events below the grid (tap again to go back to the whole month). Counts come from the
++     * month's OWN paged fetch ({@link #gigsCalendar}); the list window is too short to count from.
++     * Swipe left/right through the months.
++     */
++    private void renderGigsCalendar() {
++        if (gigsBody == null) return;
++        // Clearing first is what makes a redraw REPLACE the grid instead of appending a second
++        // one below it (ndlb.55 fix).
++        gigsBody.removeAllViews();
++        final String m = currentGigMonth();
++        gigMonth = m;
++        java.util.Map<String, java.util.List<NdlbGigEvent>> byDay = new java.util.HashMap<>();
++        java.util.List<NdlbGigEvent> monthEvents = gigsCalendar.get(m);
++        if (monthEvents != null) {
++            for (NdlbGigEvent e : monthEvents) {
++                String d = gigDateKey(e.getStart());
++                if (d.length() >= 10) byDay.computeIfAbsent(d, k -> new java.util.ArrayList<>()).add(e);
++            }
++        }
++        int year, month;
++        try {
++            year = Integer.parseInt(m.substring(0, 4));
++            month = Integer.parseInt(m.substring(5, 7)) - 1;
++        } catch (Exception exc) {  // noqa: BLE001
++            year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR);
++            month = java.util.Calendar.getInstance().get(java.util.Calendar.MONTH);
++        }
++
++        // month navigation
++        LinearLayout nav = new LinearLayout(ctx);
++        nav.setOrientation(LinearLayout.HORIZONTAL);
++        TextView prev = actionText("\u2039 " + monthLabel(m, -1));
++        prev.setTextSize(13f);
++        prev.setOnClickListener(v -> changeGigMonth(-1));
++        TextView title = new TextView(ctx);
++        title.setText(monthLabel(m, 0));
++        title.setTextSize(15f);
++        title.setTypeface(title.getTypeface(), Typeface.BOLD);
++        title.setPadding(dp(12), 0, dp(12), 0);
++        TextView next = actionText(monthLabel(m, 1) + " \u203a");
++        next.setTextSize(13f);
++        next.setOnClickListener(v -> changeGigMonth(1));
++        nav.addView(prev);
++        nav.addView(title);
++        nav.addView(next);
++        gigsBody.addView(nav);
++
++        // swipe tracker: raw finger travel (not GestureDetector fling velocity, which a normal
++        // phone swipe often misses). A swipe that the ScrollView steals arrives as ACTION_CANCEL,
++        // so that ends the gesture too.
++        final float dens = ctx.getResources().getDisplayMetrics().density;
++        final float[] down = new float[2];
++        final View.OnTouchListener swipe = new View.OnTouchListener() {
++            @Override
++            public boolean onTouch(View v, android.view.MotionEvent ev) {
++                switch (ev.getActionMasked()) {
++                    case android.view.MotionEvent.ACTION_DOWN:
++                        down[0] = ev.getRawX();
++                        down[1] = ev.getRawY();
++                        return false;
++                    case android.view.MotionEvent.ACTION_UP:
++                    case android.view.MotionEvent.ACTION_CANCEL: {
++                        float dx = ev.getRawX() - down[0];
++                        float dy = ev.getRawY() - down[1];
++                        if (Math.abs(dx) > 56f * dens && Math.abs(dx) > Math.abs(dy) * 1.25f) {
++                            changeGigMonth(dx < 0 ? 1 : -1);
++                            return ev.getActionMasked() == android.view.MotionEvent.ACTION_UP;
++                        }
++                        return false;
++                    }
++                    default:
++                        return false;
++                }
++            }
++        };
++
++        // 7-column grid, Monday first
++        GridLayout grid = new GridLayout(ctx);
++        grid.setColumnCount(7);
++        grid.setOnTouchListener(swipe);
++        String[] weekdays = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
++        for (String w : weekdays) {
++            TextView h = new TextView(ctx);
++            h.setText(w);
++            h.setTextSize(11f);
++            h.setAlpha(0.6f);
++            h.setGravity(Gravity.CENTER);
++            GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
++            lp.width = 0;
++            lp.columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f);
++            h.setLayoutParams(lp);
++            grid.addView(h);
++        }
++        java.util.Calendar cal = new java.util.GregorianCalendar(year, month, 1);
++        int lead = (cal.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7;   // Sunday=1 -> Monday=0
++        for (int i = 0; i < lead; i++) {
++            TextView blank = new TextView(ctx);
++            GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
++            lp.width = 0;
++            lp.columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f);
++            lp.height = dp(40);
++            blank.setLayoutParams(lp);
++            blank.setOnTouchListener(swipe);
++            grid.addView(blank);
++        }
++        int days = cal.getActualMaximum(java.util.Calendar.DAY_OF_MONTH);
++        for (int d = 1; d <= days; d++) {
++            final String key = String.format(java.util.Locale.US, "%04d-%02d-%02d", year, month + 1, d);
++            int n = byDay.containsKey(key) ? byDay.get(key).size() : 0;
++            TextView cell = new TextView(ctx);
++            cell.setText(n > 0 ? (d + " \u00b7" + n) : String.valueOf(d));
++            cell.setTextSize(13f);
++            cell.setGravity(Gravity.CENTER);
++            cell.setPadding(0, dp(8), 0, dp(8));
++            boolean picked = key.equals(gigDayPick);
++            if (n > 0) {
++                cell.setTextColor(accent());
++                cell.setTypeface(cell.getTypeface(), Typeface.BOLD);
++            }
++            cell.setAlpha(n > 0 || picked ? 1f : 0.35f);
++            if (picked) cell.setBackgroundColor(0x33888888);
++            GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
++            lp.width = 0;
++            lp.columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f);
++            lp.height = dp(40);
++            cell.setLayoutParams(lp);
++            cell.setOnClickListener(v -> {
++                gigDayPick = key.equals(gigDayPick) ? null : key;
++                renderGigsCalendar();
++            });
++            cell.setOnTouchListener(swipe);
++            grid.addView(cell);
++        }
++        gigsBody.addView(grid);
++
++        // the month is fetched per month; while it is in flight (or if the fetch came back empty)
++        // say so instead of drawing an empty month as if it were real.
++        if (monthEvents == null) {
++            ensureGigsMonth(m);
++            TextView loading = new TextView(ctx);
++            loading.setText(getString(R.string.ndlb_gigs_loading));
++            loading.setAlpha(0.6f);
++            loading.setTextSize(13f);
++            loading.setPadding(0, dp(8), 0, 0);
++            gigsBody.addView(loading);
++            return;
++        }
++
++        java.util.List<NdlbGigEvent> shown = new java.util.ArrayList<>();
++        for (NdlbGigEvent e : monthEvents) {
++            if (gigDayPick != null) {
++                if (gigDayPick.equals(gigDateKey(e.getStart()))) shown.add(e);
++            } else {
++                shown.add(e);
++            }
++        }
++        TextView count = new TextView(ctx);
++        count.setText(getString(R.string.ndlb_gigs_month_count, monthEvents.size(), monthLabel(m, 0)));
++        count.setTextSize(12f);
++        count.setAlpha(0.6f);
++        count.setPadding(0, dp(6), 0, dp(2));
++        gigsBody.addView(count);
++        if (shown.isEmpty()) {
++            TextView none = new TextView(ctx);
++            none.setText(R.string.ndlb_gigs_none);
++            none.setAlpha(0.7f);
++            none.setTextSize(13f);
++            none.setPadding(0, dp(8), 0, 0);
++            gigsBody.addView(none);
++            return;
++        }
++        for (NdlbGigEvent e : shown) gigsBody.addView(gigRow(e));
++    }
++
 +    private boolean hasGig(NdlbGigEvent e) {
 +        String id = nz(e.getId());
 +        if (id.isEmpty()) return false;
@@ -3600,6 +4450,7 @@ index 00000000..b603fdf7
 +    private void openGig(final NdlbGigEvent item) {
 +        stopPreview();
 +        clear();
++        gigDetailOpen = true;
 +        page = "gigs";
 +        refreshChrome();
 +        final int gen = pageGen;
@@ -3687,7 +4538,24 @@ index 00000000..b603fdf7
 +                box.addView(map);
 +            }
 +        }
-+        if (!TextUtils.isEmpty(e.getImage())) box.addView(thumb(e.getImage(), 140));
++        // Ticket price as its own row (owner, 2026-12-21): cheapest..dearest across the ticket
++        // links, shown when any source carries a price.
++        String price = gigPriceLine(e);
++        if (price != null) {
++            box.addView(row(getString(R.string.ndlb_gigs_price), price, null));
++        }
++        // A bigger event picture in the detail view (was a 140 dp thumb next to the text).
++        if (!TextUtils.isEmpty(e.getImage())) {
++            ImageView hero = new ImageView(ctx);
++            LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
++                    ViewGroup.LayoutParams.MATCH_PARENT, dp(220));
++            hlp.topMargin = dp(8);
++            hlp.bottomMargin = dp(4);
++            hero.setLayoutParams(hlp);
++            hero.setScaleType(ImageView.ScaleType.CENTER_CROP);
++            NdlbImages.load(ctx, hero, e.getImage());
++            box.addView(hero);
++        }
 +
 +        List<NdlbGigLineup> lineup = e.getLineup();
 +        if (lineup != null && !lineup.isEmpty()) {
@@ -3779,6 +4647,30 @@ index 00000000..b603fdf7
 +        return box;
 +    }
 +
++    /** "20-25 EUR" / "20 EUR" from the ticket links, or null when no source knows a price. */
++    @Nullable
++    private static String gigPriceLine(@Nullable NdlbGigEvent e) {
++        if (e == null || e.getLinks() == null || e.getLinks().getTickets() == null) return null;
++        Double min = null;
++        Double max = null;
++        String cur = "";
++        for (NdlbGigTicket tk : e.getLinks().getTickets()) {
++            if (tk == null) continue;
++            if (tk.getPriceMin() == null && tk.getPriceMax() == null) continue;
++            double a = tk.getPriceMin() != null ? tk.getPriceMin() : tk.getPriceMax();
++            double b = tk.getPriceMax() != null ? tk.getPriceMax() : tk.getPriceMin();
++            min = min == null ? a : Math.min(min, a);
++            max = max == null ? b : Math.max(max, b);
++            if (TextUtils.isEmpty(cur) && !TextUtils.isEmpty(tk.getCurrency())) cur = tk.getCurrency();
++        }
++        if (min == null || max == null) return null;
++        String sym = "EUR".equalsIgnoreCase(cur) ? "\u20ac" : (TextUtils.isEmpty(cur) ? "" : cur + " ");
++        if (Math.abs(min - max) < 0.01) {
++            return (String.format(java.util.Locale.US, "%.0f", min) + " " + sym).trim();
++        }
++        return (String.format(java.util.Locale.US, "%.0f\u2013%.0f", min, max) + " " + sym).trim();
++    }
++
 +    /** Open an external link (event page, ticket shop, map, ICS) in whatever app answers. */
 +    private void openUrl(@Nullable String url) {
 +        if (TextUtils.isEmpty(url)) return;
@@ -3798,10 +4690,10 @@ index 00000000..b603fdf7
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbDownloads.java b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbDownloads.java
 new file mode 100644
-index 00000000..8a8bf2a3
+index 00000000..eb26d99e
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbDownloads.java
-@@ -0,0 +1,528 @@
+@@ -0,0 +1,534 @@
 +package com.eddyizm.tempus.ndlb;
 +
 +import android.content.Context;
@@ -3867,7 +4759,9 @@ index 00000000..8a8bf2a3
 +    private static final String TAB_TRACKS = "tracks";
 +    private static final String TAB_ALBUMS = "albums";
 +    private static final String TAB_DJSETS = "djsets";
-+    private static final String[] TABS = {TAB_BRIDGE, TAB_TRACKS, TAB_ALBUMS, TAB_DJSETS};
++    // Tracks in front, Bridge last (owner, 2026-12-21: "Tracks should be the front one.
++    // And bridge should be moved to right").
++    private static final String[] TABS = {TAB_TRACKS, TAB_ALBUMS, TAB_DJSETS, TAB_BRIDGE};
 +
 +    /** Which sub-tab was open last (kept for the process, not a persisted pref). */
 +    private static String selectedTab = TAB_TRACKS;
@@ -4104,7 +4998,10 @@ index 00000000..8a8bf2a3
 +                    String sub = ra.getArtist() == null ? "" : credits(ra.getArtist());
 +                    final String albumId = ra.getAlbumId();
 +                    final String albumLabel = ra.getTitle() == null ? "" : ra.getTitle();
-+                    grid.addView(cell(ctx, ra.getAlbumId(), albumLabel, sub,
++                    // the bridge now carries `cover`; fall back to the album id, which Navidrome's
++                    // getCoverArt also answers (owner, 2026-12-21: grid squares were blank)
++                    String coverId = TextUtils.isEmpty(ra.getCover()) ? albumId : ra.getCover();
++                    grid.addView(cell(ctx, coverId, albumLabel, sub,
 +                            v -> openAlbum(ctx, albumId, albumLabel)));
 +                }
 +                box.addView(grid);
@@ -4147,14 +5044,17 @@ index 00000000..8a8bf2a3
 +                GridLayout grid = grid(ctx);
 +                int shown = 0;
 +                for (NdlbDjSet d : sorted) {
-+                    if (d == null || TextUtils.isEmpty(d.getCover())) continue;
++                    if (d == null) continue;
 +                    if (shown++ >= GRID_CAP) break;
++                    // a DJ-set album usually has no embedded art: pass the album id so Navidrome
++                    // serves its placeholder instead of the whole row being dropped (2026-12-21)
++                    String coverId = TextUtils.isEmpty(d.getCover()) ? d.getAlbumId() : d.getCover();
 +                    String name = d.getName() == null ? "" : d.getName();
 +                    String sub = (d.getArtist() == null ? "" : d.getArtist())
 +                            + (d.getYear() != null && d.getYear() > 0 ? " · " + d.getYear() : "");
 +                    final String albumId = d.getAlbumId();
 +                    final String artist = d.getArtist() == null ? "" : d.getArtist();
-+                    grid.addView(cell(ctx, d.getCover(), name, sub, v -> {
++                    grid.addView(cell(ctx, coverId, name, sub, v -> {
 +                        if (!TextUtils.isEmpty(albumId)) openAlbum(ctx, albumId, name);
 +                        else NdlbPlay.play(ctx, artist, name);
 +                    }));
@@ -4189,9 +5089,7 @@ index 00000000..8a8bf2a3
 +                ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, 100)));
 +        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
 +        if (!TextUtils.isEmpty(coverId)) {
-+            String src = coverId.startsWith("http") ? coverId
-+                    : AlbumArtContentProvider.contentUri(coverId).toString();
-+            Glide.with(ctx).load(src).into(iv);
++            NdlbImages.load(ctx, iv, coverId);
 +        }
 +        cell.addView(iv);
 +
@@ -4330,12 +5228,409 @@ index 00000000..8a8bf2a3
 +        return sb.toString();
 +    }
 +}
+diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbFetches.java b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbFetches.java
+new file mode 100644
+index 00000000..5b9139ee
+--- /dev/null
++++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbFetches.java
+@@ -0,0 +1,341 @@
++package com.eddyizm.tempus.ndlb;
++
++import android.content.Context;
++import android.os.Handler;
++import android.os.Looper;
++import android.text.TextUtils;
++import android.util.Log;
++import android.widget.TextView;
++
++import androidx.annotation.Nullable;
++
++import java.util.ArrayList;
++import java.util.Iterator;
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Map;
++import java.util.concurrent.Executors;
++import java.util.concurrent.ScheduledExecutorService;
++import java.util.concurrent.ThreadFactory;
++import java.util.concurrent.TimeUnit;
++
++/**
++ * The single-song Fetches that are in flight, for the whole PROCESS — not for one TextView.
++ *
++ * Why it exists (owner, 2026-12-22: "if you move away from that top chart and come back it shows
++ * the simple dl button. It doesn't provide real data on what is happening. It should and it should
++ * be the same all around!"): the state of a Fetch lived on the row's own TextView — the download
++ * icon turned into "…" — so it died the moment the page was rebuilt. Leave the chart and come back
++ * and the row offered the plain download icon again while tracklane was still working, and the poll
++ * that finally landed painted a view nobody could see any more. Each screen also carried its own
++ * copy of the POST + poll loop (Discover rows, the artist section's top songs, the Remixes dialog),
++ * so the same job read "queued" on one and "…" on another.
++ *
++ * Now: ONE entry per (artist,title) — keyed with NdlbText.fetchKey, the same key the fetched prefs
++ * use — ONE POST, ONE poll loop, and every screen that draws a row for that track subscribes with
++ * {@link #attach} and shows the lane's own status word ("queued" / "searching" / "downloading").
++ * Landing is marked here ({@link NdlbFetched}), so the row is the golden Play button everywhere
++ * afterwards.
++ *
++ * A job that is in flight on the server but unknown to the app (an app restart) is picked up
++ * again by the next tap: tracklane dedupes an active job by (artist,title) and answers the SAME
++ * job id, so a second POST never starts a second download.
++ */
++public final class NdlbFetches {
++    private static final String TAG = "NdlbFetches";
++    private static final Handler MAIN = new Handler(Looper.getMainLooper());
++
++    /** A small pool: one hung poll must not hold up the next track's status. */
++    private static final ScheduledExecutorService POLLER = Executors.newScheduledThreadPool(3,
++            new ThreadFactory() {
++                @Override
++                public Thread newThread(Runnable r) {
++                    Thread t = new Thread(r, "ndlb-fetch");
++                    t.setDaemon(true);
++                    return t;
++                }
++            });
++
++    /** 2.5 s x 240 = 10 min: tracklane's own job timeout is 600 s, a yt-dlp fallback can outlast it. */
++    private static final long POLL_MS = 2500L;
++    private static final int POLL_MAX = 240;
++
++    private NdlbFetches() {
++    }
++
++    /** A row subscribed to an in-flight Fetch. Every call is on the MAIN thread. */
++    public interface RowWatch {
++        /** The lane's status changed: repaint the action ("queued" / "searching" / "downloading"). */
++        void status(@Nullable String status);
++
++        /** The track landed in the library (prefs are already marked): flip the row to Play. */
++        void landed(NdlbTrackJob job);
++
++        /** Terminal failure; {@code reason} is null when the poll ran out (the job still runs). */
++        void failed(@Nullable String reason);
++    }
++
++    /** The live screen's one notice path: the landed / failed / slow lines (a tappable snackbar). */
++    public interface Notice {
++        void landed(NdlbTrackJob job, String artist, String title);
++
++        void failed(String reason);
++
++        void slow();
++    }
++
++    private static final class Entry {
++        final String key;
++        final String artist;
++        final String title;
++        final String markArtist;
++        final String markTitle;
++        final Context ctx;
++        final double wantSec;
++        final Map<TextView, RowWatch> watchers = new LinkedHashMap<>();
++        /** "" until the POST answers; then the lane's own word. */
++        volatile String status = "";
++        volatile String jobId;
++        volatile boolean finished;
++
++        Entry(String key, String artist, String title, String markArtist, String markTitle,
++              Context ctx, double wantSec) {
++            this.key = key;
++            this.artist = artist;
++            this.title = title;
++            this.markArtist = markArtist;
++            this.markTitle = markTitle;
++            this.ctx = ctx;
++            this.wantSec = wantSec;
++        }
++    }
++
++    private static final Object LOCK = new Object();
++    private static final Map<String, Entry> LIVE = new LinkedHashMap<>();
++    private static volatile Notice notice;
++
++    /** The screen that is alive says where a landing notice goes. Last one wins. */
++    public static void setNotice(@Nullable Notice n) {
++        if (n != null) notice = n;
++    }
++
++    public static void clearNotice(@Nullable Notice n) {
++        if (n != null && notice == n) notice = null;
++    }
++
++    /* ---------- what a row builder asks ---------- */
++
++    /**
++     * The lane's own status word for an in-flight fetch, or null when nothing is in flight.
++     * "" means the POST is still unanswered (show the neutral "Fetching…").
++     */
++    @Nullable
++    public static String statusOf(@Nullable String artist, @Nullable String title) {
++        Entry e = lookup(artist, title);
++        return e == null ? null : e.status;
++    }
++
++    public static boolean isActive(@Nullable String artist, @Nullable String title) {
++        return lookup(artist, title) != null;
++    }
++
++    /**
++     * Paint a row's action with the live state of (artist,title) and subscribe the row, so the same
++     * status shows on every screen and survives a re-render. Returns false when nothing is in flight
++     * (the caller draws its normal download icon).
++     */
++    public static boolean attach(Context ctx, final TextView act,
++                                 @Nullable String artist, @Nullable String title,
++                                 @Nullable RowWatch w) {
++        if (act == null || ctx == null) return false;
++        final Entry e = lookup(artist, title);
++        if (e == null) return false;
++        NdlbActions.fetching(ctx, act, e.status);
++        if (w != null) {
++            synchronized (LOCK) {
++                e.watchers.put(act, w);
++            }
++        }
++        return true;
++    }
++
++    /** The row is gone (recycled / page rebuilt): stop painting it. */
++    public static void detach(@Nullable String artist, @Nullable String title, @Nullable TextView act) {
++        Entry e = lookup(artist, title);
++        if (e == null || act == null) return;
++        synchronized (LOCK) {
++            e.watchers.remove(act);
++        }
++    }
++
++    @Nullable
++    private static Entry lookup(@Nullable String artist, @Nullable String title) {
++        if (TextUtils.isEmpty(artist) || TextUtils.isEmpty(title)) return null;
++        synchronized (LOCK) {
++            return LIVE.get(NdlbText.fetchKey(artist, title));
++        }
++    }
++
++    /* ---------- start / poll ---------- */
++
++    /**
++     * Start a fetch for (artist,title), or join the one already running — never a second POST for
++     * the same track. {@code markArtist}/{@code markTitle} is the pair the landed row is keyed by
++     * in the fetched prefs (the artist section keys by its own owner key).
++     */
++    public static void start(Context ctx, String artist, String title, double wantSec,
++                             @Nullable String markArtist, @Nullable String markTitle) {
++        if (ctx == null || TextUtils.isEmpty(artist) || TextUtils.isEmpty(title)) return;
++        final String key = NdlbText.fetchKey(artist, title);
++        final Entry e;
++        synchronized (LOCK) {
++            if (LIVE.containsKey(key)) return;   // in flight: the row's attach() is all it needs
++            e = new Entry(key, artist.trim(), title.trim(),
++                    TextUtils.isEmpty(markArtist) ? artist.trim() : markArtist,
++                    TextUtils.isEmpty(markTitle) ? title.trim() : markTitle,
++                    ctx.getApplicationContext(), wantSec);
++            LIVE.put(key, e);
++        }
++        POLLER.execute(() -> post(e));
++    }
++
++    private static void post(final Entry e) {
++        final NdlbOutcome<NdlbTrackJob> out;
++        try {
++            out = NdlbApi.INSTANCE.track(e.ctx, e.artist, e.title, e.wantSec);
++        } catch (Throwable t) {   // noqa: the lane must never take the app down with it
++            Log.w(TAG, "track POST threw for " + e.key + ": " + t);
++            fail(e, String.valueOf(t));
++            return;
++        }
++        final NdlbTrackJob job = valueOf(out);
++        if (job != null && (Boolean.TRUE.equals(job.getAlready()) || "done".equals(job.getStatus()))) {
++            land(e, job);
++            return;
++        }
++        if (job != null && job.getId() != null && !job.isTerminal()) {
++            e.jobId = job.getId();
++            setStatus(e, job.getStatus());
++            schedulePoll(e, 0);
++            return;
++        }
++        fail(e, NdlbUi.describe(out));
++    }
++
++    private static void schedulePoll(final Entry e, final int attempt) {
++        if (e.finished) return;
++        POLLER.schedule(() -> poll(e, attempt), POLL_MS, TimeUnit.MILLISECONDS);
++    }
++
++    private static void poll(final Entry e, final int attempt) {
++        if (e.finished) return;
++        if (attempt >= POLL_MAX) {
++            slow(e);
++            return;
++        }
++        final NdlbOutcome<NdlbTrackJob> out;
++        try {
++            out = NdlbApi.INSTANCE.trackJob(e.ctx, e.jobId == null ? "" : e.jobId);
++        } catch (Throwable t) {
++            Log.w(TAG, "track-job GET threw for " + e.key + ": " + t);
++            schedulePoll(e, attempt + 1);
++            return;
++        }
++        final NdlbTrackJob job = valueOf(out);
++        if (job == null) {
++            if (NdlbOutcome.isNotFound(out)) {
++                fail(e, "job gone");
++                return;
++            }
++            schedulePoll(e, attempt + 1);
++            return;
++        }
++        final String st = job.getStatus() == null ? "" : job.getStatus();
++        if ("done".equals(st)) {
++            land(e, job);
++            return;
++        }
++        if (job.isTerminal()) {
++            fail(e, job.getError() != null ? job.getError() : st);
++            return;
++        }
++        setStatus(e, st);
++        schedulePoll(e, attempt + 1);
++    }
++
++    private static void setStatus(final Entry e, @Nullable String status) {
++        final String st = status == null ? "" : status;
++        if (st.equals(e.status)) return;
++        e.status = st;
++        MAIN.post(() -> {
++            for (RowWatch w : liveWatchers(e, false)) w.status(st);
++        });
++    }
++
++    private static void land(final Entry e, final NdlbTrackJob job) {
++        if (!finish(e)) return;
++        NdlbFetched.mark(e.ctx, e.markArtist, e.markTitle);
++        MAIN.post(() -> {
++            for (RowWatch w : liveWatchers(e, true)) w.landed(job);
++            Notice n = notice;
++            if (n != null) n.landed(job, e.markArtist, e.markTitle);
++        });
++    }
++
++    private static void fail(final Entry e, @Nullable final String reason) {
++        if (!finish(e)) return;
++        MAIN.post(() -> {
++            for (RowWatch w : liveWatchers(e, true)) w.failed(reason);
++            Notice n = notice;
++            if (n != null) n.failed(reason == null ? "" : reason);
++        });
++    }
++
++    /** The poll ran out: the job is usually still running server-side (tracklane keeps it). */
++    private static void slow(final Entry e) {
++        if (!finish(e)) return;
++        MAIN.post(() -> {
++            for (RowWatch w : liveWatchers(e, true)) w.failed(null);
++            Notice n = notice;
++            if (n != null) n.slow();
++        });
++    }
++
++    /** One winner: the first terminal transition drops the entry, every later one is a no-op. */
++    private static boolean finish(final Entry e) {
++        synchronized (LOCK) {
++            if (e.finished) return false;
++            e.finished = true;
++            LIVE.remove(e.key);
++        }
++        return true;
++    }
++
++    /**
++     * MAIN thread only: drop watchers whose row is gone and hand back the rest. With
++     * {@code clear} every watcher is taken (a terminal state: the entry is over).
++     */
++    private static List<RowWatch> liveWatchers(final Entry e, final boolean clear) {
++        List<RowWatch> out = new ArrayList<>();
++        synchronized (LOCK) {
++            Iterator<Map.Entry<TextView, RowWatch>> it = e.watchers.entrySet().iterator();
++            while (it.hasNext()) {
++                Map.Entry<TextView, RowWatch> en = it.next();
++                TextView tv = en.getKey();
++                boolean attached = tv != null && tv.isAttachedToWindow();
++                if (attached) out.add(en.getValue());
++                if (clear || !attached) it.remove();
++            }
++        }
++        return out;
++    }
++
++    @Nullable
++    private static NdlbTrackJob valueOf(@Nullable NdlbOutcome<NdlbTrackJob> out) {
++        if (out instanceof NdlbOutcome.Ok) {
++            //noinspection unchecked
++            return ((NdlbOutcome.Ok<NdlbTrackJob>) out).getValue();
++        }
++        return null;
++    }
++}
+diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbImages.java b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbImages.java
+new file mode 100644
+index 00000000..12ff8a76
+--- /dev/null
++++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbImages.java
+@@ -0,0 +1,44 @@
++package com.eddyizm.tempus.ndlb;
++
++import android.content.Context;
++import android.text.TextUtils;
++import android.widget.ImageView;
++
++import com.bumptech.glide.Glide;
++import com.eddyizm.tempus.glide.CustomGlideRequest;
++
++/**
++ * One cover loader for the ndlb screens (owner, 2026-12-21: "on track page I have album art but
++ * on bigger view the image doesn't load ... it is all over the player").
++ *
++ * The ndlb grids used to wrap every non-http id in the app's AlbumArtContentProvider and hand that
++ * content:// URI to Glide. Inside the provider Glide runs a SECOND, synchronous Glide request
++ * (openFile -> Glide.with(ctx).asFile().load(url).submit().get()), so the four Glide source threads
++ * end up all parked in the provider waiting for a source thread that never comes free: a deadlock,
++ * measured in a thread dump (glide-source-thread-0..3 all in RequestFutureTarget.get at
++ * AlbumArtContentProvider.openFile). Every cover loaded through the provider stayed blank while
++ * covers loaded with CustomGlideRequest (album page, mini player) worked.
++ *
++ * So: http(s) URLs are loaded as-is; library ids ("al-...", "ar-...", or a bare Navidrome album id,
++ * which Navidrome also answers for getCoverArt) go straight through CustomGlideRequest, which
++ * builds the getCoverArt URL itself: no content provider, no nested Glide, no deadlock.
++ */
++final class NdlbImages {
++
++    private NdlbImages() {
++    }
++
++    static void load(Context ctx, ImageView iv, String idOrUrl) {
++        if (ctx == null || iv == null || TextUtils.isEmpty(idOrUrl)) {
++            return;
++        }
++        if (idOrUrl.startsWith("http")) {
++            Glide.with(ctx).load(idOrUrl).into(iv);
++        } else {
++            CustomGlideRequest.Builder
++                    .from(ctx, idOrUrl, CustomGlideRequest.ResourceType.Album)
++                    .build()
++                    .into(iv);
++        }
++    }
++}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbModels.kt b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbModels.kt
 new file mode 100644
-index 00000000..02f7c9e7
+index 00000000..afff8bb9
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbModels.kt
-@@ -0,0 +1,625 @@
+@@ -0,0 +1,628 @@
 +package com.eddyizm.tempus.ndlb
 +
 +/**
@@ -4887,6 +6182,8 @@ index 00000000..02f7c9e7
 +    val title: String? = null,
 +    val artist: String? = null,
 +    val artistId: String? = null,
++    /** cover art id from the bridge (`al-...`) - the grid used to pass albumId and had no art field */
++    val cover: String? = null,
 +    val songCount: Int? = null,
 +    val duration: Long? = null,
 +    val year: Int? = null,
@@ -4901,6 +6198,7 @@ index 00000000..02f7c9e7
 + */
 +data class NdlbRecentTrack(
 +    val songId: String? = null,
++    val cover: String? = null,
 +    val title: String? = null,
 +    val artist: String? = null,
 +    val album: String? = null,
@@ -5130,10 +6428,10 @@ index 00000000..1dca1332
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbPreviewer.java b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbPreviewer.java
 new file mode 100644
-index 00000000..65c035e8
+index 00000000..5ff53ff1
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbPreviewer.java
-@@ -0,0 +1,218 @@
+@@ -0,0 +1,270 @@
 +package com.eddyizm.tempus.ndlb;
 +
 +import android.content.Context;
@@ -5181,6 +6479,16 @@ index 00000000..65c035e8
 +     */
 +    private static final java.util.concurrent.atomic.AtomicLong PLAYBACK_EPOCH =
 +            new java.util.concurrent.atomic.AtomicLong();
++    /**
++     * True when a preview paused the APP's playback that was actually sounding; the player is
++     * started again when the preview ends or is stopped by hand (owner, 2026-12-21: "when the
++     * preview ends or is stopped the normal playback doesn't come back").
++     */
++    private static final java.util.concurrent.atomic.AtomicBoolean RESUME_AFTER_PREVIEW =
++            new java.util.concurrent.atomic.AtomicBoolean();
++    /** The activity a preview paused, so the resume goes through the same MediaBrowser. */
++    private static final java.util.concurrent.atomic.AtomicReference<Context> PAUSED_CTX =
++            new java.util.concurrent.atomic.AtomicReference<>();
 +
 +    private final Context appContext;
 +    private MediaPlayer preview;
@@ -5206,10 +6514,19 @@ index 00000000..65c035e8
 +
 +    /** Stop whatever is playing or preparing and put the row's grey play glyph back. */
 +    public void stop() {
-+        stop(true);
++        stop(true, true);
 +    }
 +
 +    private void stop(boolean restore) {
++        stop(restore, !restore);
++    }
++
++    /**
++     * @param restore put the row's play glyph back
++     * @param resume  give the app's own playback back when this was the last preview sounding
++     *                (false while another preview takes over: toggle() pauses the app right after)
++     */
++    private void stop(boolean restore, boolean resume) {
 +        epoch++;
 +        MediaPlayer old = preview;
 +        preview = null;
@@ -5228,6 +6545,9 @@ index 00000000..65c035e8
 +        }
 +        if (restore) now = null;
 +        ACTIVE.compareAndSet(this, null);
++        // The preview ended, errored, or was stopped by hand: the song that was playing before
++        // the preview started must come back. Never while another preview is still sounding.
++        if (resume && ACTIVE.get() == null) resumeAppPlaybackIfPaused();
 +    }
 +
 +    /** The view is gone (fragment's onDestroyView): release the player and refuse later replies. */
@@ -5292,11 +6612,11 @@ index 00000000..65c035e8
 +        // One audio at a time, APP-WIDE: a preview sounding in ANOTHER screen (Discover rows while
 +        // the Remixes dialog opens over the player) is stopped here, its own glyph restored.
 +        NdlbPreviewer other = ACTIVE.get();
-+        if (other != null && other != this) other.stop();
++        if (other != null && other != this) other.stop(true, false);
 +        if (now != null && now != action) {
 +            NdlbActions.previewPlay(appContext, now);
 +        }
-+        stop(false);
++        stop(false, false);
 +        // Owner, 2026-12-19: the preview ran on top of the app's own playback -> two audio feeds.
 +        pauseAppPlayback(ctx);
 +        previewUrl = key != null ? key : url;
@@ -5339,9 +6659,17 @@ index 00000000..65c035e8
 +                        ((com.eddyizm.tempus.ui.activity.base.BaseActivity) ctx)
 +                                .getMediaBrowserListenableFuture();
 +                if (fut != null) {
++                    PAUSED_CTX.set(ctx);
 +                    fut.addListener(() -> {
 +                        try {
-+                            if (fut.isDone()) fut.get().pause();
++                            if (!fut.isDone()) return;
++                            androidx.media3.session.MediaBrowser b = fut.get();
++                            // only a playback that was really sounding is ours to give back; if the
++                            // user had paused it, a preview must not start it afterwards.
++                            if (b.isPlaying()) {
++                                RESUME_AFTER_PREVIEW.set(true);
++                                b.pause();
++                            }
 +                        } catch (Exception ignored) {
 +                        }
 +                    }, com.google.common.util.concurrent.MoreExecutors.directExecutor());
@@ -5351,13 +6679,35 @@ index 00000000..65c035e8
 +            // never block a preview on the player's state
 +        }
 +    }
++
++    /** Start the app's own playback again after a preview that paused it (main thread). */
++    private static void resumeAppPlaybackIfPaused() {
++        if (!RESUME_AFTER_PREVIEW.getAndSet(false)) return;
++        final Context ctx = PAUSED_CTX.get();
++        if (!(ctx instanceof com.eddyizm.tempus.ui.activity.base.BaseActivity)) return;
++        try {
++            com.google.common.util.concurrent.ListenableFuture<androidx.media3.session.MediaBrowser> fut =
++                    ((com.eddyizm.tempus.ui.activity.base.BaseActivity) ctx)
++                            .getMediaBrowserListenableFuture();
++            if (fut == null) return;
++            fut.addListener(() -> {
++                try {
++                    if (!fut.isDone()) return;
++                    androidx.media3.session.MediaBrowser b = fut.get();
++                    if (!b.isPlaying()) b.play();
++                } catch (Exception ignored) {
++                }
++            }, com.google.common.util.concurrent.MoreExecutors.directExecutor());
++        } catch (Exception ignored) {
++        }
++    }
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbRemixDialog.java b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbRemixDialog.java
 new file mode 100644
-index 00000000..29683454
+index 00000000..cad70435
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbRemixDialog.java
-@@ -0,0 +1,275 @@
+@@ -0,0 +1,228 @@
 +package com.eddyizm.tempus.ndlb;
 +
 +import android.app.AlertDialog;
@@ -5371,7 +6721,6 @@ index 00000000..29683454
 +import android.widget.LinearLayout;
 +import android.widget.ScrollView;
 +import android.widget.TextView;
-+import android.widget.Toast;
 +
 +import com.eddyizm.tempus.R;
 +
@@ -5417,14 +6766,10 @@ index 00000000..29683454
 +                .setPositiveButton(android.R.string.ok, null)
 +                .create();
 +        final NdlbPreviewer previewer = new NdlbPreviewer(ctx);
-+        // The rows live in this dialog's own view tree: once it is dismissed the poll chains must
-+        // stop touching them (audit M2, 2026-12-21: a poll could Toast ~100 s after the dialog closed).
-+        final java.util.concurrent.atomic.AtomicBoolean alive =
-+                new java.util.concurrent.atomic.AtomicBoolean(true);
-+        dialog.setOnDismissListener(d -> {
-+            alive.set(false);
-+            previewer.release();
-+        });
++        // The rows live in this dialog's own view tree: dismissing it detaches them, and
++        // NdlbFetches drops a watcher whose view is gone, so the job keeps running (and still
++        // lands, with the screen's own notice) without touching a dead row.
++        dialog.setOnDismissListener(d -> previewer.release());
 +        dialog.show();
 +
 +        TextView loading = new TextView(ctx);
@@ -5506,14 +6851,18 @@ index 00000000..29683454
 +                    act.setTypeface(act.getTypeface(), Typeface.BOLD);
 +                    final boolean inLib = Boolean.TRUE.equals(it.getOwned())
 +                            || NdlbFetched.isFetched(ctx, rowArtist, rowTitle);
++                    final double wantSec = it.getDurationMs() == null || it.getDurationMs() <= 0
++                            ? 0.0 : it.getDurationMs() / 1000.0;
 +                    if (inLib) {
 +                        // In the library = plays it (was a dead "In library" label).
 +                        NdlbActions.goldPlay(ctx, act);
 +                        act.setOnClickListener(v -> play(ctx, rowArtist, rowTitle, it.getSongId()));
 +                        row.setOnClickListener(v -> play(ctx, rowArtist, rowTitle, it.getSongId()));
++                    } else if (attachFetch(ctx, act, row, rowArtist, rowTitle, wantSec)) {
++                        // in flight: the row shows the lane's live status (NdlbFetches)
 +                    } else if (NdlbSettings.INSTANCE.canPost(ctx)) {
 +                        NdlbActions.dlIcon(ctx, act);
-+                        act.setOnClickListener(v -> fetch(ctx, it, act, row, alive, rowArtist, rowTitle));
++                        act.setOnClickListener(v -> fetch(ctx, act, row, rowArtist, rowTitle, wantSec));
 +                    } else {
 +                        NdlbActions.dlIcon(ctx, act);
 +                        act.setAlpha(0.4f);
@@ -5533,40 +6882,45 @@ index 00000000..29683454
 +        else NdlbPlay.play(ctx, artist, title);
 +    }
 +
-+    private static void fetch(final Context ctx, final NdlbRemixItem it, final TextView act,
++    /**
++     * Paint the row with the live state of an in-flight fetch for (artist,title) and subscribe it
++     * to the process-wide registry (NdlbFetches), so the dialog shows the same "Queued…" /
++     * "Downloading…" the charts do. Returns false when nothing is in flight.
++     */
++    private static boolean attachFetch(final Context ctx, final TextView act,
++                                       @androidx.annotation.Nullable final LinearLayout row,
++                                       final String artist, final String title,
++                                       final double wantSec) {
++        NdlbFetches.RowWatch w = new NdlbFetches.RowWatch() {
++            @Override
++            public void status(@androidx.annotation.Nullable String status) {
++                NdlbActions.fetching(ctx, act, status);
++            }
++
++            @Override
++            public void landed(NdlbTrackJob job) {
++                markPlayable(ctx, act, row, artist, title);
++            }
++
++            @Override
++            public void failed(@androidx.annotation.Nullable String reason) {
++                NdlbActions.resetDl(ctx, act);
++                act.setOnClickListener(v -> fetch(ctx, act, row, artist, title, wantSec));
++            }
++        };
++        return NdlbFetches.attach(ctx, act, artist, title, w);
++    }
++
++    /**
++     * POST /track for one variant; NdlbFetches owns the poll to a terminal state, the prefs mark
++     * and the "landed" notice. A second tap on the same variant joins the running job.
++     */
++    private static void fetch(final Context ctx, final TextView act,
 +                              final LinearLayout row,
-+                              final java.util.concurrent.atomic.AtomicBoolean alive,
-+                              final String rowArtist, final String rowTitle) {
-+        act.setEnabled(false);
-+        NdlbActions.fetching(ctx, act);
-+        final String artist = it.getArtist() == null ? "" : it.getArtist();
-+        final String title = it.getTitle() == null ? "" : it.getTitle();
-+        final double wantSec = it.getDurationMs() == null || it.getDurationMs() <= 0
-+                ? 0.0 : it.getDurationMs() / 1000.0;
-+        EXECUTOR.execute(() -> {
-+            final NdlbOutcome<NdlbTrackJob> out = NdlbApi.INSTANCE.track(ctx, artist, title, wantSec);
-+            MAIN.post(() -> {
-+                if (!alive.get()) return;
-+                NdlbTrackJob job = null;
-+                if (out instanceof NdlbOutcome.Ok) job = ((NdlbOutcome.Ok<NdlbTrackJob>) out).getValue();
-+                if (job != null && (Boolean.TRUE.equals(job.getAlready()) || "done".equals(job.getStatus()))) {
-+                    // keyed with the ROW's artist/title — the same pair the ownership check reads
-+                    // (audit N6: an artist-less item was marked under "" and re-offered Download)
-+                    NdlbFetched.mark(ctx, rowArtist, rowTitle);
-+                    markPlayable(ctx, act, row, rowArtist, rowTitle);
-+                    Toast.makeText(ctx, landed(job), Toast.LENGTH_LONG).show();
-+                } else if (job != null && job.getId() != null && !job.isTerminal()) {
-+                    // 202: a real job. Poll it like every other Fetch site does — the dialog used to
-+                    // stamp "Added" on the accepted response and never learn the outcome.
-+                    poll(ctx, job.getId(), act, row, 0, alive, rowArtist, rowTitle);
-+                } else {
-+                    NdlbActions.resetDl(ctx, act);
-+                    String why = NdlbUi.describe(out);
-+                    Toast.makeText(ctx, why.isEmpty() ? ctx.getString(R.string.ndlb_discover_no_hits) : why,
-+                            Toast.LENGTH_SHORT).show();
-+                }
-+            });
-+        });
++                              final String rowArtist, final String rowTitle,
++                              final double wantSec) {
++        NdlbFetches.start(ctx, rowArtist, rowTitle, wantSec, rowArtist, rowTitle);
++        attachFetch(ctx, act, row, rowArtist, rowTitle, wantSec);
 +    }
 +
 +    /** The row just landed in the library: golden play button, and the row plays too. */
@@ -5578,67 +6932,16 @@ index 00000000..29683454
 +        if (row != null) row.setOnClickListener(v -> NdlbPlay.play(ctx, artist, title));
 +    }
 +
-+    /** Poll GET /track/<id> (2.5 s x 40) to a terminal state; toast what landed. */
-+    private static void poll(final Context ctx, final String jobId,
-+                             final TextView act, final LinearLayout row, final int attempt,
-+                             final java.util.concurrent.atomic.AtomicBoolean alive,
-+                             final String rowArtist, final String rowTitle) {
-+        if (!alive.get()) return;
-+        if (attempt >= 40) {
-+            NdlbActions.resetDl(ctx, act);
-+            Toast.makeText(ctx, ctx.getString(R.string.ndlb_remix_fetch_slow), Toast.LENGTH_SHORT).show();
-+            return;
-+        }
-+        MAIN.postDelayed(() -> EXECUTOR.execute(() -> {
-+            final NdlbOutcome<NdlbTrackJob> out = NdlbApi.INSTANCE.trackJob(ctx, jobId);
-+            MAIN.post(() -> {
-+                if (!alive.get()) return;
-+                NdlbTrackJob job = null;
-+                if (out instanceof NdlbOutcome.Ok) job = ((NdlbOutcome.Ok<NdlbTrackJob>) out).getValue();
-+                if (job == null) {
-+                    if (NdlbOutcome.isNotFound(out)) {
-+                        NdlbActions.resetDl(ctx, act);
-+                        return;
-+                    }
-+                    poll(ctx, jobId, act, row, attempt + 1, alive, rowArtist, rowTitle);
-+                    return;
-+                }
-+                if ("done".equals(job.getStatus())) {
-+                    // NdlbFetched.mark / markPlayable use the ROW's artist/title (the ownership
-+                    // check's pair), never the job's echo (audit M2/N6).
-+                    NdlbFetched.mark(ctx, rowArtist, rowTitle);
-+                    markPlayable(ctx, act, row, rowArtist, rowTitle);
-+                    Toast.makeText(ctx, landed(job), Toast.LENGTH_LONG).show();
-+                } else if (job.isTerminal()) {
-+                    NdlbActions.resetDl(ctx, act);
-+                    String why = job.getError() != null ? job.getError() : NdlbUi.describe(out);
-+                    Toast.makeText(ctx, why.isEmpty() ? ctx.getString(R.string.ndlb_discover_no_hits) : why,
-+                            Toast.LENGTH_SHORT).show();
-+                } else {
-+                    NdlbActions.fetching(ctx, act);   // glyph only, no text label (audit M2)
-+                    poll(ctx, jobId, act, row, attempt + 1, alive, rowArtist, rowTitle);
-+                }
-+            });
-+        }), 2500);
-+    }
-+
-+    private static String landed(NdlbTrackJob job) {
-+        String p = job.getPath();
-+        if (TextUtils.isEmpty(p)) return "done";
-+        int i = p.lastIndexOf('/');
-+        return "Landed: " + (i >= 0 ? p.substring(i + 1) : p);
-+    }
-+
 +    private static int dp(Context ctx, int v) {
 +        return Math.round(v * ctx.getResources().getDisplayMetrics().density);
 +    }
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbSection.java b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbSection.java
 new file mode 100644
-index 00000000..438bbeb2
+index 00000000..25f16a9d
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbSection.java
-@@ -0,0 +1,910 @@
+@@ -0,0 +1,908 @@
 +package com.eddyizm.tempus.ndlb;
 +
 +import android.content.Context;
@@ -5730,7 +7033,24 @@ index 00000000..438bbeb2
 +    /** Last /missing answer + whether albums were requested, so a retry can re-run loadExtras. */
 +    private NdlbMissing lastData;
 +    private boolean lastIncludeAlbums;
-+    private static final int POLL_MAX = 120;   // 120 x 2.5 s = 5 min: one Fetch took 90 s on the emulator, a slower Soulseek search outlasts 100 s
++
++    /** Where NdlbFetches sends the landed / failed / slow lines while this section is alive. */
++    private final NdlbFetches.Notice fetchNotice = new NdlbFetches.Notice() {
++        @Override
++        public void landed(NdlbTrackJob job, String artist, String title) {
++            toast(context.getString(R.string.ndlb_fetched_as, landedName(job, title)));
++        }
++
++        @Override
++        public void failed(String reason) {
++            toast(context.getString(R.string.ndlb_request_failed, reason));
++        }
++
++        @Override
++        public void slow() {
++            toast(context.getString(R.string.ndlb_fetch_slow));
++        }
++    };
 +
 +    private static final class CacheEntry {
 +        final long at;
@@ -5752,12 +7072,14 @@ index 00000000..438bbeb2
 +        this.rowsLayout = rowsLayout;
 +        this.hintView = hintView;
 +        this.grabAllView = grabAllView;
++        NdlbFetches.setNotice(fetchNotice);
 +    }
 +
 +    /** Call from the fragment's onDestroyView: late replies are dropped instead of touching views. */
 +    public void detach() {
 +        destroyed = true;
 +        pageGen++;
++        NdlbFetches.clearNotice(fetchNotice);
 +        NdlbApi.cancelPageReads();
 +        previewer.release();
 +    }
@@ -6444,6 +7766,8 @@ index 00000000..438bbeb2
 +            NdlbActions.goldPlay(context, action);
 +            action.setOnClickListener(v -> playSong(song));
 +            title.setOnClickListener(v -> playSong(song));
++        } else if (attachFetch(song, action, title)) {
++            // in flight: the row shows the lane's live status (NdlbFetches)
 +        } else if (canRequest()) {
 +            NdlbActions.dlIcon(context, action);
 +            action.setOnClickListener(v -> fetchSong(song, action, title));
@@ -6456,87 +7780,64 @@ index 00000000..438bbeb2
 +        return row;
 +    }
 +
-+    /** POST /track -> (202 + job id) poll GET /track/<id> to a terminal state. */
++    /**
++     * Paint the row with the live state of an in-flight fetch for this song and subscribe it to
++     * the process-wide registry (NdlbFetches). Returns false when nothing is in flight, so the
++     * row draws its normal download icon.
++     */
++    private boolean attachFetch(final NdlbTopSong song, final TextView action,
++                                @Nullable final TextView titleView) {
++        final String title = song.getTitle() == null ? "" : song.getTitle();
++        NdlbFetches.RowWatch w = new NdlbFetches.RowWatch() {
++            @Override
++            public void status(@Nullable String status) {
++                NdlbActions.fetching(context, action, status);
++            }
++
++            @Override
++            public void landed(NdlbTrackJob job) {
++                markRowPlayable(song, action, titleView);
++            }
++
++            @Override
++            public void failed(@Nullable String reason) {
++                action.setEnabled(true);
++                NdlbActions.resetDl(context, action);
++                action.setOnClickListener(v -> fetchSong(song, action, titleView));
++            }
++        };
++        return NdlbFetches.attach(context, action, artistNameOf(), title, w);
++    }
++
++    /**
++     * POST /track -> the shared registry polls GET /track/<id> to a terminal state and keeps the
++     * job alive across re-renders and screens. The prefs are keyed by the section's owner key,
++     * the request by the artist name the lane knows.
++     */
 +    private void fetchSong(final NdlbTopSong song, final TextView action,
 +                           @Nullable final TextView titleView) {
 +        final String title = song.getTitle();
 +        if (TextUtils.isEmpty(title)) return;
-+        NdlbActions.fetching(context, action);
-+        final int gen = pageGen;
-+        EXECUTOR.execute(() -> {
-+            // the fourth Fetch site (cassandra, .22 audit): top songs on the artist page carry
-+            // durationMs too, and without it a variant request can land as the plain original
-+            final double wantSec = song.getDurationMs() == null || song.getDurationMs() <= 0
-+                    ? 0.0 : song.getDurationMs() / 1000.0;
-+            final NdlbOutcome<NdlbTrackJob> outcome =
-+                    NdlbApi.INSTANCE.track(context, artistNameOf(), title, wantSec);
-+            onPage(gen, () -> {
-+                if (destroyed) return;
-+                NdlbTrackJob job = okValue(outcome);
-+                if (job != null && (job.getAlready() != null && job.getAlready()
-+                        || "done".equals(job.getStatus()))) {
-+                    markRowPlayable(song, action, titleView);
-+                    return;
-+                }
-+                if (job != null && job.getId() != null && !job.isTerminal()) {
-+                    pollJob(job.getId(), song, action, titleView, 0);
-+                    return;
-+                }
-+                action.setEnabled(true);
-+                NdlbActions.resetDl(context, action);
-+                toast(context.getString(R.string.ndlb_request_failed, NdlbUi.describe(outcome)));
-+            });
-+        });
-+    }
-+
-+    private void pollJob(final String jobId, final NdlbTopSong song, final TextView action,
-+                         @Nullable final TextView titleView, final int attempt) {
-+        if (destroyed || attempt >= POLL_MAX) {
-+            if (!destroyed) {
-+                action.setEnabled(true);
-+                NdlbActions.resetDl(context, action);
-+                // The POST succeeded: the job is still running server-side, so do not claim the
-+                // download failed just because the poll ran out.
-+                toast(context.getString(R.string.ndlb_fetch_slow));
-+            }
++        // A row with no artist name cannot be handed to the lane at all: say why instead of
++        // drawing a button that does nothing.
++        if (TextUtils.isEmpty(artistNameOf())) {
++            toast(context.getString(R.string.ndlb_request_failed, "artist name unknown"));
 +            return;
 +        }
-+        // A poll belongs to a job, not to a page generation: a render() while the Fetch runs
-+        // (a Request on another row) must not forget the job — it still lands and still marks
-+        // the prefs (cassandra D3).
-+        MAIN.postDelayed(() -> EXECUTOR.execute(() -> {
-+            final NdlbOutcome<NdlbTrackJob> jobOutcome = NdlbApi.INSTANCE.trackJob(context, jobId);
-+            final NdlbTrackJob job = okValue(jobOutcome);
-+            MAIN.post(() -> {
-+                if (destroyed) return;
-+                if (job == null) {
-+                    // A vanished job (404 "no such job", live-probed by cassandra) must not spin the
-+                    // button for two minutes: it is terminal, reset now.
-+                    if (NdlbOutcome.isNotFound(jobOutcome)) {
-+                        action.setEnabled(true);
-+                        NdlbActions.resetDl(context, action);
-+                        toast(context.getString(R.string.ndlb_request_failed, "job gone"));
-+                        return;
-+                    }
-+                    pollJob(jobId, song, action, titleView, attempt + 1);
-+                    return;
-+                }
-+                String st = job.getStatus() == null ? "" : job.getStatus();
-+                if ("done".equals(st)) {
-+                    markRowPlayable(song, action, titleView);
-+                } else if (job.isTerminal()) {
-+                    action.setEnabled(true);
-+                    NdlbActions.resetDl(context, action);
-+                    toast(context.getString(R.string.ndlb_request_failed,
-+                            job.getError() != null ? job.getError() : st));
-+                } else {
-+                    // glyph-only, like every other fetch site (audit M2: the status word grew a
-+                    // text label on top of the download icon)
-+                    NdlbActions.fetching(context, action);
-+                    pollJob(jobId, song, action, titleView, attempt + 1);
-+                }
-+            });
-+        }), 2500);
++        // the fourth Fetch site (cassandra, .22 audit): top songs on the artist page carry
++        // durationMs too, and without it a variant request can land as the plain original
++        final double wantSec = song.getDurationMs() == null || song.getDurationMs() <= 0
++                ? 0.0 : song.getDurationMs() / 1000.0;
++        NdlbFetches.start(context, artistNameOf(), title, wantSec, ownerKey(), title);
++        attachFetch(song, action, titleView);
++    }
++
++    /** The landed file's basename as the lane reported it (a wrong variant must be visible). */
++    private static String landedName(@Nullable NdlbTrackJob job, String fallback) {
++        if (job == null || TextUtils.isEmpty(job.getPath())) return fallback;
++        String p = job.getPath();
++        int i = p.lastIndexOf('/');
++        return i >= 0 ? p.substring(i + 1) : p;
 +    }
 +
 +    private String artistNameOf() {
@@ -6706,10 +8007,10 @@ index 00000000..92a662b9
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbSettingsFragment.kt b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbSettingsFragment.kt
 new file mode 100644
-index 00000000..a297a02f
+index 00000000..b8cb8b26
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbSettingsFragment.kt
-@@ -0,0 +1,372 @@
+@@ -0,0 +1,421 @@
 +package com.eddyizm.tempus.ndlb
 +
 +import android.os.Bundle
@@ -6873,11 +8174,60 @@ index 00000000..a297a02f
 +        builder.show()
 +    }
 +
++    /**
++     * Custom location: type any place name (owner, 2026-12-21: "I would prefer simple custom
++     * field" over the service's hardcoded city list). The name is geocoded to lat/lon - first
++     * against the service's own /gigs/cities list (instant, exact/prefix match), then Android's
++     * Geocoder for anything else - and POSTed as a normal saved location.
++     */
 +    private fun openCityPicker() {
-+        val app = (context ?: return).applicationContext
-+        io.execute {
-+            val out = NdlbApi.gigsCities(app)
-+            main.post { if (isAdded) showCityPicker(out) }
++        val ctx = context ?: return
++        val input = android.widget.EditText(ctx)
++        input.hint = getString(R.string.ndlb_gigs_loc_custom_hint)
++        input.inputType = InputType.TYPE_CLASS_TEXT
++        input.setSingleLine(true)
++        val pad = (20 * resources.displayMetrics.density).toInt()
++        val wrap = android.widget.FrameLayout(ctx)
++        wrap.setPadding(pad, pad / 2, pad, 0)
++        wrap.addView(input)
++        AlertDialog.Builder(ctx)
++            .setTitle(R.string.ndlb_gigs_loc_add)
++            .setView(wrap)
++            .setNegativeButton(android.R.string.cancel, null)
++            .setPositiveButton(android.R.string.ok) { _, _ ->
++                val name = input.text.toString().trim()
++                if (name.isEmpty()) return@setPositiveButton
++                val app = ctx.applicationContext
++                io.execute {
++                    val coords = resolvePlace(app, name)
++                    main.post {
++                        if (!isAdded) return@post
++                        if (coords == null) {
++                            toast(getString(R.string.ndlb_gigs_loc_not_found, name))
++                        } else {
++                            addLocation(name, coords.first, coords.second)
++                        }
++                    }
++                }
++            }
++            .show()
++    }
++
++    /** Place name -> (lat, lon): the service's city list first, then Android's Geocoder. */
++    @Suppress("DEPRECATION")
++    private fun resolvePlace(app: android.content.Context, name: String): Pair<Double, Double>? {
++        val cities = (NdlbApi.gigsCities(app) as? NdlbOutcome.Ok<NdlbGigsCities>)?.value
++            ?.cities.orEmpty()
++        val hit = cities.firstOrNull { it.name?.equals(name, ignoreCase = true) == true }
++            ?: cities.firstOrNull { it.name?.startsWith(name, ignoreCase = true) == true }
++        if (hit?.lat != null && hit.lon != null) return hit.lat to hit.lon
++        return try {
++            val found = android.location.Geocoder(app, java.util.Locale.getDefault())
++                .getFromLocationName(name, 1)
++            val g = found?.firstOrNull()
++            if (g != null) g.latitude to g.longitude else null
++        } catch (e: Exception) {
++            null
 +        }
 +    }
 +
@@ -7216,6 +8566,114 @@ index 00000000..126aa906
 +        prefs.edit().putStringSet(KEY, HashSet(set)).apply()
 +    }
 +}
+diff --git a/app/src/main/java/com/eddyizm/tempus/provider/AlbumArtContentProvider.java b/app/src/main/java/com/eddyizm/tempus/provider/AlbumArtContentProvider.java
+index 76d13a23..48348348 100644
+--- a/app/src/main/java/com/eddyizm/tempus/provider/AlbumArtContentProvider.java
++++ b/app/src/main/java/com/eddyizm/tempus/provider/AlbumArtContentProvider.java
+@@ -83,18 +83,22 @@ public class AlbumArtContentProvider extends ContentProvider {
+                 artworkUrl = CustomGlideRequest.createUrl(albumId, Preferences.getImageSize());
+             }
+ 
++            // Plain HTTP fetch into a disk cache, NOT a nested Glide request. openFile() used to
++            // call Glide.with(context).asFile().load(url).submit().get() synchronously, and it is
++            // reached FROM Glide's own source threads (LocalUriFetcher for the content:// URI), so
++            // all four source threads parked there forever: a thread dump showed
++            // glide-source-thread-0..3 waiting in RequestFutureTarget.get() at this file. Every
++            // cover routed through the provider stayed blank (owner, 2026-12-21).
+             try {
+-                var fileRequest = Glide.with(context)
+-                        .asFile()
+-                        .load(artworkUrl)
+-                        .diskCacheStrategy(DiskCacheStrategy.DATA);
+-                if (Preferences.isDataSavingMode()) {
+-                    fileRequest = fileRequest.onlyRetrieveFromCache(true);
+-                }
+-                file = fileRequest.submit().get();
+-            } catch (Exception e) {
+-                throw new FileNotFoundException("Failed to load image for " + uri + ": " + e.getMessage());
++            file = fetchToCache(context, artworkUrl);
++            if (file == null) {
++                throw new FileNotFoundException("Not cached (data saving mode): " + uri);
+             }
++        } catch (FileNotFoundException e) {
++            throw e;
++        } catch (Exception e) {
++            throw new FileNotFoundException("Failed to load image for " + uri + ": " + e.getMessage());
++        }
+         }
+ 
+         if (file == null || !file.exists()) {
+@@ -104,6 +108,70 @@ public class AlbumArtContentProvider extends ContentProvider {
+         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
+     }
+ 
++    /**
++     * GET a cover URL into {@code cacheDir/albumart/<sha1>} and return the file.
++     *
++     * Deliberately NOT Glide: this method runs inside the provider's openFile, which Glide itself
++     * calls from its source threads, so a nested Glide request deadlocks the pool (see openFile).
++     * Data saving mode serves only what is already cached (null when missing).
++     */
++    @Nullable
++    private static File fetchToCache(Context context, String url) throws Exception {
++        File dir = new File(context.getCacheDir(), "albumart");
++        if (!dir.exists() && !dir.mkdirs()) {
++            throw new IllegalStateException("cannot create " + dir);
++        }
++        String key = sha1(url);
++        File out = new File(dir, key);
++        if (out.exists() && out.length() > 0) {
++            return out;
++        }
++        if (Preferences.isDataSavingMode()) {
++            return null;
++        }
++        java.net.HttpURLConnection conn =
++                (java.net.HttpURLConnection) java.net.URI.create(url).toURL().openConnection();
++        conn.setConnectTimeout(15000);
++        conn.setReadTimeout(30000);
++        conn.setRequestProperty("User-Agent", "Tempus/1.0");
++        try {
++            int code = conn.getResponseCode();
++            if (code != 200) {
++                throw new IllegalStateException("HTTP " + code);
++            }
++            File tmp = new File(dir, key + "." + System.nanoTime() + ".tmp");
++            try (java.io.InputStream in = conn.getInputStream();
++                 java.io.FileOutputStream fos = new java.io.FileOutputStream(tmp)) {
++                byte[] buf = new byte[8192];
++                int n;
++                while ((n = in.read(buf)) > 0) {
++                    fos.write(buf, 0, n);
++                }
++            }
++            if (!tmp.renameTo(out)) {
++                tmp.delete();
++                throw new IllegalStateException("cache rename failed");
++            }
++            return out;
++        } finally {
++            conn.disconnect();
++        }
++    }
++
++    private static String sha1(String s) {
++        try {
++            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-1");
++            byte[] digest = md.digest(s.getBytes(java.nio.charset.StandardCharsets.UTF_8));
++            StringBuilder sb = new StringBuilder();
++            for (byte b : digest) {
++                sb.append(String.format("%02x", b));
++            }
++            return sb.toString();
++        } catch (Exception e) {
++            return Integer.toHexString(s.hashCode());
++        }
++    }
++
+     @Override
+     public boolean onCreate() {
+         return true;
 diff --git a/app/src/main/java/com/eddyizm/tempus/ui/fragment/ArtistPageFragment.java b/app/src/main/java/com/eddyizm/tempus/ui/fragment/ArtistPageFragment.java
 index 9bc04c1e..76b82722 100644
 --- a/app/src/main/java/com/eddyizm/tempus/ui/fragment/ArtistPageFragment.java
@@ -7603,10 +9061,10 @@ index cdae4b22..ceef0abb 100644
  </resources>
 \ No newline at end of file
 diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
-index 1a52822b..c5624bac 100644
+index 1a52822b..36480a7b 100644
 --- a/app/src/main/res/values/strings.xml
 +++ b/app/src/main/res/values/strings.xml
-@@ -987,5 +987,203 @@
+@@ -987,5 +987,215 @@
  
      <!-- TODO: Remove or change this placeholder text -->
      <string name="hello_blank_fragment">Hello blank fragment</string>
@@ -7670,10 +9128,17 @@ index 1a52822b..c5624bac 100644
 +    <string name="ndlb_mix_failed">Could not start the download (%1$s)</string>
 +    <string name="ndlb_mix_slow">Still downloading in the background — the set will appear in your library when it lands</string>
 +    <string name="ndlb_fetch_slow">Still fetching in the background — the row will show Play when it lands</string>
++    <!-- the lane's own in-flight words (NdlbActions.fetchLabel): same on every screen -->
++    <string name="ndlb_state_fetching">Fetching…</string>
++    <string name="ndlb_state_queued">Queued…</string>
++    <string name="ndlb_state_searching">Searching…</string>
++    <string name="ndlb_state_downloading">Downloading…</string>
 +    <string name="ndlb_lookup_failed">Artist lookup failed: %1$s</string>
 +    <string name="ndlb_preview_failed">Could not play the preview</string>
 +    <string name="ndlb_charts_title">Charts</string>
-+
+ 
+-</resources>
+\ No newline at end of file
 +    <!-- Gigs & Festivals (gigs service) -->
 +    <string name="ndlb_gigs_title">Gigs &amp; Festivals</string>
 +    <string name="ndlb_gigs_back">‹ Discover</string>
@@ -7808,9 +9273,15 @@ index 1a52822b..c5624bac 100644
 +    <string name="ndlb_djsets_none_filter">Nothing matches that filter.</string>
 +    <string name="ndlb_gigs_rail_title">Gigs &amp; Festivals</string>
 +    <string name="ndlb_gigs_rail_none">No gigs or festivals near %1$s in the next months.</string>
- 
- </resources>
-\ No newline at end of file
++    <!-- gigs view: custom search, list/calendar toggle, price field, custom location -->
++    <string name="ndlb_gigs_search_hint">Search artist or keyword</string>
++    <string name="ndlb_gigs_mode_list">List</string>
++    <string name="ndlb_gigs_mode_calendar">Calendar</string>
++    <string name="ndlb_gigs_price">Ticket price</string>
++    <string name="ndlb_gigs_loc_custom_hint">City or place (e.g. Tampere)</string>
++    <string name="ndlb_gigs_loc_not_found">Could not find %1$s</string>
++    <string name="ndlb_gigs_month_count">%1$d events in %2$s</string>
++</resources>
 diff --git a/app/src/main/res/xml/global_preferences.xml b/app/src/main/res/xml/global_preferences.xml
 index ce7803be..c16c3a21 100644
 --- a/app/src/main/res/xml/global_preferences.xml
