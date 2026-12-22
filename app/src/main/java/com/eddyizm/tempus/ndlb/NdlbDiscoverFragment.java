@@ -569,9 +569,158 @@ public final class NdlbDiscoverFragment extends Fragment {
         });
     }
 
+    /* ---------- "More like <artist>" rail (GET /similar-songs, top of the landing) ---------- */
+
+    private static final int SIMILAR_ROWS = 12;
+    /** The rail box currently on the page (removed and rebuilt by its reload glyph). */
+    @Nullable
+    private View similarRail;
+
     /**
-     * The Discover landing page: top 5 of a couple of charts, with a "See all" that opens the full
-     * chart in Top Lists, then the rails (gigs, DJ sets, New & fresh, Just added).
+     * The fork's similar-songs rail at the TOP of the Discover landing (owner, 2026-12-22: the
+     * Feishin discover page has it against the artist that is playing). The bridge walks the seed
+     * artist's neighbours and answers their Deezer top tracks with the library-owned ones dropped,
+     * so this is new material, not the shelves you already have.
+     */
+    private void loadSimilarRail(final int gen) {
+        final String seedId = NdlbNowPlaying.artistId(ctx);
+        if (TextUtils.isEmpty(seedId)) return;   // nothing has played yet: no rail
+        EXECUTOR.execute(() -> {
+            final NdlbOutcome<NdlbSimilarSongs> out =
+                    NdlbApi.INSTANCE.similarSongs(ctx, seedId, SIMILAR_ROWS, false);
+            onPage(gen, () -> {
+                if (destroyed || !"discover".equals(page)) return;
+                renderSimilarRail(out, NdlbNowPlaying.artistName(ctx));
+            });
+        });
+    }
+
+    /** The reload glyph on the rail: a fresh fan-out (`refresh=1`), with a line while it runs. */
+    private void refreshSimilarRail() {
+        final String seedId = NdlbNowPlaying.artistId(ctx);
+        if (TextUtils.isEmpty(seedId)) return;
+        final String name = NdlbNowPlaying.artistName(ctx);
+        if (similarRail != null) {
+            content.removeView(similarRail);
+            similarRail = null;
+        }
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(similarHead(name));
+        TextView wait = new TextView(ctx);
+        wait.setText(getString(R.string.ndlb_discover_searching));
+        wait.setAlpha(0.7f);
+        wait.setTextSize(13f);
+        box.addView(wait);
+        content.addView(box, 0);
+        similarRail = box;
+        final int gen = pageGen;
+        EXECUTOR.execute(() -> {
+            final NdlbOutcome<NdlbSimilarSongs> out =
+                    NdlbApi.INSTANCE.similarSongs(ctx, seedId, SIMILAR_ROWS, true);
+            onPage(gen, () -> {
+                if (destroyed || !"discover".equals(page)) return;
+                renderSimilarRail(out, name);
+            });
+        });
+    }
+
+    private LinearLayout similarHead(String seedName) {
+        String label = TextUtils.isEmpty(seedName)
+                ? getString(R.string.ndlb_similar_title_plain)
+                : getString(R.string.ndlb_similar_title, seedName);
+        LinearLayout head = row(label, "", "");
+        TextView act = actionOf(head);
+        if (act != null) {
+            NdlbActions.reloadButton(ctx, act);
+            act.setOnClickListener(v -> refreshSimilarRail());
+        }
+        return head;
+    }
+
+    private void renderSimilarRail(final NdlbOutcome<NdlbSimilarSongs> out, final String seedName) {
+        final NdlbSimilarSongs sim = ok(out);
+        if (sim == null) return;   // silent on a read failure: the landing stays quiet (ADR-7)
+        if (similarRail != null) {
+            content.removeView(similarRail);
+            similarRail = null;
+        }
+        String name = seedName;
+        if (TextUtils.isEmpty(name) && sim.getArtist() != null && sim.getArtist().getName() != null) {
+            name = sim.getArtist().getName();
+        }
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(similarHead(name));
+        List<NdlbSimilarItem> items = sim.getItems();
+        if (items == null || items.isEmpty()) {
+            if (Boolean.TRUE.equals(sim.getPending())) {
+                // the bridge is still resolving the seed / its neighbours: same tap-to-retry note
+                // the other pending sections use, never a bare "no hits"
+                box.addView(pendingNote(this::refreshSimilarRail));
+                content.addView(box, 0);
+                similarRail = box;
+            }
+            return;
+        }
+        int shown = 0;
+        for (NdlbSimilarItem it : items) {
+            if (shown++ >= SIMILAR_ROWS) break;
+            box.addView(similarRow(it));
+        }
+        content.addView(box, 0);
+        similarRail = box;
+    }
+
+    /** One similar-songs row: cover, title, "neighbour · album", Preview, Fetch, golden Play. */
+    private LinearLayout similarRow(final NdlbSimilarItem it) {
+        final String artist = it.getArtist() == null ? "" : it.getArtist();
+        final String title = it.getTitle() == null ? "" : it.getTitle();
+        String sub = artist + (it.getAlbum() == null || it.getAlbum().isEmpty() ? "" : " · " + it.getAlbum());
+        LinearLayout r = row(title, sub, null);
+        r.addView(thumb(it.getCover(), 48), 0);
+        if (!TextUtils.isEmpty(it.getPreview()) || !TextUtils.isEmpty(it.getDeezerId())) {
+            TextView pv = previewAction();
+            pv.setOnClickListener(v ->
+                    previewer.previewDeezer(ctx, it.getDeezerId(), it.getPreview(), pv));
+            r.addView(pv);
+        }
+        TextView act = dlAction();
+        r.addView(act);
+        final boolean inLib = Boolean.TRUE.equals(it.getOwned()) || isFetched(artist, title);
+        final double wantSec = secsOf(it.getDurationMs());
+        if (TextUtils.isEmpty(artist) || TextUtils.isEmpty(title)) {
+            act.setVisibility(View.GONE);
+        } else if (inLib) {
+            bindPlayable(r, act, artist, title);
+            r.addView(NdlbActions.menuButton(ctx, null, artist, title));
+        } else if (attachFetch(artist, title, act, r, wantSec)) {
+            // in flight: the row shows the lane's live status
+        } else if (canPost()) {
+            act.setOnClickListener(v -> fetchTrack(artist, title, act, r, wantSec));
+        } else {
+            act.setAlpha(0.4f);
+            act.setEnabled(false);
+        }
+        java.util.List<TextView> texts = new java.util.ArrayList<>();
+        collectText(r, texts);
+        if (!texts.isEmpty()) {
+            final TextView titleView = texts.get(0);
+            titleView.setOnClickListener(v -> {
+                if (inLib) playSong(artist, title);
+                else if (canPost()) fetchTrack(artist, title, act, r, wantSec);
+            });
+        }
+        if (texts.size() > 1 && !TextUtils.isEmpty(artist)) {
+            final TextView subView = texts.get(1);
+            subView.setOnClickListener(v -> openArtistByName(artist));
+        }
+        return r;
+    }
+
+    /**
+     * The Discover landing page: the "More like <artist>" rail, top 5 of a couple of charts with a
+     * "See all" that opens the full chart in Top Lists, then the rails (gigs, DJ sets, New & fresh).
      *
      * Second pass: the charts draw first and the rails are fetched in a second task. The gigs
      * service is another host; a missing one costs a full connectTimeout and made the whole
@@ -581,6 +730,7 @@ public final class NdlbDiscoverFragment extends Fragment {
         if (TextUtils.isEmpty(NdlbSettings.INSTANCE.baseUrl(ctx))) return;
         final String[] genres = {"all", "trance"};
         final int gen = pageGen;
+        loadSimilarRail(gen);   // top of the page; lands after the charts and inserts itself at 0
         EXECUTOR.execute(() -> {
             final java.util.LinkedHashMap<String, NdlbChart> loaded = new java.util.LinkedHashMap<>();
             final java.util.concurrent.atomic.AtomicReference<String> why =
@@ -932,6 +1082,7 @@ public final class NdlbDiscoverFragment extends Fragment {
 
     private void clear() {
         pageGen++;
+        similarRail = null;   // the page wipe removes it; do not hold a detached box
         // Abort reads that were for this page (a hanging bridge GET would otherwise hold a pool
         // thread and queue the next page behind it); POSTs and job polls are not cancelled.
         NdlbApi.cancelPageReads();

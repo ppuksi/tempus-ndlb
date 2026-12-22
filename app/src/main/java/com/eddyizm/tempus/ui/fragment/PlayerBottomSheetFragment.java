@@ -242,6 +242,8 @@ public class PlayerBottomSheetFragment extends Fragment {
 
     private void setMetadata(MediaMetadata mediaMetadata) {
         if (com.eddyizm.tempus.lan.LanRemoteSession.isActive() || bind == null) return;
+        // ndlb: remember the playing artist so the Discover landing can build its "More like …" rail
+        com.eddyizm.tempus.ndlb.NdlbNowPlaying.observe(requireContext(), mediaMetadata);
         if (mediaMetadata.extras != null) {
             playerBottomSheetViewModel.setLiveMedia(getViewLifecycleOwner(), mediaMetadata.extras.getString("type"), mediaMetadata.extras.getString("id"),
                     MappingUtil.mapToChild(new MediaItem.Builder().setMediaMetadata(mediaMetadata).build()));

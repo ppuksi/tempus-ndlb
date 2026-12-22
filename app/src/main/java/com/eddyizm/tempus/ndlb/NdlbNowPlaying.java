@@ -1,0 +1,70 @@
+package com.eddyizm.tempus.ndlb;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.text.TextUtils;
+
+import androidx.annotation.Nullable;
+import androidx.media3.common.MediaMetadata;
+
+import com.eddyizm.tempus.util.Constants;
+
+/**
+ * What is playing right now, as far as the fork needs it: the artist's Navidrome id and name.
+ *
+ * The Discover landing's "More like …" rail is built against the artist that is playing (owner,
+ * 2026-12-22: "it fetches against current artist that is playing … should sit on top on the
+ * discover landing page"), and the bridge's `/similar-songs?artist=<nd artist id>` wants that
+ * Navidrome id. The player's MediaMetadata extras already carry it (`artistId`, `artist`), so both
+ * player fragments hand it here on every metadata change, and the last one is kept in prefs: on a
+ * cold start (nothing has played yet this process) the rail still has a seed instead of vanishing.
+ */
+public final class NdlbNowPlaying {
+    private static final String PREFS = "ndlb_seed";
+    private static final String KEY_ID = "artist_id";
+    private static final String KEY_NAME = "artist_name";
+
+    private static volatile String artistId = "";
+    private static volatile String artistName = "";
+
+    private NdlbNowPlaying() {
+    }
+
+    /** Called from the player on every metadata change (music only; radio/podcasts are skipped). */
+    public static void observe(@Nullable Context ctx, @Nullable MediaMetadata md) {
+        if (md == null || ctx == null) return;
+        if (md.extras != null) {
+            String type = md.extras.getString("type");
+            if (type != null && !Constants.MEDIA_TYPE_MUSIC.equals(type)) return;
+            String id = md.extras.getString("artistId");
+            String name = md.extras.getString("artist");
+            if (TextUtils.isEmpty(name) && md.artist != null) name = String.valueOf(md.artist);
+            if (TextUtils.isEmpty(id)) return;
+            if (id.equals(artistId) && name != null && name.equals(artistName)) return;
+            artistId = id;
+            artistName = name == null ? "" : name;
+            try {
+                SharedPreferences p = ctx.getApplicationContext()
+                        .getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+                p.edit().putString(KEY_ID, artistId).putString(KEY_NAME, artistName).apply();
+            } catch (Exception ignored) {
+                // a failed prefs write must never break playback
+            }
+        }
+    }
+
+    /** The seed artist id: what is playing, else the last one that played. "" when never. */
+    public static String artistId(@Nullable Context ctx) {
+        if (!TextUtils.isEmpty(artistId)) return artistId;
+        if (ctx == null) return "";
+        return ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_ID, "");
+    }
+
+    public static String artistName(@Nullable Context ctx) {
+        if (!TextUtils.isEmpty(artistName)) return artistName;
+        if (ctx == null) return "";
+        return ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_NAME, "");
+    }
+}

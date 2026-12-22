@@ -1060,6 +1060,10 @@
     <string name="ndlb_menu_djsets">DJ sets</string>
     <string name="ndlb_menu_gigs">Gigs</string>
     <string name="ndlb_track_menu">Track menu</string>
+    <string name="ndlb_refresh">Refresh</string>
+    <!-- the Discover landing's "More like <artist>" rail (GET /similar-songs, the playing artist) -->
+    <string name="ndlb_similar_title">More like %1$s</string>
+    <string name="ndlb_similar_title_plain">More like what you are playing</string>
     <string name="ndlb_preview">Preview</string>
     <string name="ndlb_preview_stop">Stop</string>
     <string name="ndlb_back">‹ Back</string>

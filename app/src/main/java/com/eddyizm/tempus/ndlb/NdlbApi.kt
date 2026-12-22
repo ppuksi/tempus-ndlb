@@ -239,6 +239,17 @@ object NdlbApi {
         return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbArtistInfo::class.java)
     }
 
+    /** `GET /similar-songs?artist=<nd artist id>` — fresh tracks from the seed's neighbours. */
+    @JvmOverloads
+    fun similarSongs(context: Context, artistId: String, limit: Int = 12,
+                     refresh: Boolean = false): NdlbOutcome<NdlbSimilarSongs> {
+        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
+        val url = "$base/similar-songs?artist=" + java.net.URLEncoder.encode(artistId.trim(), "UTF-8") +
+            "&limit=$limit" + if (refresh) "&refresh=1" else ""
+        val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
+        return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbSimilarSongs::class.java)
+    }
+
     fun topSongs(context: Context, mbid: String, name: String, limit: Int = 20): NdlbOutcome<NdlbTopSongs> {
         val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
         val url = "$base/top-songs?mbid=" + java.net.URLEncoder.encode(mbid.trim(), "UTF-8") +
