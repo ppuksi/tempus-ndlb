@@ -7,15 +7,36 @@ index 00000000..947f1206
 +*.png binary
 diff --git a/FORK-CHANGELOG.md b/FORK-CHANGELOG.md
 new file mode 100644
-index 00000000..e6213a8d
+index 00000000..dfcbd8a0
 --- /dev/null
 +++ b/FORK-CHANGELOG.md
-@@ -0,0 +1,178 @@
+@@ -0,0 +1,199 @@
 +# Fork changelog — tempus-ndlb
 +
 +Fork builds add the `-ndlb.N` suffix to the upstream `versionName` (`4.34.0-ndlb.52` = upstream
 +v4.34.0 + fork build 52). `versionCode` stays upstream's. This file lists the fork's own changes;
 +upstream's `CHANGELOG.md` is left exactly as upstream ships it.
++
++## ndlb.65 — 2026-12-22
++
++`4.34.0-ndlb.65` · 49 ndlb unit tests · source delta `ndlb-tempus.patch`.
++
++**The 3-dot track menu is reachable from every in-library row**
++
++- The fork's Discover and Downloads rows showed the golden play button and nothing else, so the
++  track menu (with its Remixes / DJ sets / Gigs rows) was unreachable from them. Every row that is
++  in the library now carries a **⋮** immediately to the right of the golden play
++  (`NdlbActions.menuButton`): Discover charts (landing + Top Lists), search track rows, artist
++  top songs, the artist page's album tracklist, the artist-page missing-albums section's top
++  songs, and the Downloads tab's **Tracks** and **Bridge** rows.
++- Tapping it opens the app's own track menu (`SongBottomSheetDialog`): `NdlbPlay.openMenu`
++  resolves the library `Child` (by `songId` when the row has one, else the same name search play
++  uses) and navigates to `R.id.songBottomSheetDialog` with it.
++- Models read the bridge's `songId` where it is sent: `NdlbChartItem`, `NdlbTopSong`,
++  `NdlbRGTrack` (it was already on `NdlbRemixItem` and `NdlbRecentTrack`).
++- A row that lands from a Fetch grows its ⋮ too (the landed row is a library row now).
++- Not changed: the Remixes dialog's own golden play rows (a modal inside a modal) and the DJ-set
++  / mix rows (they are not library tracks).
 +
 +## ndlb.64 — 2026-12-22 (supersedes .62/.63)
 +
@@ -493,7 +514,7 @@ index 96b0a095..52bfb633 100644
 +Issues and patches for the ndlb layer go here; player bugs that this diff does not touch belong
 +upstream. `FORK-NOTES.md` has the diff map and the rebase recipe.
 diff --git a/app/build.gradle b/app/build.gradle
-index 14093f98..879d7278 100644
+index 14093f98..6e879f6e 100644
 --- a/app/build.gradle
 +++ b/app/build.gradle
 @@ -17,6 +17,9 @@ android {
@@ -502,7 +523,7 @@ index 14093f98..879d7278 100644
          versionName '4.34.0'
 +        // ndlb fork: makes the fork's build identifiable on the phone (Settings/About) and in the
 +        // APK metadata. Bump the number for every build handed out.
-+        versionNameSuffix '-ndlb.64'
++        versionNameSuffix '-ndlb.65'
          testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
  
          javaCompileOptions {
@@ -533,10 +554,10 @@ index c28df146..cf9909be 100644
                  destId == R.id.artistCatalogueFragment ||
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbActions.java b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbActions.java
 new file mode 100644
-index 00000000..af809d76
+index 00000000..236c0e01
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbActions.java
-@@ -0,0 +1,175 @@
+@@ -0,0 +1,198 @@
 +package com.eddyizm.tempus.ndlb;
 +
 +import android.content.Context;
@@ -628,6 +649,29 @@ index 00000000..af809d76
 +        act.setCompoundDrawables(dlDrawable(ctx), null, null, null);
 +        act.setPadding(dp(ctx, 12), dp(ctx, 6), dp(ctx, 4), dp(ctx, 6));
 +        act.setContentDescription(ctx.getString(R.string.ndlb_fetch));
++    }
++
++    /**
++     * The 3-dot overflow that opens the app's track menu (SongBottomSheetDialog: instant mix, play
++     * next, add to queue, rate, download, playlists, go to album/artist, and the fork's Remixes /
++     * DJ sets / Gigs rows). It sits to the RIGHT of the golden play button on every ndlb row that
++     * is in the library (owner, 2026-12-22: "we want that menu openable everywhere we have golden
++     * play button ... sit there on right of it").
++     */
++    public static TextView menuButton(Context ctx, @Nullable final String songId,
++                                      final String artist, final String title) {
++        TextView m = new TextView(ctx);
++        m.setTag("action");
++        m.setBackground(null);
++        m.setEnabled(true);
++        m.setAlpha(1f);
++        m.setText("");
++        m.setCompoundDrawablesWithIntrinsicBounds(null, null, null, null);
++        m.setCompoundDrawables(glyph(ctx, R.drawable.ic_more_vert, 20, NEUTRAL_INK), null, null, null);
++        m.setPadding(dp(ctx, 6), dp(ctx, 6), dp(ctx, 6), dp(ctx, 6));
++        m.setContentDescription(ctx.getString(R.string.ndlb_track_menu));
++        m.setOnClickListener(v -> NdlbPlay.openMenu(ctx, songId, artist, title));
++        return m;
 +    }
 +
 +    /** The preview toggle at rest: a simple grey play triangle. */
@@ -1389,10 +1433,10 @@ index 00000000..41afe9a6
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbDiscoverFragment.java b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbDiscoverFragment.java
 new file mode 100644
-index 00000000..7fea2363
+index 00000000..8620fd1b
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbDiscoverFragment.java
-@@ -0,0 +1,3461 @@
+@@ -0,0 +1,3469 @@
 +package com.eddyizm.tempus.ndlb;
 +
 +import android.content.Context;
@@ -2178,6 +2222,8 @@ index 00000000..7fea2363
 +            act.setVisibility(View.GONE);
 +        } else if (inLib) {
 +            bindPlayable(r, act, artist, title);
++            // the 3-dot track menu sits right of the golden play on every in-library row
++            r.addView(NdlbActions.menuButton(ctx, it.getSongId(), artist, title));
 +        } else if (attachFetch(artist, title, act, r, wantSec)) {
 +            // a fetch for this track is already in flight: the row shows its live status
 +        } else if (canPost()) {
@@ -2253,6 +2299,8 @@ index 00000000..7fea2363
 +            act.setVisibility(View.GONE);
 +        } else if (inLib) {
 +            bindPlayable(r, act, artist, title);
++            // the 3-dot track menu sits right of the golden play on every in-library row
++            r.addView(NdlbActions.menuButton(ctx, it.getSongId(), artist, title));
 +        } else if (attachFetch(artist, title, act, r, wantSec)) {
 +            // a fetch for this track is already in flight: the row shows its live status
 +        } else if (canPost()) {
@@ -2683,6 +2731,7 @@ index 00000000..7fea2363
 +                final double wantSec = secsOf(s.getDurationMs());
 +                if (owned) {
 +                    bindPlayable(r, act, name, st);
++                    r.addView(NdlbActions.menuButton(ctx, s.getSongId(), name, st));
 +                } else if (attachFetch(name, st, act, r, wantSec)) {
 +                    // in flight: the row shows the lane's live status
 +                } else if (canPost()) {
@@ -2824,6 +2873,7 @@ index 00000000..7fea2363
 +                        if (Boolean.TRUE.equals(t.getOwned()) || isFetched(artistName, tt)) {
 +                            paintGoldPlay(act);
 +                            act.setOnClickListener(v -> playSong(artistName, tt));
++                            r.addView(NdlbActions.menuButton(ctx, t.getSongId(), artistName, tt));
 +                        } else if (attachFetch(artistName, tt, act, r, wantSec)) {
 +                            // in flight: the row shows the lane's live status
 +                        } else if (canPost()) {
@@ -3391,6 +3441,8 @@ index 00000000..7fea2363
 +                               final String artist, final String title) {
 +        if (row != null) {
 +            bindPlayable(row, act, artist, title);
++            // a row that just landed gets its 3-dot menu too (it is a library row now)
++            row.addView(NdlbActions.menuButton(ctx, null, artist, title));
 +            return;
 +        }
 +        paintGoldPlay(act);
@@ -4856,10 +4908,10 @@ index 00000000..7fea2363
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbDownloads.java b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbDownloads.java
 new file mode 100644
-index 00000000..eb26d99e
+index 00000000..5dec8c9d
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbDownloads.java
-@@ -0,0 +1,534 @@
+@@ -0,0 +1,550 @@
 +package com.eddyizm.tempus.ndlb;
 +
 +import android.content.Context;
@@ -5054,7 +5106,7 @@ index 00000000..eb26d99e
 +            final String title = bar < 0 ? key : key.substring(bar + 1);
 +            // The stored key is lowercased (NdlbText.fetchKey); title-case it back for the screen.
 +            box.addView(trackRow(ctx, pretty(title), pretty(artist),
-+                    v -> NdlbPlay.play(ctx, artist, title)));
++                    v -> NdlbPlay.play(ctx, artist, title), artist, NdlbDownloads.pretty(title), null));
 +        }
 +    }
 +
@@ -5101,7 +5153,8 @@ index 00000000..eb26d99e
 +                        }
 +                        final String artist = t.getArtist() == null ? "" : t.getArtist();
 +                        box.addView(trackRow(ctx, title, sub.toString(),
-+                                v -> NdlbPlay.playById(ctx, t.getSongId(), artist, title)));
++                                v -> NdlbPlay.playById(ctx, t.getSongId(), artist, title),
++                                artist, title, t.getSongId()));
 +                    }
 +                    return;
 +                }
@@ -5292,6 +5345,17 @@ index 00000000..eb26d99e
 +     */
 +    private static LinearLayout trackRow(final Context ctx, String title, String sub,
 +                                         final View.OnClickListener onPlay) {
++        return trackRow(ctx, title, sub, onPlay, null, null, null);
++    }
++
++    /**
++     * Same row, with the 3-dot track menu to the right of the golden play button when
++     * menuArtist/menuTitle are given (a track row; album rows pass null and stay as they were).
++     */
++    private static LinearLayout trackRow(final Context ctx, String title, String sub,
++                                         final View.OnClickListener onPlay,
++                                         @Nullable String menuArtist, @Nullable String menuTitle,
++                                         @Nullable String songId) {
 +        LinearLayout r = new LinearLayout(ctx);
 +        r.setOrientation(LinearLayout.HORIZONTAL);
 +        r.setGravity(Gravity.CENTER_VERTICAL);
@@ -5319,6 +5383,10 @@ index 00000000..eb26d99e
 +        NdlbActions.goldPlay(ctx, act);
 +        act.setOnClickListener(onPlay);
 +        r.addView(act);
++        if (!TextUtils.isEmpty(menuTitle)) {
++            r.addView(NdlbActions.menuButton(ctx, songId,
++                    menuArtist == null ? "" : menuArtist, menuTitle));
++        }
 +        r.setOnClickListener(onPlay);
 +        return r;
 +    }
@@ -5793,10 +5861,10 @@ index 00000000..12ff8a76
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbModels.kt b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbModels.kt
 new file mode 100644
-index 00000000..75dc2775
+index 00000000..8a1f4bb6
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbModels.kt
-@@ -0,0 +1,633 @@
+@@ -0,0 +1,639 @@
 +package com.eddyizm.tempus.ndlb
 +
 +/**
@@ -5929,6 +5997,8 @@ index 00000000..75dc2775
 +    val deezerId: String? = null,
 +    /** Signed preview URL inside the payload; expires in ~15 min, so mint fresh at play time. */
 +    val preview: String? = null,
++    /** Subsonic id of the library copy, when the bridge sends one (row menu shortcut). */
++    val songId: String? = null,
 +)
 +
 +/** `GET /top-songs?mbid=&name=&limit=` — Deezer top tracks. */
@@ -5992,6 +6062,8 @@ index 00000000..75dc2775
 +    val durationMs: Int? = null,
 +    val deezerId: String? = null,
 +    val rank: Int? = null,
++    /** Subsonic id of the library copy: the row's 3-dot menu resolves the track straight from it. */
++    val songId: String? = null,
 +)
 +
 +data class NdlbChart(
@@ -6088,6 +6160,8 @@ index 00000000..75dc2775
 +    val title: String? = null,
 +    val lengthMs: Int? = null,
 +    val owned: Boolean? = null,
++    /** Subsonic id of the library copy, when the bridge sends one (row 3-dot menu). */
++    val songId: String? = null,
 +)
 +
 +data class NdlbRGAlbum(
@@ -6432,10 +6506,10 @@ index 00000000..75dc2775
 +)
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbPlay.java b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbPlay.java
 new file mode 100644
-index 00000000..1dca1332
+index 00000000..0d9a818f
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbPlay.java
-@@ -0,0 +1,161 @@
+@@ -0,0 +1,218 @@
 +package com.eddyizm.tempus.ndlb;
 +
 +import android.content.Context;
@@ -6557,6 +6631,63 @@ index 00000000..1dca1332
 +                }
 +            });
 +        });
++    }
++
++    /**
++     * Open the app's own track menu (SongBottomSheetDialog) for an ndlb row. The sheet wants the
++     * library's Child; an ndlb row only carries artist/title (and sometimes a songId), so resolve
++     * it by id first and fall back to the same name search play() uses. Without a library copy
++     * there is no menu to show: toast, like play does.
++     */
++    public static void openMenu(final Context ctx, final String songId,
++                                final String artist, final String title) {
++        if (ctx == null || TextUtils.isEmpty(title)) return;
++        final Handler main = new Handler(Looper.getMainLooper());
++        EXECUTOR.execute(() -> {
++            com.eddyizm.tempus.subsonic.models.Child found = null;
++            if (!TextUtils.isEmpty(songId)) {
++                try {
++                    retrofit2.Response<com.eddyizm.tempus.subsonic.base.ApiResponse> r =
++                            com.eddyizm.tempus.App.getSubsonicClientInstance(false).getBrowsingClient()
++                                    .getSong(songId).execute();
++                    if (r.isSuccessful() && r.body() != null && r.body().getSubsonicResponse() != null) {
++                        found = r.body().getSubsonicResponse().getSong();
++                    }
++                } catch (Exception ignored) {
++                    // fall through to the name search
++                }
++            }
++            if (found == null) found = searchOwnSong(artist == null ? "" : artist, title);
++            final com.eddyizm.tempus.subsonic.models.Child song = found;
++            main.post(() -> showTrackMenu(ctx, song, artist, title));
++        });
++    }
++
++    private static void showTrackMenu(Context ctx, com.eddyizm.tempus.subsonic.models.Child song,
++                                      String artist, String title) {
++        if (song == null) {
++            Toast.makeText(ctx, ctx.getString(R.string.ndlb_play_not_found,
++                    NdlbDownloads.pretty(title)), Toast.LENGTH_SHORT).show();
++            return;
++        }
++        android.app.Activity act = null;
++        Context c = ctx;
++        while (c instanceof android.content.ContextWrapper && act == null) {
++            if (c instanceof android.app.Activity) act = (android.app.Activity) c;
++            c = ((android.content.ContextWrapper) c).getBaseContext();
++        }
++        if (act == null) return;
++        if (!(act instanceof com.eddyizm.tempus.ui.activity.MainActivity)) return;
++        androidx.navigation.NavController nc =
++                ((com.eddyizm.tempus.ui.activity.MainActivity) act).navController;
++        if (nc == null) return;
++        android.os.Bundle b = new android.os.Bundle();
++        b.putParcelable(com.eddyizm.tempus.util.Constants.TRACK_OBJECT, song);
++        try {
++            nc.navigate(R.id.songBottomSheetDialog, b);
++        } catch (Exception e) {
++            android.util.Log.w("NdlbPlay", "track menu failed: " + e);
++        }
 +    }
 +
 +    /** One Navidrome search for a library copy of (artist, title); null when nothing matches. */
@@ -7232,10 +7363,10 @@ index 00000000..00a7a93d
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbSection.java b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbSection.java
 new file mode 100644
-index 00000000..25f16a9d
+index 00000000..2598e329
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbSection.java
-@@ -0,0 +1,908 @@
+@@ -0,0 +1,914 @@
 +package com.eddyizm.tempus.ndlb;
 +
 +import android.content.Context;
@@ -8060,6 +8191,12 @@ index 00000000..25f16a9d
 +            NdlbActions.goldPlay(context, action);
 +            action.setOnClickListener(v -> playSong(song));
 +            title.setOnClickListener(v -> playSong(song));
++            row.addView(action);
++            // the 3-dot track menu sits right of the golden play (owner, 2026-12-22)
++            row.addView(NdlbActions.menuButton(context, song.getSongId(),
++                    TextUtils.isEmpty(artistName) ? "" : artistName,
++                    song.getTitle() == null ? "" : song.getTitle()));
++            return row;
 +        } else if (attachFetch(song, action, title)) {
 +            // in flight: the row shows the lane's live status (NdlbFetches)
 +        } else if (canRequest()) {
@@ -9613,10 +9750,10 @@ index cdae4b22..ceef0abb 100644
  </resources>
 \ No newline at end of file
 diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
-index 1a52822b..5ec66919 100644
+index 1a52822b..5781bdec 100644
 --- a/app/src/main/res/values/strings.xml
 +++ b/app/src/main/res/values/strings.xml
-@@ -987,5 +987,230 @@
+@@ -987,5 +987,231 @@
  
      <!-- TODO: Remove or change this placeholder text -->
      <string name="hello_blank_fragment">Hello blank fragment</string>
@@ -9678,6 +9815,7 @@ index 1a52822b..5ec66919 100644
 +    <string name="ndlb_menu_remixes">Remixes</string>
 +    <string name="ndlb_menu_djsets">DJ sets</string>
 +    <string name="ndlb_menu_gigs">Gigs</string>
++    <string name="ndlb_track_menu">Track menu</string>
 +    <string name="ndlb_preview">Preview</string>
 +    <string name="ndlb_preview_stop">Stop</string>
 +    <string name="ndlb_back">‹ Back</string>
