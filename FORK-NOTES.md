@@ -4,9 +4,9 @@
 
 | | |
 |---|---|
-| upstream | eddyizm/tempus, tag `v4.34.0` (upstream `main` HEAD at fork time) |
+| upstream | eddyizm/tempus, tag `v4.35.0` (upstream `main` HEAD at rebase time, 2026-12-23) |
 | branch | `ndlb` |
-| delta | 52 files, +12,133 lines, -165 against the tag at build `ndlb.74` (`ndlb-tempus.patch`, about 12,800 lines, 52 file headers, `git diff v4.34.0..HEAD` regenerated at that build's source commit; the patch file itself and `docs/screenshots/` are excluded from it) |
+| delta | 55 files, +12,189 lines, -168 against the tag at build `ndlb.75` (`ndlb-tempus.patch`, about 12,940 lines, 55 file headers, `git diff v4.35.0..HEAD` regenerated at that build's source commit; the patch file itself and `docs/screenshots/` are excluded from it) |
 | licence | GPL-3.0, upstream's, unchanged |
 | new code | `app/src/main/java/com/eddyizm/tempus/ndlb/` — 20 files, about 9,970 lines |
 
@@ -28,25 +28,32 @@ page's in-memory payloads), `NdlbDeepLink.java`, `NdlbImages.java`, and the Kotl
 (`Ndlb*Test.kt`, 49 tests, all green).
 
 Upstream edits: the artist page (fragment + layout sector), the player controller (the Remixes
-badge) and the player bottom sheet (the playing-artist hand-off), the 3-dot track menu
-(`SongBottomSheetDialog` + its layout, the fork's Remixes / DJ sets / Gigs rows), the downloads
-fragment + its layout (the fork's section), `AlbumArtContentProvider` (the cover-art deadlock
-fix), `MainActivity` / `NavigationHelper` / `nav_graph.xml` and `bottom_nav_menu.xml` (the
-Discover destination), `SettingsContainerFragment` + `global_preferences.xml` (one row that opens
-the ndlb settings page), `strings.xml` and `arrays.xml`, the manifest and build wiring, and
-`.gitattributes`. `UPSTREAM.md` sits in the clone's `.git/info/exclude` and is not part of the
-patch.
+badge, next to the devices button upstream added in v4.35.0) and the player bottom sheet (the
+playing-artist hand-off), the 3-dot track menu (`SongBottomSheetDialog` + its layout — the fork's
+Remixes / DJ sets / Gigs rows sit in upstream's icon-row layout, each with its own vector drawable:
+`res/drawable/ndlb_ic_menu_remixes.xml`, `ndlb_ic_menu_djsets.xml`, `ndlb_ic_menu_gigs.xml`), the
+downloads fragment + its layout (the fork's section), `AlbumArtContentProvider` (the cover-art
+deadlock fix, kept in front of upstream's own experimental cover-art cache branch), `MainActivity`
+/ `NavigationHelper` / `nav_graph.xml` and `bottom_nav_menu.xml` (the Discover destination),
+`SettingsContainerFragment` + `global_preferences.xml` (one row that opens the ndlb settings page),
+`strings.xml` and `arrays.xml`, the manifest and build wiring, and `.gitattributes`. `UPSTREAM.md`
+sits in the clone's `.git/info/exclude` and is not part of the patch.
 
 ## Rebase recipe
 
 ```bash
 git fetch upstream --tags
-git rebase upstream/v4.34.0   # branch ndlb
+git rebase upstream/v4.35.0   # branch ndlb
 ./gradlew assembleTempusDebug
 ```
 
 The upstream Java UI (Views, not Compose) is the moving part: the artist fragment and the
-preference XML are where conflicts will land. Re-run the app against the bridge before pushing.
+preference XML are where conflicts will land. Upstream v4.35.0 re-shaped the two places the fork
+patches most visibly — `AlbumArtContentProvider.openFile()` (an experimental cover-art cache read
+added ahead of the old nested-Glide fallback, so the fork's plain-HTTP fetch must stay behind
+upstream's branch) and `bottom_sheet_song_dialog.xml` (every menu row became an
+`@style/BottomSheetIconRow` container, so the fork's three rows are containers too). Re-run the
+app against the bridge before pushing.
 
 This repo is published standalone, not as a GitHub fork: GitHub hides forks from repository search by default.
 Push the branch as a normal repo, keep GPL-3.0, credit upstream in the first README line.

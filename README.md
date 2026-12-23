@@ -3,10 +3,10 @@
 Fork of [eddyizm/tempus](https://github.com/eddyizm/tempus) (Android Subsonic/OpenSubsonic player)
 with the ndlb tabs added on top of the bridge: Discover, Top Lists, DJ Sets, Gigs & Festivals.
 
-- Upstream base: `v4.34.0`
-- Branch: `ndlb` — 52 files changed, +12,133/−165 against the tag at build `ndlb.74`;
-  `ndlb-tempus.patch` is `git diff v4.34.0..HEAD` regenerated at that build's source commit
-  (about 12,800 lines over 52 file headers; the patch file itself and `docs/screenshots/` excluded)
+- Upstream base: `v4.35.0`
+- Branch: `ndlb` — 55 files changed, +12,189/−168 against the tag at build `ndlb.75`;
+  `ndlb-tempus.patch` is `git diff v4.35.0..HEAD` regenerated at that build's source commit
+  (about 12,940 lines over 55 file headers; the patch file itself and `docs/screenshots/` excluded)
 - Licence: GPL-3.0 (upstream's licence, kept)
 
 ## What this fork adds
@@ -107,10 +107,10 @@ prerelease builds).
 
 ## Versioning and changelog
 
-- `versionName` is the upstream base plus the fork suffix: **`4.34.0-ndlb.74`** = upstream v4.34.0,
-  fork build 74. `versionCode` matches upstream's; the APK is `com.eddyizm.tempus.debug`,
+- `versionName` is the upstream base plus the fork suffix: **`4.35.0-ndlb.75`** = upstream v4.35.0,
+  fork build 75. `versionCode` matches upstream's; the APK is `com.eddyizm.tempus.debug`,
   debug-signed, so it installs alongside an upstream install rather than over it.
-- Every public cut is a tag/release `ndlb.N` (e.g. `ndlb.74`) carrying its APK; the release notes
+- Every public cut is a tag/release `ndlb.N` (e.g. `ndlb.75`) carrying its APK; the release notes
   name the APK, its sha256 and the test count.
 - **`FORK-CHANGELOG.md`** lists what each fork build changed. Upstream's `CHANGELOG.md` is
   untouched and still describes upstream's own releases.

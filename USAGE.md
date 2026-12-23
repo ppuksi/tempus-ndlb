@@ -711,7 +711,8 @@ bridge has one.
 ### The 3-dot track menu
 
 Every row that shows the golden play also carries the app's 3-dot track menu (the one the player
-opens), with three fork rows on top: **Remixes**, **DJ sets** and **Gigs**. DJ sets and Gigs open
+opens), with the fork's three rows in it: **Remixes** at the top, **DJ sets** and **Gigs** at the
+bottom (the list scrolls). Like every row upstream added, they carry an icon. DJ sets and Gigs open
 the matching tab with the track's first artist searched.
 
 ### Remixes

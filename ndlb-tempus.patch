@@ -7,15 +7,68 @@ index 00000000..947f1206
 +*.png binary
 diff --git a/FORK-CHANGELOG.md b/FORK-CHANGELOG.md
 new file mode 100644
-index 00000000..fd742f13
+index 00000000..7bcd7e93
 --- /dev/null
 +++ b/FORK-CHANGELOG.md
-@@ -0,0 +1,298 @@
+@@ -0,0 +1,351 @@
 +# Fork changelog — tempus-ndlb
 +
 +Fork builds add the `-ndlb.N` suffix to the upstream `versionName` (`4.34.0-ndlb.52` = upstream
 +v4.34.0 + fork build 52). `versionCode` stays upstream's. This file lists the fork's own changes;
 +upstream's `CHANGELOG.md` is left exactly as upstream ships it.
++
++## ndlb.74 — 2026-12-22
++
++`4.34.0-ndlb.74` · 49 ndlb unit tests · audit fixes for ndlb.73 (cassandra, FIX FIRST).
++
++- **The list sweep cannot freeze the player any more.** `NdlbPlay.playList` runs on its own
++  worker, resolves the tapped row first, has one 8 s deadline for the whole list (a row that does
++  not answer is dropped), and a newest-tap-wins token so a late sweep can never start its queue on
++  top of a newer tap. It also refuses a song with no id.
++- **Album Back goes home.** `lastArtist` is cleared when the landing renders or any top-level page
++  opens, so an album opened from New & fresh no longer sends Back to whatever artist was visited
++  earlier that session; `gigDetailOpen`/`discoverDeep` are cleared with the view so the rebuild
++  after a tab switch does not eat the next Back.
++- **The "More like" rail can no longer cache a dead answer**: only an Ok answer with rows is kept
++  (a Fail or an empty pending used to stick for the session with no retry), and a bridge change now
++  cancels an in-flight warm instead of writing the old bridge's charts back into the cleared cache.
++- **New & fresh**: the 15-row cap counts rendered rows only (filtered rows used to eat slots), a
++  cover is removed only on a real 404 (an offline read no longer empties the rail) and only after
++  the row is attached, the whole rail goes when nothing is left under its header, and the dl button
++  is only drawn when the session can actually post.
++- **The 1 s start-up warm and the +5 s track warm no longer fight**: `NdlbPrefetch` keeps the
++  playing track's title too, so both arm under the same key and the restored track's first metadata
++  emission is a no-op instead of aborting the start warm.
++
++## ndlb.73 — 2026-12-22
++
++`4.34.0-ndlb.73` · 49 ndlb unit tests · source delta `ndlb-tempus.patch`.
++
++**The list you see is the queue; the bottom of every list is reachable; the "More like" rail is
++ready and stays put; New & fresh loses the broken rows and gains its dl button**
++
++- **Downloads (Tracks and Bridge): tapping a track plays the whole visible list as the queue.**
++  The top row is the first track and the bottom row the last, so previous walks up the list and next
++  walks down it. Every row is resolved to its library song in the background (a small pool, so a
++  60-row list answers in a fraction of a second); rows that resolve nothing are skipped and the
++  tapped row keeps its place.
++- **Bottom room for the overlays.** The peek player bar and the bottom navigation bar used to sit on
++  top of the last rows: the Downloads list had no bottom padding at all and the Discover reserve was
++  ~40 dp short. One shared reserve (`NdlbUi.bottomReserve`: player bar + nav bar + system bars) now
++  pads both, so the last row of any list can be scrolled clear of both.
++- **"More like <artist>" loads in the background at app start** (not only five seconds after a track
++  settles) and **stays constant** for as long as the same artist is the seed: the time-based expiry
++  that reshuffled the rail every few minutes is gone, and the +5 s warm no longer re-fetches a rail
++  that is already there. The rail's own reload glyph and a new playing artist are the only things
++  that change it.
++- **Discover → New & fresh**: every album row has its **dl button** on the right (posts the album
++  request). Rows the store cannot identify (no real MusicBrainz id, empty title) are not drawn, and
++  a row whose cover art 404s is removed instead of showing the grey placeholder.
++- **Album page**: a cold MusicBrainz answer (`pending`) now waits and re-fetches itself instead of
++  drawing "Album · 0 tracks"; a genuinely empty release group says so instead of showing an album
++  with no info; the in-page **‹ Back works everywhere** (it did nothing when the album was opened
++  from the landing) and **system Back returns to the Discover landing** instead of leaving the tab
++  for whatever tab was open before.
 +
 +## ndlb.72 — 2026-12-22
 +
@@ -311,10 +364,10 @@ index 00000000..fd742f13
 +track fetch flow and the artist-page missing-albums section. 35 unit tests.
 diff --git a/FORK-NOTES.md b/FORK-NOTES.md
 new file mode 100644
-index 00000000..00f928cf
+index 00000000..49aca280
 --- /dev/null
 +++ b/FORK-NOTES.md
-@@ -0,0 +1,51 @@
+@@ -0,0 +1,52 @@
 +# FORK-NOTES — tempus-ndlb
 +
 +## Identity
@@ -323,11 +376,9 @@ index 00000000..00f928cf
 +|---|---|
 +| upstream | eddyizm/tempus, tag `v4.34.0` (upstream `main` HEAD at fork time) |
 +| branch | `ndlb` |
-+| delta | 51 files, +11,236 lines, -165 against the tag (`ndlb-tempus.patch`, about 11,900 lines,
-+51 file headers, `git diff v4.34.0..HEAD`; the patch file itself and `docs/screenshots/` are
-+excluded from it) |
++| delta | 52 files, +12,133 lines, -165 against the tag at build `ndlb.74` (`ndlb-tempus.patch`, about 12,800 lines, 52 file headers, `git diff v4.34.0..HEAD` regenerated at that build's source commit; the patch file itself and `docs/screenshots/` are excluded from it) |
 +| licence | GPL-3.0, upstream's, unchanged |
-+| new code | `app/src/main/java/com/eddyizm/tempus/ndlb/` — 20 files, about 9,180 lines |
++| new code | `app/src/main/java/com/eddyizm/tempus/ndlb/` — 20 files, about 9,970 lines |
 +
 +## What the diff touches
 +
@@ -348,10 +399,13 @@ index 00000000..00f928cf
 +
 +Upstream edits: the artist page (fragment + layout sector), the player controller (the Remixes
 +badge) and the player bottom sheet (the playing-artist hand-off), the 3-dot track menu
-+(`SongBottomSheetDialog` + its layout, the fork's Remixes / DJ sets / Gigs rows), `strings.xml`,
-+`global_preferences.xml` (one row that opens the ndlb settings page),
-+manifest/build wiring. `UPSTREAM.md` sits in the clone's `.git/info/exclude` and is not part of
-+the patch.
++(`SongBottomSheetDialog` + its layout, the fork's Remixes / DJ sets / Gigs rows), the downloads
++fragment + its layout (the fork's section), `AlbumArtContentProvider` (the cover-art deadlock
++fix), `MainActivity` / `NavigationHelper` / `nav_graph.xml` and `bottom_nav_menu.xml` (the
++Discover destination), `SettingsContainerFragment` + `global_preferences.xml` (one row that opens
++the ndlb settings page), `strings.xml` and `arrays.xml`, the manifest and build wiring, and
++`.gitattributes`. `UPSTREAM.md` sits in the clone's `.git/info/exclude` and is not part of the
++patch.
 +
 +## Rebase recipe
 +
@@ -367,12 +421,15 @@ index 00000000..00f928cf
 +This repo is published standalone, not as a GitHub fork: GitHub hides forks from repository search by default.
 +Push the branch as a normal repo, keep GPL-3.0, credit upstream in the first README line.
 diff --git a/README.md b/README.md
-index 96b0a095..30ad02a3 100644
+index ee9f2adf..d2a05e69 100644
 --- a/README.md
 +++ b/README.md
-@@ -1,172 +1,122 @@
+@@ -1,175 +1,123 @@
 -<p align="center">
--  <img alt="Tempus" title="Tempus" src="mockup/svg/tempus-horizontal-banner.png" width="250">
+-  <picture>
+-    <source media="(prefers-color-scheme: dark)" srcset="mockup/svg/tempus-horizontal-banner-dark.png" width="250">
+-    <img alt="Tempus" title="Tempus" src="mockup/svg/tempus-horizontal-banner.png" width="250">
+-  </picture>  
 -</p>
 -
 ----
@@ -402,7 +459,7 @@ index 96b0a095..30ad02a3 100644
 -    <a href="https://github.com/eddyizm/tempus/releases"><img src="https://i.ibb.co/q0mdc4Z/get-it-on-github.png" width="200"></a>
 -    <a href="https://apt.izzysoft.de/fdroid/index/apk/com.eddyizm.degoogled.tempus"><img src="https://gitlab.com/IzzyOnDroid/repo/-/raw/master/assets/IzzyOnDroid.png" width="200"></a>
 -    <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22com.eddyizm.tempus%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Feddyizm%2Ftempus%22%2C%22author%22%3A%22eddyizm%22%2C%22name%22%3A%22Tempus%22%2C%22preferredApkIndex%22%3A0%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Afalse%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%2C%5C%22filterReleaseTitlesByRegEx%5C%22%3A%5C%22%5C%22%2C%5C%22filterReleaseNotesByRegEx%5C%22%3A%5C%22%5C%22%2C%5C%22verifyLatestTag%5C%22%3Afalse%2C%5C%22sortMethodChoice%5C%22%3A%5C%22date%5C%22%2C%5C%22useLatestAssetDateAsReleaseDate%5C%22%3Afalse%2C%5C%22releaseTitleAsVersion%5C%22%3Afalse%2C%5C%22trackOnly%5C%22%3Afalse%2C%5C%22versionExtractionRegEx%5C%22%3A%5C%22%5C%22%2C%5C%22matchGroupToUse%5C%22%3A%5C%22%5C%22%2C%5C%22versionDetection%5C%22%3Atrue%2C%5C%22releaseDateAsVersion%5C%22%3Afalse%2C%5C%22useVersionCodeAsOSVersion%5C%22%3Afalse%2C%5C%22apkFilterRegEx%5C%22%3A%5C%22tempus%5C%22%2C%5C%22invertAPKFilter%5C%22%3Afalse%2C%5C%22autoApkFilterByArch%5C%22%3Atrue%2C%5C%22appName%5C%22%3A%5C%22%5C%22%2C%5C%22appAuthor%5C%22%3A%5C%22%5C%22%2C%5C%22shizukuPretendToBeGooglePlay%5C%22%3Afalse%2C%5C%22allowInsecure%5C%22%3Afalse%2C%5C%22exemptFromBackgroundUpdates%5C%22%3Afalse%2C%5C%22skipUpdateNotifications%5C%22%3Afalse%2C%5C%22about%5C%22%3A%5C%22%5C%22%2C%5C%22refreshBeforeDownload%5C%22%3Afalse%2C%5C%22includeZips%5C%22%3Afalse%2C%5C%22zippedApkFilterRegEx%5C%22%3A%5C%22%5C%22%7D%22%2C%22overrideSource%22%3A%22GitHub%22%7D"><img width="200" src="https://github.com/user-attachments/assets/119e7ff4-2636-43cb-ab7f-1b6a58ac3570" /></a>
--    <a href="https://www.openapk.net/tempus/com.eddyizm.degoogled.tempus/"><img src="https://camo.githubusercontent.com/cd56895b28a73ebd781a65b4f567add5419e45797a5cf1485ce408e851c2318e/68747470733a2f2f7777772e6f70656e61706b2e6e65742f696d616765732f6f70656e61706b2d62616467652e706e67" width="200"></a>
+-    <a href="https://www.openapk.net/tempus/com.eddyizm.degoogled.tempus/"><img src="https://camo.githubusercontent.com/91518b197457effb5d8335024ac923f959f1b2b5e3b06e4e4ee16fd62dc5e427/68747470733a2f2f7777772e6f70656e61706b2e6e65742f696d616765732f6f70656e61706b2d62616467652e706e67" width="200"></a>
 -</p>
 - 
 -
@@ -465,9 +522,9 @@ index 96b0a095..30ad02a3 100644
 +with the ndlb tabs added on top of the bridge: Discover, Top Lists, DJ Sets, Gigs & Festivals.
 +
 +- Upstream base: `v4.34.0`
-+- Branch: `ndlb` — 51 files changed, +11,236/−165 against the tag; `ndlb-tempus.patch` is
-+  `git diff v4.34.0..HEAD` (about 11,900 lines over 51 file headers; the patch file itself and
-+  `docs/screenshots/` excluded)
++- Branch: `ndlb` — 52 files changed, +12,133/−165 against the tag at build `ndlb.74`;
++  `ndlb-tempus.patch` is `git diff v4.34.0..HEAD` regenerated at that build's source commit
++  (about 12,800 lines over 52 file headers; the patch file itself and `docs/screenshots/` excluded)
 +- Licence: GPL-3.0 (upstream's licence, kept)
 +
 +## What this fork adds
@@ -479,7 +536,7 @@ index 96b0a095..30ad02a3 100644
 +| **Discover** | a **"More like <artist>" rail** built from the artist that is playing, similar artists and albums, top songs, artist catalogue, missing albums, album detail, artist image, request album / discography / artist |
 +| **Top Lists** | monthly charts (in-library vs not owned) |
 +| **DJ Sets** | DJ-set search and fetch for artists you own, with in-library detection |
-+| **Gigs & Festivals** | gigs and festivals from the optional `gigs` service |
++| **Gigs & Festivals** | gigs and festivals from the optional `gigs` service: list and calendar views, ticket prices on the rows (green to red), and the month, day, rows and scroll position survive opening an event and coming back |
 +
 +Plus: a remix dialog on a track, a "request a song" (fetch) flow in the Downloads tab, and the
 +single-track lane hooked to the bridge's `POST /track`.
@@ -490,14 +547,14 @@ index 96b0a095..30ad02a3 100644
 +player opens), with the fork's Remixes / DJ sets / Gigs rows on top. A fetch that is in flight
 +shows the lane's own status word ("Queued…", "Fetching…") on every screen, not just on the row
 +that started it. Downloads' "Latest tracks" lists the actual tracks the bridge reports as newly
-+added.
++added and plays the list as a queue (top row first, bottom last).
 +
 +The Discover landing and the artist page **paint from memory**: their payloads are kept in a
 +short-lived in-memory cache and a background warm-up refreshes them five seconds after the playing
 +track settles (a fast track change cancels it), so opening the tab or the playing artist's page
 +takes no read at all.
 +
-+The new code is the package `com.eddyizm.tempus.ndlb` (twenty files, about 9,180 lines):
++The new code is the package `com.eddyizm.tempus.ndlb` (twenty files, about 9,970 lines):
 +`NdlbDiscoverFragment.java`, `NdlbSection.java`, `NdlbDownloads.java`, `NdlbPlay.java`,
 +`NdlbRemixDialog.java`, `NdlbActions.java`, `NdlbPreviewer.java`, `NdlbFetches.java`,
 +`NdlbNowPlaying.java`, `NdlbPrefetch.java`, `NdlbLandingCache.java`, `NdlbArtistCache.java`,
@@ -581,8 +638,8 @@ index 96b0a095..30ad02a3 100644
 +## Configuration
  
 -*Special Thanks -> core contributors*  
-+In the app: **Settings -> Music requests & Discover** — one row that opens the fork's own settings
-+page:
++In the app: **Settings -> `ndlb`** — the last row of Tempus Settings opens the fork's own page
++(titled "Music requests & Discover"). The preference keys it reads and writes:
  
 -[tvillega](https://github.com/tvillega)  
 -[herrerad85](https://github.com/herrerad85)  
@@ -591,22 +648,23 @@ index 96b0a095..30ad02a3 100644
 +|---|---|
 +| `ndlb_base_url` | the bridge base URL, e.g. `http://your-bridge:8687` |
 +| `ndlb_token` | the `BRIDGE_TOKEN` value, sent as `X-NDLB-Token` |
-+| `ndlb_gigs_url` | the optional gigs service base URL (empty = the Gigs tab hides) |
-+| `ndlb_gigs_locations` | the location the Gigs rail and the Gigs tab filter on (blank = the service's home) |
++| `ndlb_gigs_url` | the optional gigs service base URL (empty = the landing's gigs rail is not drawn and the Gigs page says the service is not configured) |
++| `ndlb_gigs_loc` | the saved location id the Gigs rail and the Gigs tab search from (blank = the service's home); `ndlb_gigs_loc_label` is its display name |
 +| `ndlb_mix_source` | default DJ-set search source (YouTube / Mixcloud / … / Mixed bag) |
++| `ndlb_mix_bag` | the mixed-bag engines ticked on the DJ Sets page (empty = every engine on the bridge) |
 +| `ndlb_mix_persource` | rows per engine for the mixed bag (0 = bridge default) |
-+| `ndlb_shows_follow` | the weekly-shows follow list |
-+| `ndlb_clear_fetched` | drops the local "already fetched" markers (the library keeps the tracks) |
  
 -and everyone else who has helped move the fork forward with comments, feedback, testing and of course 
 -❤️ [contributors](https://github.com/eddyizm/tempus/graphs/contributors) ❤️
-+The same page has a **Test connection** row (`GET /status` on the bridge), an **About** row that
-+names the running fork build, and a line showing which mixed-bag engines are ticked on the DJ
-+Sets page.
++The page also has rows that store nothing locally: **Test connection** (`GET /status` on the
++bridge), **Gigs locations** (picks the saved location from the gigs service), **Mixed bag
++engines**, **Weekly shows** (the bridge's `/shows` follow list, written with `POST /follow`),
++**Clear fetched markers** (drops the local "already fetched" markers; the library keeps the
++tracks), and **About**, which names the running fork build.
  
 -## Donate
-+Without `ndlb_base_url` the Discover tabs hide themselves and the app behaves like upstream
-+Tempus.
++Without `ndlb_base_url` the Discover tab opens empty and makes no read; the tab itself is a
++permanent bottom-nav entry. Everything outside the fork's tabs behaves like upstream Tempus.
  
 -<a href="https://liberapay.com/eddyizm/donate"><img alt="Donate using Liberapay" src="https://liberapay.com/assets/widgets/donate.svg"></a>  
 +## Build
@@ -628,10 +686,10 @@ index 96b0a095..30ad02a3 100644
 -Tempus is released under the [GNU General Public License v3.0](LICENSE). Feel free to modify, distribute, and use the app in accordance with the terms of the license. Contributions to the project are also welcome. 
 +## Versioning and changelog
  
-+- `versionName` is the upstream base plus the fork suffix: **`4.34.0-ndlb.70`** = upstream v4.34.0,
-+  fork build 70. `versionCode` stays upstream's, so a fork build installs over the same upstream
-+  build and back.
-+- Every public cut is a tag/release `ndlb.N` (e.g. `ndlb.70`) carrying its APK; the release notes
++- `versionName` is the upstream base plus the fork suffix: **`4.34.0-ndlb.74`** = upstream v4.34.0,
++  fork build 74. `versionCode` matches upstream's; the APK is `com.eddyizm.tempus.debug`,
++  debug-signed, so it installs alongside an upstream install rather than over it.
++- Every public cut is a tag/release `ndlb.N` (e.g. `ndlb.74`) carrying its APK; the release notes
 +  name the APK, its sha256 and the test count.
 +- **`FORK-CHANGELOG.md`** lists what each fork build changed. Upstream's `CHANGELOG.md` is
 +  untouched and still describes upstream's own releases.
@@ -646,7 +704,7 @@ index 96b0a095..30ad02a3 100644
 +Issues and patches for the ndlb layer go here; player bugs that this diff does not touch belong
 +upstream. `FORK-NOTES.md` has the diff map and the rebase recipe.
 diff --git a/USAGE.md b/USAGE.md
-index 8555ea93..e507e71a 100644
+index de45e0aa..5ce5d72e 100644
 --- a/USAGE.md
 +++ b/USAGE.md
 @@ -47,6 +47,13 @@
@@ -663,15 +721,16 @@ index 8555ea93..e507e71a 100644
  - [Known Issues](#known-issues)
      - [Airsonic Distorted Playback](#airsonic-distorted-playback)
      - [Support](#support)
-@@ -647,6 +654,62 @@ Shortcuts are displayed only if the function is selected from root level:
+@@ -655,6 +662,74 @@ Shortcuts are displayed only if the function is selected from root level:
  
  [Back to top](#table-of-contents)
  
 +## The ndlb tabs (this fork)
 +
 +This fork adds a Discover tab host on top of the `ndlb` bridge (`navidrome-lidarr-bridge`). The
-+tabs only appear once a bridge URL is set in the settings; without one the app behaves like
-+upstream Tempus.
++Discover tab is a permanent bottom-nav item; with no bridge URL set in the settings its landing
++stays empty and makes no read, and everything else behaves like upstream Tempus. The Gigs page
++says the service is not configured until a gigs URL is set.
 +
 +### Discover
 +
@@ -680,7 +739,8 @@ index 8555ea93..e507e71a 100644
 +- **"More like <artist>"** — a similar-songs rail built from the artist that is playing right now.
 +  Every row can be previewed, fetched, or played once it is in the library; the artist line opens
 +  that artist. The grey refresh glyph in the header forces a fresh fan-out.
-+- **The charts** (two genre top-5s) with **See all** to open the full chart in Top Lists.
++- **The charts** — the Global Top and Trance charts (10 rows each), with **See all** to open the
++  full chart in Top Lists.
 +- **The rails**: DJ sets, New & fresh, and the gigs rail (when a gigs service URL is set).
 +
 +The whole landing is kept in memory for five minutes and repainted from there, and a background
@@ -692,7 +752,16 @@ index 8555ea93..e507e71a 100644
 +
 +- **Top Lists** — monthly charts with the in-library rows already marked as owned.
 +- **DJ Sets** — DJ-set search for artists you own, with several engines and a "mixed bag" mode.
-+- **Gigs & Festivals** — events near the configured location from the optional gigs service.
++- **Gigs & Festivals** — events near the configured location from the optional gigs service, in a
++  list or a calendar view. Ticket prices show on the rows (cheap green to dear red) where a
++  source carries one. Opening an event and coming back keeps the month, the picked day, the rows
++  and your scroll position; the month you are reading survives tab switches and rotation.
++
++### Downloads
++
++The fork's section sits under the toolbar in four sub-tabs: **Tracks** (the bridge's latest
++tracks; tapping one plays the list as a queue, top row first), **Albums**, **DJ sets**, and
++**Bridge** (the tracks fetched with the bridge lane).
 +
 +### Fetching a track
 +
@@ -714,9 +783,10 @@ index 8555ea93..e507e71a 100644
 +track's remix variants across several sources. Its header carries a reload glyph that forces a
 +fresh fan-out; while the bridge is still searching it says so and keeps re-asking.
 +
-+### Settings -> Music requests & Discover
++### Settings -> ndlb
 +
-+One row in Tempus Settings opens the fork's own page: the bridge URL and token (with a **Test
++One row at the bottom of Tempus Settings opens the fork's own page (titled "Music requests &
++Discover"): the bridge URL and token (with a **Test
 +connection** row), the gigs service URL and location, the DJ-set source and mixed-bag size, the
 +weekly-shows follow list, **Clear fetched markers**, and an **About** row naming the running fork
 +build.
@@ -727,24 +797,24 @@ index 8555ea93..e507e71a 100644
  
  ### Airsonic Distorted Playback
 diff --git a/app/build.gradle b/app/build.gradle
-index 14093f98..f3d2cea0 100644
+index a29b1ebd..47383857 100644
 --- a/app/build.gradle
 +++ b/app/build.gradle
 @@ -17,6 +17,9 @@ android {
  
-         versionCode 55
-         versionName '4.34.0'
+         versionCode 56
+         versionName '4.35.0'
 +        // ndlb fork: makes the fork's build identifiable on the phone (Settings/About) and in the
 +        // APK metadata. Bump the number for every build handed out.
-+        versionNameSuffix '-ndlb.74'
++        versionNameSuffix '-ndlb.75'
          testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
  
          javaCompileOptions {
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-index 5ec7e4b7..85471c33 100644
+index 8a13c016..b4b8a641 100644
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
-@@ -50,6 +50,8 @@
+@@ -54,6 +54,8 @@
  
          <activity android:name=".lan.LanPlaybackActivity" android:exported="false"
              android:theme="@style/AppTheme" />
@@ -10856,43 +10926,56 @@ index 00000000..1e477920
 +    }
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/provider/AlbumArtContentProvider.java b/app/src/main/java/com/eddyizm/tempus/provider/AlbumArtContentProvider.java
-index 76d13a23..48348348 100644
+index f97d82ee..dee5d29f 100644
 --- a/app/src/main/java/com/eddyizm/tempus/provider/AlbumArtContentProvider.java
 +++ b/app/src/main/java/com/eddyizm/tempus/provider/AlbumArtContentProvider.java
-@@ -83,18 +83,22 @@ public class AlbumArtContentProvider extends ContentProvider {
-                 artworkUrl = CustomGlideRequest.createUrl(albumId, Preferences.getImageSize());
+@@ -80,7 +80,7 @@ public class AlbumArtContentProvider extends ContentProvider {
              }
  
-+            // Plain HTTP fetch into a disk cache, NOT a nested Glide request. openFile() used to
-+            // call Glide.with(context).asFile().load(url).submit().get() synchronously, and it is
-+            // reached FROM Glide's own source threads (LocalUriFetcher for the content:// URI), so
-+            // all four source threads parked there forever: a thread dump showed
-+            // glide-source-thread-0..3 waiting in RequestFutureTarget.get() at this file. Every
-+            // cover routed through the provider stayed blank (owner, 2026-12-21).
-             try {
--                var fileRequest = Glide.with(context)
--                        .asFile()
--                        .load(artworkUrl)
--                        .diskCacheStrategy(DiskCacheStrategy.DATA);
--                if (Preferences.isDataSavingMode()) {
--                    fileRequest = fileRequest.onlyRetrieveFromCache(true);
--                }
--                file = fileRequest.submit().get();
--            } catch (Exception e) {
--                throw new FileNotFoundException("Failed to load image for " + uri + ": " + e.getMessage());
-+            file = fetchToCache(context, artworkUrl);
-+            if (file == null) {
-+                throw new FileNotFoundException("Not cached (data saving mode): " + uri);
+             if (file == null) {
+-                Object artworkModel;
++                String artworkUrl;
+                 if (albumId.startsWith("ir_")) {
+                     String encodedUrl = albumId.substring("ir_".length());
+                     String decodedUrl;
+@@ -94,23 +94,26 @@ public class AlbumArtContentProvider extends ContentProvider {
+                     if (scheme == null || !(scheme.equalsIgnoreCase("https") || scheme.equalsIgnoreCase("http"))) {
+                         throw new FileNotFoundException("Only web cover images allowed");
+                     }
+-                    artworkModel = decodedUrl;
++                    artworkUrl = decodedUrl;
+                 } else {
+-                    artworkModel = CustomGlideRequest.createModel(albumId, Preferences.getImageSize());
++                    artworkUrl = CustomGlideRequest.createUrl(albumId, Preferences.getImageSize());
+                 }
+ 
++                // Plain HTTP fetch into a disk cache, NOT a nested Glide request. openFile() is
++                // reached FROM Glide's own source threads (LocalUriFetcher for the content:// URI),
++                // so a synchronous Glide submit().get() here parked all four source threads for
++                // good: a thread dump showed glide-source-thread-0..3 in RequestFutureTarget.get()
++                // at this file and every provider-routed cover stayed blank (owner, 2026-12-21).
+                 try {
+-                    var fileRequest = Glide.with(context)
+-                            .asFile()
+-                            .load(artworkModel)
+-                            .diskCacheStrategy(DiskCacheStrategy.DATA);
+-                    if (Preferences.isDataSavingMode()) {
+-                        fileRequest = fileRequest.onlyRetrieveFromCache(true);
+-                    }
+-                    file = fileRequest.submit().get();
++                    file = fetchToCache(context, artworkUrl);
++                } catch (FileNotFoundException e) {
++                    throw e;
+                 } catch (Exception e) {
+                     throw new FileNotFoundException("Failed to load image for " + uri + ": " + e.getMessage());
+                 }
++                if (file == null) {
++                    throw new FileNotFoundException("Not cached (data saving mode): " + uri);
++                }
              }
-+        } catch (FileNotFoundException e) {
-+            throw e;
-+        } catch (Exception e) {
-+            throw new FileNotFoundException("Failed to load image for " + uri + ": " + e.getMessage());
-+        }
          }
  
-         if (file == null || !file.exists()) {
-@@ -104,6 +108,70 @@ public class AlbumArtContentProvider extends ContentProvider {
+@@ -121,6 +124,70 @@ public class AlbumArtContentProvider extends ContentProvider {
          return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
      }
  
@@ -11079,10 +11162,10 @@ index 5ae51964..8a07f5c2 100644
              playerBottomSheetViewModel.setLiveMedia(getViewLifecycleOwner(), mediaMetadata.extras.getString("type"), mediaMetadata.extras.getString("id"),
                      MappingUtil.mapToChild(new MediaItem.Builder().setMediaMetadata(mediaMetadata).build()));
 diff --git a/app/src/main/java/com/eddyizm/tempus/ui/fragment/PlayerControllerFragment.java b/app/src/main/java/com/eddyizm/tempus/ui/fragment/PlayerControllerFragment.java
-index 99b65cdb..d0a130df 100644
+index 1d677939..992ec64e 100644
 --- a/app/src/main/java/com/eddyizm/tempus/ui/fragment/PlayerControllerFragment.java
 +++ b/app/src/main/java/com/eddyizm/tempus/ui/fragment/PlayerControllerFragment.java
-@@ -96,6 +96,9 @@ public class PlayerControllerFragment extends Fragment {
+@@ -97,6 +97,9 @@ public class PlayerControllerFragment extends Fragment {
      private RatingViewModel ratingViewModel;
      private RatingBar songRatingBar;
      private TextView playerMediaTitleLabel;
@@ -11092,7 +11175,7 @@ index 99b65cdb..d0a130df 100644
      private TextView playerArtistNameLabel;
      private Button playbackSpeedButton;
      private ToggleButton skipSilenceToggleButton;
-@@ -228,6 +231,13 @@ public class PlayerControllerFragment extends Fragment {
+@@ -232,6 +235,13 @@ public class PlayerControllerFragment extends Fragment {
          skipSilenceToggleButton = bind.getRoot().findViewById(R.id.player_skip_silence_toggle_button);
          playerMediaExtension = bind.getRoot().findViewById(R.id.player_media_extension);
          playerMediaBitrate = bind.getRoot().findViewById(R.id.player_media_bitrate);
@@ -11106,7 +11189,7 @@ index 99b65cdb..d0a130df 100644
          playerQuickActionView = bind.getRoot().findViewById(R.id.player_quick_action_view);
          playerOpenQueueButton = bind.getRoot().findViewById(R.id.player_open_queue_button);
          playerOpenLyricsButton = bind.getRoot().findViewById(R.id.player_open_lyrics_button);
-@@ -363,12 +373,32 @@ public class PlayerControllerFragment extends Fragment {
+@@ -377,12 +387,32 @@ public class PlayerControllerFragment extends Fragment {
              public void onRepeatModeChanged(int repeatMode) {
                  Preferences.setRepeatMode(repeatMode);
              }
@@ -11140,10 +11223,10 @@ index 99b65cdb..d0a130df 100644
          if (Objects.equals(type, Constants.MEDIA_TYPE_RADIO)) {
              // For radio: always read from extras first (radioArtist, radioTitle,
 diff --git a/app/src/main/java/com/eddyizm/tempus/ui/fragment/SettingsContainerFragment.java b/app/src/main/java/com/eddyizm/tempus/ui/fragment/SettingsContainerFragment.java
-index 319a4068..25e0a7ed 100644
+index 423e3a5c..18f92bad 100644
 --- a/app/src/main/java/com/eddyizm/tempus/ui/fragment/SettingsContainerFragment.java
 +++ b/app/src/main/java/com/eddyizm/tempus/ui/fragment/SettingsContainerFragment.java
-@@ -218,6 +218,7 @@ public class SettingsContainerFragment extends PreferenceFragmentCompat {
+@@ -235,6 +235,7 @@ public class SettingsContainerFragment extends PreferenceFragmentCompat {
          actionAutoDownloadLyrics();
          actionMiniPlayerHeart();
          actionLanRemote();
@@ -11151,7 +11234,7 @@ index 319a4068..25e0a7ed 100644
          actionShortcutsRecentPlaylists();
          actionShortcutsManage();
  
-@@ -280,6 +281,11 @@ public class SettingsContainerFragment extends PreferenceFragmentCompat {
+@@ -298,6 +299,11 @@ public class SettingsContainerFragment extends PreferenceFragmentCompat {
                              startActivity(new Intent(requireContext(), com.eddyizm.tempus.lan.LanPlaybackActivity.class));
                              return;
                          }
@@ -11163,7 +11246,7 @@ index 319a4068..25e0a7ed 100644
                          if (expandedCategories.contains(key)) {
                              expandedCategories.remove(key);
                          } else {
-@@ -310,6 +316,24 @@ public class SettingsContainerFragment extends PreferenceFragmentCompat {
+@@ -328,6 +334,24 @@ public class SettingsContainerFragment extends PreferenceFragmentCompat {
          }
      }
  
@@ -11188,7 +11271,7 @@ index 319a4068..25e0a7ed 100644
      private void applyAccordionState() {
          PreferenceScreen screen = getPreferenceScreen();
          if (screen == null) return;
-@@ -389,7 +413,9 @@ public class SettingsContainerFragment extends PreferenceFragmentCompat {
+@@ -407,7 +431,9 @@ public class SettingsContainerFragment extends PreferenceFragmentCompat {
                  boolean groupVisible = (matches || childMatches) && wasVisible;
                  pref.setVisible(groupVisible);
                  if (pref instanceof PreferenceCategory && isRoot) {
@@ -11200,7 +11283,7 @@ index 319a4068..25e0a7ed 100644
                  if (groupVisible) {
                      hasVisibleChild = true;
 diff --git a/app/src/main/java/com/eddyizm/tempus/ui/fragment/bottomsheetdialog/SongBottomSheetDialog.java b/app/src/main/java/com/eddyizm/tempus/ui/fragment/bottomsheetdialog/SongBottomSheetDialog.java
-index 003b2d30..e5ad999c 100644
+index 47f97283..24386b04 100644
 --- a/app/src/main/java/com/eddyizm/tempus/ui/fragment/bottomsheetdialog/SongBottomSheetDialog.java
 +++ b/app/src/main/java/com/eddyizm/tempus/ui/fragment/bottomsheetdialog/SongBottomSheetDialog.java
 @@ -25,6 +25,10 @@ import androidx.navigation.fragment.NavHostFragment;
@@ -11214,7 +11297,7 @@ index 003b2d30..e5ad999c 100644
  import com.eddyizm.tempus.repository.PlaylistRepository;
  import com.eddyizm.tempus.service.MediaManager;
  import com.eddyizm.tempus.service.MediaService;
-@@ -358,6 +362,66 @@ public class SongBottomSheetDialog extends BottomSheetDialogFragment implements
+@@ -358,6 +362,69 @@ public class SongBottomSheetDialog extends BottomSheetDialogFragment implements
          }));
  
          share.setVisibility(Preferences.isSharingEnabled() ? View.VISIBLE : View.GONE);
@@ -11228,11 +11311,14 @@ index 003b2d30..e5ad999c 100644
 +     * that cannot do anything is worse than no row, and with no bridge the menu is upstream's.
 +     * The two Discover rows search for this track's FIRST artist (the credit line can carry a
 +     * whole list: "A; B; C" / "A • B • C").
++     *
++     * Each row is an icon row like upstream's (BottomSheetIconRow: icon + label since v4.35.0), so
++     * the ids point at the ROW container, not a bare TextView.
 +     */
 +    private void initNdlbRows(View view) {
-+        final TextView remixes = view.findViewById(R.id.ndlb_remixes_text_view);
-+        final TextView djSets = view.findViewById(R.id.ndlb_djsets_text_view);
-+        final TextView gigs = view.findViewById(R.id.ndlb_gigs_text_view);
++        final View remixes = view.findViewById(R.id.ndlb_remixes_row);
++        final View djSets = view.findViewById(R.id.ndlb_djsets_row);
++        final View gigs = view.findViewById(R.id.ndlb_gigs_row);
 +        if (remixes == null && djSets == null && gigs == null) return;
 +
 +        Context app = requireContext().getApplicationContext();
@@ -11297,17 +11383,69 @@ index 00000000..5b1300c5
 +        android:width="1dp"
 +        android:color="?attr/colorOnSurface" />
 +</shape>
+diff --git a/app/src/main/res/drawable/ndlb_ic_menu_djsets.xml b/app/src/main/res/drawable/ndlb_ic_menu_djsets.xml
+new file mode 100644
+index 00000000..f632e7f7
+--- /dev/null
++++ b/app/src/main/res/drawable/ndlb_ic_menu_djsets.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- ndlb: track menu row icon — "DJ sets" (queue with a note) -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="20dp"
++    android:height="20dp"
++    android:viewportWidth="960"
++    android:viewportHeight="960">
++    <path
++        android:fillColor="@color/titleTextColor"
++        android:pathData="M120,240L120,160L680,160L680,240L120,240ZM120,400L120,320L680,320L680,400L120,400ZM120,560L120,480L680,480L680,560L120,560ZM680,840Q614,840 567,793Q520,746 520,680Q520,614 567,567Q614,520 680,520Q746,520 793,567Q840,614 840,680Q840,746 793,793Q746,840 680,840ZM120,720L120,640L440,640Q440,662 442,682Q444,702 452,720L120,720Z" />
++</vector>
+diff --git a/app/src/main/res/drawable/ndlb_ic_menu_gigs.xml b/app/src/main/res/drawable/ndlb_ic_menu_gigs.xml
+new file mode 100644
+index 00000000..67880952
+--- /dev/null
++++ b/app/src/main/res/drawable/ndlb_ic_menu_gigs.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- ndlb: track menu row icon — "Gigs" (ticket) -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="20dp"
++    android:height="20dp"
++    android:viewportWidth="960"
++    android:viewportHeight="960">
++    <path
++        android:fillColor="@color/titleTextColor"
++        android:pathData="M120,760Q120,760 120,760Q120,760 120,760L120,600Q153,600 176.5,576.5Q200,553 200,520Q200,487 176.5,463.5Q153,440 120,440L120,280Q120,247 143.5,223.5Q167,200 200,200L760,200Q793,200 816.5,223.5Q840,247 840,280L840,440Q807,440 783.5,463.5Q760,487 760,520Q760,553 783.5,576.5Q807,600 840,600L840,760Q840,793 816.5,816.5Q793,840 760,840L200,840Q167,840 143.5,816.5Q120,793 120,760ZM200,760L760,760L760,700Q728,676 704,644Q680,612 680,560Q680,508 704,476Q728,444 760,420L760,280L200,280L200,420Q232,444 256,476Q280,508 280,560Q280,612 256,644Q232,676 200,700L200,760ZM480,620Q505,620 522.5,602.5Q540,585 540,560Q540,535 522.5,517.5Q505,500 480,500Q455,500 437.5,517.5Q420,535 420,560Q420,585 437.5,602.5Q455,620 480,620Z" />
++</vector>
+diff --git a/app/src/main/res/drawable/ndlb_ic_menu_remixes.xml b/app/src/main/res/drawable/ndlb_ic_menu_remixes.xml
+new file mode 100644
+index 00000000..7d7b48ac
+--- /dev/null
++++ b/app/src/main/res/drawable/ndlb_ic_menu_remixes.xml
+@@ -0,0 +1,12 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- ndlb: track menu row icon — "Remixes" (shuffle glyph, the fork's own; upstream's menu rows
++     all carry an icon since v4.35.0, so the fork's three rows carry one too) -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="20dp"
++    android:height="20dp"
++    android:viewportWidth="960"
++    android:viewportHeight="960">
++    <path
++        android:fillColor="@color/titleTextColor"
++        android:pathData="M560,760L560,680L652,680L551.27,579.27L607.27,523.27L708,624.55L708,532L788,532L788,760L560,760ZM607.27,436.73L551.27,380.73L652,280L560,280L560,200L788,200L788,428L708,428L708,335.45L607.27,436.73ZM200,760L200,680L433,680L633,280L788,280L788,360L678,360L478,760L200,760ZM200,360L200,280L478,280L528.4,380.8L470,468.1L433,360L200,360Z" />
++</vector>
 diff --git a/app/src/main/res/layout/bottom_sheet_song_dialog.xml b/app/src/main/res/layout/bottom_sheet_song_dialog.xml
-index d3a4fcb1..55612411 100644
+index 923b94fd..007aec53 100644
 --- a/app/src/main/res/layout/bottom_sheet_song_dialog.xml
 +++ b/app/src/main/res/layout/bottom_sheet_song_dialog.xml
 @@ -76,6 +76,13 @@
          android:paddingStart="20dp"
          android:paddingEnd="12dp" />
  
-+    <!-- The option list scrolls: the fork adds three rows (Remixes, DJ sets, Gigs) and eleven rows
-+         do not fit a phone screen — the last one (Gigs) used to sit under the navigation bar with
-+         no way to reach it (owner's screenshot, 2026-12-22). -->
++    <!-- The option list scrolls: the fork adds three rows (Remixes, DJ sets, Gigs) and the menu
++         does not fit a phone screen — the last one (Gigs) used to sit under the navigation bar
++         with no way to reach it (owner's screenshot, 2026-12-22). -->
 +    <ScrollView
 +        android:layout_width="match_parent"
 +        android:layout_height="wrap_content">
@@ -11315,61 +11453,67 @@ index d3a4fcb1..55612411 100644
      <LinearLayout
          android:id="@+id/option_linear_layout"
          android:layout_width="match_parent"
-@@ -86,6 +93,21 @@
+@@ -86,6 +93,23 @@
          app:layout_constraintLeft_toLeftOf="parent"
          app:layout_constraintRight_toRightOf="parent">
  
 +        <!-- ndlb: the fork's remix lookup for this track (owner, 2026-12-22: "Remixes on top") -->
-+        <TextView
-+            android:id="@+id/ndlb_remixes_text_view"
-+            style="@style/LabelMedium"
-+            android:layout_width="match_parent"
-+            android:layout_height="wrap_content"
-+            android:background="?attr/selectableItemBackground"
-+            android:clickable="true"
-+            android:paddingStart="20dp"
-+            android:paddingTop="12dp"
-+            android:paddingEnd="20dp"
-+            android:paddingBottom="12dp"
-+            android:text="@string/ndlb_menu_remixes"
-+            android:visibility="gone" />
++        <LinearLayout
++            android:id="@+id/ndlb_remixes_row"
++            style="@style/BottomSheetIconRow"
++            android:visibility="gone">
 +
-         <TextView
-             android:id="@+id/play_radio_text_view"
-             style="@style/LabelMedium"
-@@ -230,5 +252,35 @@
-             android:paddingBottom="12dp"
-             android:text="@string/song_bottom_sheet_share"
-             android:visibility="gone"/>
++            <ImageView
++                style="@style/BottomSheetIconRowIcon"
++                android:src="@drawable/ndlb_ic_menu_remixes" />
++
++            <TextView
++                style="@style/LabelMedium"
++                android:layout_width="wrap_content"
++                android:layout_height="wrap_content"
++                android:text="@string/ndlb_menu_remixes" />
++        </LinearLayout>
++
+         <LinearLayout
+             android:id="@+id/instant_mix_row"
+             style="@style/BottomSheetIconRow">
+@@ -255,5 +279,39 @@
+                 android:layout_height="wrap_content"
+                 android:text="@string/album_bottom_sheet_share" />
+         </LinearLayout>
 +
 +        <!-- ndlb: the two Discover searches for this track's first artist (bottom of the menu) -->
-+        <TextView
-+            android:id="@+id/ndlb_djsets_text_view"
-+            style="@style/LabelMedium"
-+            android:layout_width="match_parent"
-+            android:layout_height="wrap_content"
-+            android:background="?attr/selectableItemBackground"
-+            android:clickable="true"
-+            android:paddingStart="20dp"
-+            android:paddingTop="12dp"
-+            android:paddingEnd="20dp"
-+            android:paddingBottom="12dp"
-+            android:text="@string/ndlb_menu_djsets"
-+            android:visibility="gone" />
++        <LinearLayout
++            android:id="@+id/ndlb_djsets_row"
++            style="@style/BottomSheetIconRow"
++            android:visibility="gone">
 +
-+        <TextView
-+            android:id="@+id/ndlb_gigs_text_view"
-+            style="@style/LabelMedium"
-+            android:layout_width="match_parent"
-+            android:layout_height="wrap_content"
-+            android:background="?attr/selectableItemBackground"
-+            android:clickable="true"
-+            android:paddingStart="20dp"
-+            android:paddingTop="12dp"
-+            android:paddingEnd="20dp"
-+            android:paddingBottom="12dp"
-+            android:text="@string/ndlb_menu_gigs"
-+            android:visibility="gone" />
++            <ImageView
++                style="@style/BottomSheetIconRowIcon"
++                android:src="@drawable/ndlb_ic_menu_djsets" />
++
++            <TextView
++                style="@style/LabelMedium"
++                android:layout_width="wrap_content"
++                android:layout_height="wrap_content"
++                android:text="@string/ndlb_menu_djsets" />
++        </LinearLayout>
++
++        <LinearLayout
++            android:id="@+id/ndlb_gigs_row"
++            style="@style/BottomSheetIconRow"
++            android:visibility="gone">
++
++            <ImageView
++                style="@style/BottomSheetIconRowIcon"
++                android:src="@drawable/ndlb_ic_menu_gigs" />
++
++            <TextView
++                style="@style/LabelMedium"
++                android:layout_width="wrap_content"
++                android:layout_height="wrap_content"
++                android:text="@string/ndlb_menu_gigs" />
++        </LinearLayout>
      </LinearLayout>
 +    </ScrollView>
  </LinearLayout>
@@ -11466,7 +11610,7 @@ index 0ad6e867..5591771a 100644
          android:layout_height="0dp"
          android:layout_weight="1">
 diff --git a/app/src/main/res/layout/inner_fragment_player_controller_layout.xml b/app/src/main/res/layout/inner_fragment_player_controller_layout.xml
-index 5bee0b63..06b3977b 100644
+index a86b97e0..749822b5 100644
 --- a/app/src/main/res/layout/inner_fragment_player_controller_layout.xml
 +++ b/app/src/main/res/layout/inner_fragment_player_controller_layout.xml
 @@ -61,6 +61,26 @@
@@ -11563,10 +11707,10 @@ index cdae4b22..ceef0abb 100644
  </resources>
 \ No newline at end of file
 diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
-index 1a52822b..8532841d 100644
+index c1e20001..79d00850 100644
 --- a/app/src/main/res/values/strings.xml
 +++ b/app/src/main/res/values/strings.xml
-@@ -987,5 +987,238 @@
+@@ -1001,5 +1001,238 @@
  
      <!-- TODO: Remove or change this placeholder text -->
      <string name="hello_blank_fragment">Hello blank fragment</string>
@@ -11651,8 +11795,6 @@ index 1a52822b..8532841d 100644
 +    <string name="ndlb_preview_failed">Could not play the preview</string>
 +    <string name="ndlb_charts_title">Charts</string>
  
--</resources>
-\ No newline at end of file
 +    <!-- Gigs & Festivals (gigs service) -->
 +    <string name="ndlb_gigs_title">Gigs &amp; Festivals</string>
 +    <string name="ndlb_gigs_back">‹ Discover</string>
@@ -11806,12 +11948,12 @@ index 1a52822b..8532841d 100644
 +    <string name="ndlb_gigs_month_failed">Could not load %1$s — tap to retry</string>
 +    <!-- the album page of a release group whose MusicBrainz record carries nothing at all -->
 +    <string name="ndlb_album_no_info">No album details for %1$s — nothing to show.</string>
-+</resources>
+ </resources>
 diff --git a/app/src/main/res/xml/global_preferences.xml b/app/src/main/res/xml/global_preferences.xml
-index ce7803be..48e18349 100644
+index 0393e1bb..0e18dbec 100644
 --- a/app/src/main/res/xml/global_preferences.xml
 +++ b/app/src/main/res/xml/global_preferences.xml
-@@ -723,4 +723,13 @@
+@@ -739,4 +739,13 @@
                  android:data="@string/undraw_url" />
          </Preference>
      </com.eddyizm.tempus.util.ClickablePreferenceCategory>

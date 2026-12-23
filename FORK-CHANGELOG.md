@@ -1,8 +1,29 @@
 # Fork changelog — tempus-ndlb
 
-Fork builds add the `-ndlb.N` suffix to the upstream `versionName` (`4.34.0-ndlb.52` = upstream
-v4.34.0 + fork build 52). `versionCode` stays upstream's. This file lists the fork's own changes;
+Fork builds add the `-ndlb.N` suffix to the upstream `versionName` (`4.35.0-ndlb.75` = upstream
+v4.35.0 + fork build 75). `versionCode` stays upstream's. This file lists the fork's own changes;
 upstream's `CHANGELOG.md` is left exactly as upstream ships it.
+
+## ndlb.75 — 2026-12-23
+
+`4.35.0-ndlb.75` · 49 ndlb unit tests · **the fork moves onto upstream v4.35.0** (18 upstream
+commits, 135 files; the fork's 87 commits replayed on the new tag, 5 conflict stops).
+
+- **Cover art: upstream's new cache lands in front of the fork's deadlock fix.**
+  `AlbumArtContentProvider.openFile()` now first asks upstream's experimental cover-art cache
+  (`CoverArtCacheManager`, preference default off) and only when that answers nothing falls back to
+  the fork's plain-HTTP fetch into `cacheDir/albumart` — upstream's own fallback is still the nested
+  `Glide…submit().get()` inside `openFile()` that deadlocks the source pool, so it stays out.
+- **The 3-dot track menu follows upstream's new icon rows.** v4.35.0 gave every bottom-sheet row an
+  icon; the fork's Remixes (top) and DJ sets / Gigs (bottom) rows are now `BottomSheetIconRow`
+  containers with their own glyphs (`ndlb_ic_menu_remixes.xml`, `ndlb_ic_menu_djsets.xml`,
+  `ndlb_ic_menu_gigs.xml`), so the menu is one style from top to bottom. The options still scroll.
+- **New upstream features come along**: a devices sheet for choosing where music plays (the player's
+  bottom row gains a devices button next to the fork's `(R)` Remixes badge; it shows only when UPnP
+  or cast is offered), current server information in Settings, the extended offline cover-art cache
+  preference, Dutch localization, the Android Auto queue fix and the cast/Yamaha/search fixes.
+- **Docs and pin**: `UPSTREAM.md` pinned to `v4.35.0`, README/FORK-NOTES numbers re-derived against
+  the new tag (55 files, +12,189/−168), `ndlb-tempus.patch` regenerated from `v4.35.0`.
 
 ## ndlb.74 — 2026-12-22
 
