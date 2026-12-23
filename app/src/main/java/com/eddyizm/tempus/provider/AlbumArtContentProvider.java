@@ -13,8 +13,6 @@ import android.util.Base64;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
-import com.bumptech.glide.Glide;
-import com.bumptech.glide.load.engine.DiskCacheStrategy;
 import com.eddyizm.tempus.BuildConfig;
 import com.eddyizm.tempus.glide.CustomGlideRequest;
 import com.eddyizm.tempus.repository.CoverArtCacheManager;
@@ -96,7 +94,14 @@ public class AlbumArtContentProvider extends ContentProvider {
                     }
                     artworkUrl = decodedUrl;
                 } else {
-                    artworkUrl = CustomGlideRequest.createUrl(albumId, Preferences.getImageSize());
+                    // ndlb: createUrl needs the app's Subsonic client, and it can be null for a
+                    // moment mid-logout. Callers of openFile (Glide's LocalUriFetcher) expect a
+                    // FileNotFoundException, not an NPE out of the provider.
+                    try {
+                        artworkUrl = CustomGlideRequest.createUrl(albumId, Preferences.getImageSize());
+                    } catch (RuntimeException e) {
+                        throw new FileNotFoundException("No server client for " + albumId + ": " + e.getMessage());
+                    }
                 }
 
                 // Plain HTTP fetch into a disk cache, NOT a nested Glide request. openFile() is

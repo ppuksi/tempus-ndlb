@@ -235,7 +235,6 @@ public class SettingsContainerFragment extends PreferenceFragmentCompat {
         actionAutoDownloadLyrics();
         actionMiniPlayerHeart();
         actionLanRemote();
-        actionNdlbSettings();
         actionShortcutsRecentPlaylists();
         actionShortcutsManage();
 
@@ -346,10 +345,6 @@ public class SettingsContainerFragment extends PreferenceFragmentCompat {
     /** Categories that open a screen instead of expanding (lan playback, the fork's settings). */
     private static boolean isLauncherCategory(String key) {
         return "lan_playback".equals(key) || NDLB_KEY.equals(key);
-    }
-
-    private void actionNdlbSettings() {
-        // Nothing left to wire here: the row is a launcher category now (see NDLB_KEY).
     }
 
     private void applyAccordionState() {
@@ -995,7 +990,10 @@ public class SettingsContainerFragment extends PreferenceFragmentCompat {
         Context appContext = requireContext().getApplicationContext();
         COVER_ART_STATS_EXECUTOR.execute(() -> {
             CoverArtCacheManager.CacheStats stats = CoverArtCacheManager.getInstance(appContext).getStats();
-            long glideBytes = calculateDirectorySize(new File(appContext.getCacheDir(), "cache"));
+            long glideBytes = calculateDirectorySize(new File(appContext.getCacheDir(), "cache"))
+                    // ndlb: the fork's provider cover cache (AlbumArtContentProvider.fetchToCache)
+                    // lives in cacheDir/albumart, NOT in Glide's cache dir, so count it here too.
+                    + calculateDirectorySize(new File(appContext.getCacheDir(), "albumart"));
             String unpinnedText = Formatter.formatShortFileSize(appContext, stats.getUnpinnedBytes());
             String pinnedText = Formatter.formatShortFileSize(appContext, stats.getPinnedBytes());
             String glideText = Formatter.formatShortFileSize(appContext, glideBytes);

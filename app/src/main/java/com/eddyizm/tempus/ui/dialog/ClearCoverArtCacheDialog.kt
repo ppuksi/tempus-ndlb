@@ -11,6 +11,7 @@ import com.bumptech.glide.Glide
 import com.eddyizm.tempus.R
 import com.eddyizm.tempus.repository.CoverArtCacheManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import java.io.File
 import java.util.concurrent.Executors
 
 /**
@@ -115,6 +116,10 @@ class ClearCoverArtCacheDialog : DialogFragment() {
                 }
                 if (clearGlide) {
                     Glide.get(appContext).clearDiskCache()
+                    // ndlb: the fork's AlbumArtContentProvider writes its covers to
+                    // cacheDir/albumart (fetchToCache), outside Glide's cache. The Glide tick
+                    // is the one that says "wipe the cover caches", so it wipes that dir too.
+                    File(appContext.cacheDir, "albumart").listFiles()?.forEach { it.delete() }
                 }
                 MAIN_HANDLER.post(onComplete)
             }
