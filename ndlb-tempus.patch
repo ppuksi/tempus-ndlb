@@ -7,15 +7,36 @@ index 00000000..947f1206
 +*.png binary
 diff --git a/FORK-CHANGELOG.md b/FORK-CHANGELOG.md
 new file mode 100644
-index 00000000..7bcd7e93
+index 00000000..515aee2e
 --- /dev/null
 +++ b/FORK-CHANGELOG.md
-@@ -0,0 +1,351 @@
+@@ -0,0 +1,372 @@
 +# Fork changelog — tempus-ndlb
 +
-+Fork builds add the `-ndlb.N` suffix to the upstream `versionName` (`4.34.0-ndlb.52` = upstream
-+v4.34.0 + fork build 52). `versionCode` stays upstream's. This file lists the fork's own changes;
++Fork builds add the `-ndlb.N` suffix to the upstream `versionName` (`4.35.0-ndlb.75` = upstream
++v4.35.0 + fork build 75). `versionCode` stays upstream's. This file lists the fork's own changes;
 +upstream's `CHANGELOG.md` is left exactly as upstream ships it.
++
++## ndlb.75 — 2026-12-23
++
++`4.35.0-ndlb.75` · 49 ndlb unit tests · **the fork moves onto upstream v4.35.0** (18 upstream
++commits, 135 files; the fork's 87 commits replayed on the new tag, 5 conflict stops).
++
++- **Cover art: upstream's new cache lands in front of the fork's deadlock fix.**
++  `AlbumArtContentProvider.openFile()` now first asks upstream's experimental cover-art cache
++  (`CoverArtCacheManager`, preference default off) and only when that answers nothing falls back to
++  the fork's plain-HTTP fetch into `cacheDir/albumart` — upstream's own fallback is still the nested
++  `Glide…submit().get()` inside `openFile()` that deadlocks the source pool, so it stays out.
++- **The 3-dot track menu follows upstream's new icon rows.** v4.35.0 gave every bottom-sheet row an
++  icon; the fork's Remixes (top) and DJ sets / Gigs (bottom) rows are now `BottomSheetIconRow`
++  containers with their own glyphs (`ndlb_ic_menu_remixes.xml`, `ndlb_ic_menu_djsets.xml`,
++  `ndlb_ic_menu_gigs.xml`), so the menu is one style from top to bottom. The options still scroll.
++- **New upstream features come along**: a devices sheet for choosing where music plays (the player's
++  bottom row gains a devices button next to the fork's `(R)` Remixes badge; it shows only when UPnP
++  or cast is offered), current server information in Settings, the extended offline cover-art cache
++  preference, Dutch localization, the Android Auto queue fix and the cast/Yamaha/search fixes.
++- **Docs and pin**: `UPSTREAM.md` pinned to `v4.35.0`, README/FORK-NOTES numbers re-derived against
++  the new tag (55 files, +12,189/−168), `ndlb-tempus.patch` regenerated from `v4.35.0`.
 +
 +## ndlb.74 — 2026-12-22
 +
@@ -364,19 +385,19 @@ index 00000000..7bcd7e93
 +track fetch flow and the artist-page missing-albums section. 35 unit tests.
 diff --git a/FORK-NOTES.md b/FORK-NOTES.md
 new file mode 100644
-index 00000000..49aca280
+index 00000000..ecc3d3eb
 --- /dev/null
 +++ b/FORK-NOTES.md
-@@ -0,0 +1,52 @@
+@@ -0,0 +1,59 @@
 +# FORK-NOTES — tempus-ndlb
 +
 +## Identity
 +
 +| | |
 +|---|---|
-+| upstream | eddyizm/tempus, tag `v4.34.0` (upstream `main` HEAD at fork time) |
++| upstream | eddyizm/tempus, tag `v4.35.0` (upstream `main` HEAD at rebase time, 2026-12-23) |
 +| branch | `ndlb` |
-+| delta | 52 files, +12,133 lines, -165 against the tag at build `ndlb.74` (`ndlb-tempus.patch`, about 12,800 lines, 52 file headers, `git diff v4.34.0..HEAD` regenerated at that build's source commit; the patch file itself and `docs/screenshots/` are excluded from it) |
++| delta | 55 files, +12,189 lines, -168 against the tag at build `ndlb.75` (`ndlb-tempus.patch`, about 12,940 lines, 55 file headers, `git diff v4.35.0..HEAD` regenerated at that build's source commit; the patch file itself and `docs/screenshots/` are excluded from it) |
 +| licence | GPL-3.0, upstream's, unchanged |
 +| new code | `app/src/main/java/com/eddyizm/tempus/ndlb/` — 20 files, about 9,970 lines |
 +
@@ -398,30 +419,37 @@ index 00000000..49aca280
 +(`Ndlb*Test.kt`, 49 tests, all green).
 +
 +Upstream edits: the artist page (fragment + layout sector), the player controller (the Remixes
-+badge) and the player bottom sheet (the playing-artist hand-off), the 3-dot track menu
-+(`SongBottomSheetDialog` + its layout, the fork's Remixes / DJ sets / Gigs rows), the downloads
-+fragment + its layout (the fork's section), `AlbumArtContentProvider` (the cover-art deadlock
-+fix), `MainActivity` / `NavigationHelper` / `nav_graph.xml` and `bottom_nav_menu.xml` (the
-+Discover destination), `SettingsContainerFragment` + `global_preferences.xml` (one row that opens
-+the ndlb settings page), `strings.xml` and `arrays.xml`, the manifest and build wiring, and
-+`.gitattributes`. `UPSTREAM.md` sits in the clone's `.git/info/exclude` and is not part of the
-+patch.
++badge, next to the devices button upstream added in v4.35.0) and the player bottom sheet (the
++playing-artist hand-off), the 3-dot track menu (`SongBottomSheetDialog` + its layout — the fork's
++Remixes / DJ sets / Gigs rows sit in upstream's icon-row layout, each with its own vector drawable:
++`res/drawable/ndlb_ic_menu_remixes.xml`, `ndlb_ic_menu_djsets.xml`, `ndlb_ic_menu_gigs.xml`), the
++downloads fragment + its layout (the fork's section), `AlbumArtContentProvider` (the cover-art
++deadlock fix, kept in front of upstream's own experimental cover-art cache branch), `MainActivity`
++/ `NavigationHelper` / `nav_graph.xml` and `bottom_nav_menu.xml` (the Discover destination),
++`SettingsContainerFragment` + `global_preferences.xml` (one row that opens the ndlb settings page),
++`strings.xml` and `arrays.xml`, the manifest and build wiring, and `.gitattributes`. `UPSTREAM.md`
++sits in the clone's `.git/info/exclude` and is not part of the patch.
 +
 +## Rebase recipe
 +
 +```bash
 +git fetch upstream --tags
-+git rebase upstream/v4.34.0   # branch ndlb
++git rebase upstream/v4.35.0   # branch ndlb
 +./gradlew assembleTempusDebug
 +```
 +
 +The upstream Java UI (Views, not Compose) is the moving part: the artist fragment and the
-+preference XML are where conflicts will land. Re-run the app against the bridge before pushing.
++preference XML are where conflicts will land. Upstream v4.35.0 re-shaped the two places the fork
++patches most visibly — `AlbumArtContentProvider.openFile()` (an experimental cover-art cache read
++added ahead of the old nested-Glide fallback, so the fork's plain-HTTP fetch must stay behind
++upstream's branch) and `bottom_sheet_song_dialog.xml` (every menu row became an
++`@style/BottomSheetIconRow` container, so the fork's three rows are containers too). Re-run the
++app against the bridge before pushing.
 +
 +This repo is published standalone, not as a GitHub fork: GitHub hides forks from repository search by default.
 +Push the branch as a normal repo, keep GPL-3.0, credit upstream in the first README line.
 diff --git a/README.md b/README.md
-index ee9f2adf..d2a05e69 100644
+index ee9f2adf..0bcd8c31 100644
 --- a/README.md
 +++ b/README.md
 @@ -1,175 +1,123 @@
@@ -521,10 +549,10 @@ index ee9f2adf..d2a05e69 100644
 +Fork of [eddyizm/tempus](https://github.com/eddyizm/tempus) (Android Subsonic/OpenSubsonic player)
 +with the ndlb tabs added on top of the bridge: Discover, Top Lists, DJ Sets, Gigs & Festivals.
 +
-+- Upstream base: `v4.34.0`
-+- Branch: `ndlb` — 52 files changed, +12,133/−165 against the tag at build `ndlb.74`;
-+  `ndlb-tempus.patch` is `git diff v4.34.0..HEAD` regenerated at that build's source commit
-+  (about 12,800 lines over 52 file headers; the patch file itself and `docs/screenshots/` excluded)
++- Upstream base: `v4.35.0`
++- Branch: `ndlb` — 55 files changed, +12,189/−168 against the tag at build `ndlb.75`;
++  `ndlb-tempus.patch` is `git diff v4.35.0..HEAD` regenerated at that build's source commit
++  (about 12,940 lines over 55 file headers; the patch file itself and `docs/screenshots/` excluded)
 +- Licence: GPL-3.0 (upstream's licence, kept)
 +
 +## What this fork adds
@@ -686,10 +714,10 @@ index ee9f2adf..d2a05e69 100644
 -Tempus is released under the [GNU General Public License v3.0](LICENSE). Feel free to modify, distribute, and use the app in accordance with the terms of the license. Contributions to the project are also welcome. 
 +## Versioning and changelog
  
-+- `versionName` is the upstream base plus the fork suffix: **`4.34.0-ndlb.74`** = upstream v4.34.0,
-+  fork build 74. `versionCode` matches upstream's; the APK is `com.eddyizm.tempus.debug`,
++- `versionName` is the upstream base plus the fork suffix: **`4.35.0-ndlb.75`** = upstream v4.35.0,
++  fork build 75. `versionCode` matches upstream's; the APK is `com.eddyizm.tempus.debug`,
 +  debug-signed, so it installs alongside an upstream install rather than over it.
-+- Every public cut is a tag/release `ndlb.N` (e.g. `ndlb.74`) carrying its APK; the release notes
++- Every public cut is a tag/release `ndlb.N` (e.g. `ndlb.75`) carrying its APK; the release notes
 +  name the APK, its sha256 and the test count.
 +- **`FORK-CHANGELOG.md`** lists what each fork build changed. Upstream's `CHANGELOG.md` is
 +  untouched and still describes upstream's own releases.
@@ -704,7 +732,7 @@ index ee9f2adf..d2a05e69 100644
 +Issues and patches for the ndlb layer go here; player bugs that this diff does not touch belong
 +upstream. `FORK-NOTES.md` has the diff map and the rebase recipe.
 diff --git a/USAGE.md b/USAGE.md
-index de45e0aa..5ce5d72e 100644
+index de45e0aa..bcb12c1d 100644
 --- a/USAGE.md
 +++ b/USAGE.md
 @@ -47,6 +47,13 @@
@@ -721,7 +749,7 @@ index de45e0aa..5ce5d72e 100644
  - [Known Issues](#known-issues)
      - [Airsonic Distorted Playback](#airsonic-distorted-playback)
      - [Support](#support)
-@@ -655,6 +662,74 @@ Shortcuts are displayed only if the function is selected from root level:
+@@ -655,6 +662,75 @@ Shortcuts are displayed only if the function is selected from root level:
  
  [Back to top](#table-of-contents)
  
@@ -774,7 +802,8 @@ index de45e0aa..5ce5d72e 100644
 +### The 3-dot track menu
 +
 +Every row that shows the golden play also carries the app's 3-dot track menu (the one the player
-+opens), with three fork rows on top: **Remixes**, **DJ sets** and **Gigs**. DJ sets and Gigs open
++opens), with the fork's three rows in it: **Remixes** at the top, **DJ sets** and **Gigs** at the
++bottom (the list scrolls). Like every row upstream added, they carry an icon. DJ sets and Gigs open
 +the matching tab with the track's first artist searched.
 +
 +### Remixes
@@ -10926,10 +10955,19 @@ index 00000000..1e477920
 +    }
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/provider/AlbumArtContentProvider.java b/app/src/main/java/com/eddyizm/tempus/provider/AlbumArtContentProvider.java
-index f97d82ee..dee5d29f 100644
+index f97d82ee..30479e24 100644
 --- a/app/src/main/java/com/eddyizm/tempus/provider/AlbumArtContentProvider.java
 +++ b/app/src/main/java/com/eddyizm/tempus/provider/AlbumArtContentProvider.java
-@@ -80,7 +80,7 @@ public class AlbumArtContentProvider extends ContentProvider {
+@@ -13,8 +13,6 @@ import android.util.Base64;
+ import androidx.annotation.NonNull;
+ import androidx.annotation.Nullable;
+ 
+-import com.bumptech.glide.Glide;
+-import com.bumptech.glide.load.engine.DiskCacheStrategy;
+ import com.eddyizm.tempus.BuildConfig;
+ import com.eddyizm.tempus.glide.CustomGlideRequest;
+ import com.eddyizm.tempus.repository.CoverArtCacheManager;
+@@ -80,7 +78,7 @@ public class AlbumArtContentProvider extends ContentProvider {
              }
  
              if (file == null) {
@@ -10938,7 +10976,7 @@ index f97d82ee..dee5d29f 100644
                  if (albumId.startsWith("ir_")) {
                      String encodedUrl = albumId.substring("ir_".length());
                      String decodedUrl;
-@@ -94,23 +94,26 @@ public class AlbumArtContentProvider extends ContentProvider {
+@@ -94,23 +92,33 @@ public class AlbumArtContentProvider extends ContentProvider {
                      if (scheme == null || !(scheme.equalsIgnoreCase("https") || scheme.equalsIgnoreCase("http"))) {
                          throw new FileNotFoundException("Only web cover images allowed");
                      }
@@ -10946,7 +10984,14 @@ index f97d82ee..dee5d29f 100644
 +                    artworkUrl = decodedUrl;
                  } else {
 -                    artworkModel = CustomGlideRequest.createModel(albumId, Preferences.getImageSize());
-+                    artworkUrl = CustomGlideRequest.createUrl(albumId, Preferences.getImageSize());
++                    // ndlb: createUrl needs the app's Subsonic client, and it can be null for a
++                    // moment mid-logout. Callers of openFile (Glide's LocalUriFetcher) expect a
++                    // FileNotFoundException, not an NPE out of the provider.
++                    try {
++                        artworkUrl = CustomGlideRequest.createUrl(albumId, Preferences.getImageSize());
++                    } catch (RuntimeException e) {
++                        throw new FileNotFoundException("No server client for " + albumId + ": " + e.getMessage());
++                    }
                  }
  
 +                // Plain HTTP fetch into a disk cache, NOT a nested Glide request. openFile() is
@@ -10975,7 +11020,7 @@ index f97d82ee..dee5d29f 100644
              }
          }
  
-@@ -121,6 +124,70 @@ public class AlbumArtContentProvider extends ContentProvider {
+@@ -121,6 +129,70 @@ public class AlbumArtContentProvider extends ContentProvider {
          return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
      }
  
@@ -11060,6 +11105,29 @@ index cc27a6a2..c49a3b4b 100644
          setupLoginRedirection(savedInstanceState != null);
          toggleNavigationDrawerLockOnOrientationChange();
          checkConnectionType();
+diff --git a/app/src/main/java/com/eddyizm/tempus/ui/dialog/ClearCoverArtCacheDialog.kt b/app/src/main/java/com/eddyizm/tempus/ui/dialog/ClearCoverArtCacheDialog.kt
+index a17469c9..6405d1c7 100644
+--- a/app/src/main/java/com/eddyizm/tempus/ui/dialog/ClearCoverArtCacheDialog.kt
++++ b/app/src/main/java/com/eddyizm/tempus/ui/dialog/ClearCoverArtCacheDialog.kt
+@@ -11,6 +11,7 @@ import com.bumptech.glide.Glide
+ import com.eddyizm.tempus.R
+ import com.eddyizm.tempus.repository.CoverArtCacheManager
+ import com.google.android.material.dialog.MaterialAlertDialogBuilder
++import java.io.File
+ import java.util.concurrent.Executors
+ 
+ /**
+@@ -115,6 +116,10 @@ class ClearCoverArtCacheDialog : DialogFragment() {
+                 }
+                 if (clearGlide) {
+                     Glide.get(appContext).clearDiskCache()
++                    // ndlb: the fork's AlbumArtContentProvider writes its covers to
++                    // cacheDir/albumart (fetchToCache), outside Glide's cache. The Glide tick
++                    // is the one that says "wipe the cover caches", so it wipes that dir too.
++                    File(appContext.cacheDir, "albumart").listFiles()?.forEach { it.delete() }
+                 }
+                 MAIN_HANDLER.post(onComplete)
+             }
 diff --git a/app/src/main/java/com/eddyizm/tempus/ui/fragment/ArtistPageFragment.java b/app/src/main/java/com/eddyizm/tempus/ui/fragment/ArtistPageFragment.java
 index 9bc04c1e..76b82722 100644
 --- a/app/src/main/java/com/eddyizm/tempus/ui/fragment/ArtistPageFragment.java
@@ -11223,18 +11291,10 @@ index 1d677939..992ec64e 100644
          if (Objects.equals(type, Constants.MEDIA_TYPE_RADIO)) {
              // For radio: always read from extras first (radioArtist, radioTitle,
 diff --git a/app/src/main/java/com/eddyizm/tempus/ui/fragment/SettingsContainerFragment.java b/app/src/main/java/com/eddyizm/tempus/ui/fragment/SettingsContainerFragment.java
-index 423e3a5c..18f92bad 100644
+index 423e3a5c..9eb77882 100644
 --- a/app/src/main/java/com/eddyizm/tempus/ui/fragment/SettingsContainerFragment.java
 +++ b/app/src/main/java/com/eddyizm/tempus/ui/fragment/SettingsContainerFragment.java
-@@ -235,6 +235,7 @@ public class SettingsContainerFragment extends PreferenceFragmentCompat {
-         actionAutoDownloadLyrics();
-         actionMiniPlayerHeart();
-         actionLanRemote();
-+        actionNdlbSettings();
-         actionShortcutsRecentPlaylists();
-         actionShortcutsManage();
- 
-@@ -298,6 +299,11 @@ public class SettingsContainerFragment extends PreferenceFragmentCompat {
+@@ -298,6 +298,11 @@ public class SettingsContainerFragment extends PreferenceFragmentCompat {
                              startActivity(new Intent(requireContext(), com.eddyizm.tempus.lan.LanPlaybackActivity.class));
                              return;
                          }
@@ -11246,7 +11306,7 @@ index 423e3a5c..18f92bad 100644
                          if (expandedCategories.contains(key)) {
                              expandedCategories.remove(key);
                          } else {
-@@ -328,6 +334,24 @@ public class SettingsContainerFragment extends PreferenceFragmentCompat {
+@@ -328,6 +333,20 @@ public class SettingsContainerFragment extends PreferenceFragmentCompat {
          }
      }
  
@@ -11264,14 +11324,10 @@ index 423e3a5c..18f92bad 100644
 +        return "lan_playback".equals(key) || NDLB_KEY.equals(key);
 +    }
 +
-+    private void actionNdlbSettings() {
-+        // Nothing left to wire here: the row is a launcher category now (see NDLB_KEY).
-+    }
-+
      private void applyAccordionState() {
          PreferenceScreen screen = getPreferenceScreen();
          if (screen == null) return;
-@@ -407,7 +431,9 @@ public class SettingsContainerFragment extends PreferenceFragmentCompat {
+@@ -407,7 +426,9 @@ public class SettingsContainerFragment extends PreferenceFragmentCompat {
                  boolean groupVisible = (matches || childMatches) && wasVisible;
                  pref.setVisible(groupVisible);
                  if (pref instanceof PreferenceCategory && isRoot) {
@@ -11282,6 +11338,18 @@ index 423e3a5c..18f92bad 100644
                  }
                  if (groupVisible) {
                      hasVisibleChild = true;
+@@ -969,7 +990,10 @@ public class SettingsContainerFragment extends PreferenceFragmentCompat {
+         Context appContext = requireContext().getApplicationContext();
+         COVER_ART_STATS_EXECUTOR.execute(() -> {
+             CoverArtCacheManager.CacheStats stats = CoverArtCacheManager.getInstance(appContext).getStats();
+-            long glideBytes = calculateDirectorySize(new File(appContext.getCacheDir(), "cache"));
++            long glideBytes = calculateDirectorySize(new File(appContext.getCacheDir(), "cache"))
++                    // ndlb: the fork's provider cover cache (AlbumArtContentProvider.fetchToCache)
++                    // lives in cacheDir/albumart, NOT in Glide's cache dir, so count it here too.
++                    + calculateDirectorySize(new File(appContext.getCacheDir(), "albumart"));
+             String unpinnedText = Formatter.formatShortFileSize(appContext, stats.getUnpinnedBytes());
+             String pinnedText = Formatter.formatShortFileSize(appContext, stats.getPinnedBytes());
+             String glideText = Formatter.formatShortFileSize(appContext, glideBytes);
 diff --git a/app/src/main/java/com/eddyizm/tempus/ui/fragment/bottomsheetdialog/SongBottomSheetDialog.java b/app/src/main/java/com/eddyizm/tempus/ui/fragment/bottomsheetdialog/SongBottomSheetDialog.java
 index 47f97283..24386b04 100644
 --- a/app/src/main/java/com/eddyizm/tempus/ui/fragment/bottomsheetdialog/SongBottomSheetDialog.java

@@ -6,7 +6,7 @@
 |---|---|
 | upstream | eddyizm/tempus, tag `v4.35.0` (upstream `main` HEAD at rebase time, 2026-12-23) |
 | branch | `ndlb` |
-| delta | 55 files, +12,189 lines, -168 against the tag at build `ndlb.75` (`ndlb-tempus.patch`, about 12,940 lines, 55 file headers, `git diff v4.35.0..HEAD` regenerated at that build's source commit; the patch file itself and `docs/screenshots/` are excluded from it) |
+| delta | 56 files, +12,229 lines, -171 against the tag at build `ndlb.75` (`ndlb-tempus.patch` = `git diff v4.35.0..<source commit>` of that build, about 13,010 lines, 56 file headers; the docs commit that carries the patch sits on top of it and is not in it; the patch file itself and `docs/screenshots/` are excluded) |
 | licence | GPL-3.0, upstream's, unchanged |
 | new code | `app/src/main/java/com/eddyizm/tempus/ndlb/` — 20 files, about 9,970 lines |
 
@@ -36,6 +36,8 @@ downloads fragment + its layout (the fork's section), `AlbumArtContentProvider` 
 deadlock fix, kept in front of upstream's own experimental cover-art cache branch), `MainActivity`
 / `NavigationHelper` / `nav_graph.xml` and `bottom_nav_menu.xml` (the Discover destination),
 `SettingsContainerFragment` + `global_preferences.xml` (one row that opens the ndlb settings page),
+`ClearCoverArtCacheDialog.kt` (upstream's clear-cache dialog wipes the fork's `cacheDir/albumart`
+alongside Glide's, and upstream's settings summary counts it),
 `strings.xml` and `arrays.xml`, the manifest and build wiring, and `.gitattributes`. `UPSTREAM.md`
 sits in the clone's `.git/info/exclude` and is not part of the patch.
 

@@ -6,8 +6,18 @@ upstream's `CHANGELOG.md` is left exactly as upstream ships it.
 
 ## ndlb.75 — 2026-12-23
 
-`4.35.0-ndlb.75` · 49 ndlb unit tests · **the fork moves onto upstream v4.35.0** (18 upstream
-commits, 135 files; the fork's 87 commits replayed on the new tag, 5 conflict stops).
+`4.35.0-ndlb.75` · 49 ndlb unit tests + the full suite (494 tests, 61 classes, 0 failures) · **the
+fork moves onto upstream v4.35.0** (18 upstream commits, 135 files; the fork's 87 commits replayed on
+the new tag, 5 conflict stops). Audit: cassandra, FIX FIRST — fixes in this build.
+
+- **Audit fixes.** Upstream's new "Clear cover art cache" row counted and cleared only Glide's cache
+  while the fork's provider writes to `cacheDir/albumart` (the only cover cache in use with the
+  experimental pref off): the Glide tick now wipes that directory too and the settings summary
+  counts it. Also: the two unused Glide imports are gone from `AlbumArtContentProvider` and a null
+  Subsonic client (mid-logout) now throws `FileNotFoundException` instead of an NPE out of
+  `openFile`; the empty `actionNdlbSettings()` stub is removed. `scripts/build.sh` runs the whole
+  `:app:testTempusDebugUnitTest` task (not only the ndlb filter) and the receipt records both
+  counts.
 
 - **Cover art: upstream's new cache lands in front of the fork's deadlock fix.**
   `AlbumArtContentProvider.openFile()` now first asks upstream's experimental cover-art cache
@@ -23,7 +33,7 @@ commits, 135 files; the fork's 87 commits replayed on the new tag, 5 conflict st
   or cast is offered), current server information in Settings, the extended offline cover-art cache
   preference, Dutch localization, the Android Auto queue fix and the cast/Yamaha/search fixes.
 - **Docs and pin**: `UPSTREAM.md` pinned to `v4.35.0`, README/FORK-NOTES numbers re-derived against
-  the new tag (55 files, +12,189/−168), `ndlb-tempus.patch` regenerated from `v4.35.0`.
+  the new tag (56 files, +12,229/−171), `ndlb-tempus.patch` regenerated from `v4.35.0`.
 
 ## ndlb.74 — 2026-12-22
 

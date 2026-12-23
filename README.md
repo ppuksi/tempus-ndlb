@@ -4,9 +4,10 @@ Fork of [eddyizm/tempus](https://github.com/eddyizm/tempus) (Android Subsonic/Op
 with the ndlb tabs added on top of the bridge: Discover, Top Lists, DJ Sets, Gigs & Festivals.
 
 - Upstream base: `v4.35.0`
-- Branch: `ndlb` — 55 files changed, +12,189/−168 against the tag at build `ndlb.75`;
-  `ndlb-tempus.patch` is `git diff v4.35.0..HEAD` regenerated at that build's source commit
-  (about 12,940 lines over 55 file headers; the patch file itself and `docs/screenshots/` excluded)
+- Branch: `ndlb` — 56 files changed, +12,229/−171 against the tag at build `ndlb.75`;
+  `ndlb-tempus.patch` is that build's source commit diffed — `git diff v4.35.0..<source commit>`
+  (the docs commit that carries the patch comes after it and is not in it; about 13,010 lines over
+  56 file headers; the patch file itself and `docs/screenshots/` excluded)
 - Licence: GPL-3.0 (upstream's licence, kept)
 
 ## What this fork adds
