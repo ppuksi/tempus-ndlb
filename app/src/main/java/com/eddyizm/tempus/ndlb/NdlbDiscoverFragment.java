@@ -97,11 +97,11 @@ public final class NdlbDiscoverFragment extends Fragment {
         String q = query == null ? "" : query.trim();
         if (NdlbDeepLink.PAGE_DJSETS.equals(which)) {
             mixQuery = q;
-            openPage("djsets");
+            openPage(NdlbViews.DJ_SETS);
             if (!q.isEmpty()) djSetSearch(q);
         } else if (NdlbDeepLink.PAGE_GIGS.equals(which)) {
             gigsQuery = q;
-            openPage("gigs");
+            openPage(NdlbViews.GIGS);
         }
     }
 
@@ -129,8 +129,8 @@ public final class NdlbDiscoverFragment extends Fragment {
 
     /* ---------- page chrome + Gigs page state (the gigs service has its own base URL) ---------- */
 
-    /** Which screen of the Discover tab is showing: discover / toplists / djsets / gigs. */
-    private String page = "discover";
+    /** Which screen of the Discover tab is showing: one of the ids in {@link NdlbViews#ALL}. */
+    private String page = NdlbViews.landingId();
     /**
      * A drill-down page (an artist page or an album page) is open inside the Discover tab. System
      * Back must then return to the landing instead of popping the nav stack into whatever tab was
@@ -236,7 +236,7 @@ public final class NdlbDiscoverFragment extends Fragment {
         destroyed = false;   // the fragment can come back after onDestroyView (back stack)
         previewer = new NdlbPreviewer(ctx);
         if (savedInstanceState != null) {
-            page = savedInstanceState.getString("ndlb_page", "discover");
+            page = savedInstanceState.getString("ndlb_page", NdlbViews.landingId());
             gigsWhen = savedInstanceState.getString("ndlb_gigs_when", "3m");
             gigsWhere = savedInstanceState.getString("ndlb_gigs_where", "travel");
             gigsSort = savedInstanceState.getString("ndlb_gigs_sort", "date");
@@ -316,15 +316,14 @@ public final class NdlbDiscoverFragment extends Fragment {
         content = new LinearLayout(ctx);
         content.setOrientation(LinearLayout.VERTICAL);
         root.addView(content);
-        if ("gigs".equals(page)) {
-            renderGigs();
-        } else if ("djsets".equals(page)) {
-            renderDjSets();
-        } else if ("toplists".equals(page)) {
-            renderTopLists();
-        } else {
-            loadFrontPage();
+        // The page comes from the view registry (NdlbViews): `page` is restored from the saved
+        // state or is the landing, and the view's own render hook draws it.
+        NdlbView startView = NdlbViews.byId(page);
+        if (startView == null) {
+            page = NdlbViews.landingId();
+            startView = NdlbViews.byId(page);
         }
+        startView.open(this);
         return scroll;
     }
 
@@ -345,26 +344,17 @@ public final class NdlbDiscoverFragment extends Fragment {
     }
 
     /**
-     * The tabs that exist right now. Gigs & Festivals is a bridge module surface (plan 1A M3): the
-     * tab is built only while `GET <bridge>/modules` says `modules.gigs` is configured and available
-     * (the process-wide answer NdlbModules keeps), so when the module is not ready the entry is
-     * hidden and no `/gigs/` request fires.
+     * The tabs that exist right now, in registry order (NdlbViews.ALL). A view whose gate is
+     * shut is not drawn — Gigs & Festivals is a bridge module surface (plan 1A M3), so the tab is
+     * built only while `GET <bridge>/modules` says `modules.gigs` is configured and available
+     * (the process-wide answer NdlbModules keeps) and no `/gigs/` request fires while it is shut.
      */
     private void fillTabBar(LinearLayout row) {
         row.removeAllViews();
-        boolean gigs = NdlbModules.gigsReady();
-        String[] keys = {"discover", "toplists", "djsets", "gigs"};
-        String[] labels = {
-                getString(R.string.ndlb_tab_discover),
-                getString(R.string.ndlb_tab_toplists),
-                getString(R.string.ndlb_tab_djsets),
-                getString(R.string.ndlb_tab_gigs),
-        };
-        for (int i = 0; i < keys.length; i++) {
-            final String key = keys[i];
-            if ("gigs".equals(key) && !gigs) continue;
+        for (NdlbView view : NdlbViews.visible()) {
+            final String key = view.getId();
             TextView t = new TextView(ctx);
-            t.setText(labels[i]);
+            t.setText(getString(view.getLabelRes()));
             t.setTextSize(15f);
             t.setPadding(dp(12), dp(8), dp(12), dp(8));
             t.setTag(key);
@@ -440,17 +430,17 @@ public final class NdlbDiscoverFragment extends Fragment {
                 // Back inside the gigs tab walks back one level (detail -> gigs list) instead of
                 // jumping to the Discover landing page (owner, 2026-12-21: "if I click back from
                 // that opened view it reverts back to discover tab and not on the gig view").
-                if ("gigs".equals(page) && gigDetailOpen) {
+                if (NdlbViews.GIGS.equals(page) && gigDetailOpen) {
                     closeGigDetail();
                     return;
                 }
                 // An opened artist or album page inside the Discover tab: Back returns to the
                 // landing page, not out of the tab.
-                if ("discover".equals(page) && discoverDeep) {
+                if (NdlbViews.isLanding(page) && discoverDeep) {
                     backToLanding();
                     return;
                 }
-                openPage("discover");
+                openPage(NdlbViews.landingId());
             }
         };
         requireActivity().getOnBackPressedDispatcher().addCallback(getViewLifecycleOwner(), backCb);
@@ -663,7 +653,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                     NdlbApi.INSTANCE.similarSongs(ctx, seedId, SIMILAR_ROWS, false);
             NdlbLandingCache.putSimilar(seedId, out);
             onPage(gen, () -> {
-                if (destroyed || !"discover".equals(page)) return;
+                if (destroyed || !NdlbViews.isLanding(page)) return;
                 renderSimilarRail(out, NdlbNowPlaying.artistName(ctx));
             });
         });
@@ -694,7 +684,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                     NdlbApi.INSTANCE.similarSongs(ctx, seedId, SIMILAR_ROWS, true);
             NdlbLandingCache.putSimilar(seedId, out);
             onPage(gen, () -> {
-                if (destroyed || !"discover".equals(page)) return;
+                if (destroyed || !NdlbViews.isLanding(page)) return;
                 renderSimilarRail(out, name);
             });
         });
@@ -911,7 +901,7 @@ public final class NdlbDiscoverFragment extends Fragment {
             LinearLayout sh = row(getString(R.string.ndlb_gigs_rail_title), "",
                     getString(R.string.ndlb_see_all));
             TextView sa = actionOf(sh);
-            if (sa != null) sa.setOnClickListener(v -> openPage("gigs"));
+            if (sa != null) sa.setOnClickListener(v -> openPage(NdlbViews.GIGS));
             content.addView(sh);
             List<NdlbGigEvent> evs = gigs == null ? null : gigs.getEvents();
             if (evs == null || evs.isEmpty()) {
@@ -935,7 +925,7 @@ public final class NdlbDiscoverFragment extends Fragment {
             LinearLayout sh = row(getString(R.string.ndlb_djsets_title), "",
                     getString(R.string.ndlb_see_all));
             TextView sa = actionOf(sh);
-            if (sa != null) sa.setOnClickListener(v -> openPage("djsets"));
+            if (sa != null) sa.setOnClickListener(v -> openPage(NdlbViews.DJ_SETS));
             content.addView(sh);
             int shown = 0;
             for (NdlbDjSet d : sets.getItems()) {
@@ -2418,7 +2408,7 @@ public final class NdlbDiscoverFragment extends Fragment {
     private void renderDjSets() {
         stopPreview();
         clear();
-        page = "djsets";
+        page = NdlbViews.DJ_SETS;
         refreshChrome();
         content.addView(row(getString(R.string.ndlb_djsets_title), "", null));
         // Source chips: the bridge's mix engines (GET /mix-engines) + the mixed bag.
@@ -2439,7 +2429,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                     mixEngineIds = e.getEngines().toArray(new String[0]);
                     android.util.Log.i(TAG, "mix engines: " + mixEngineIds.length + " from /mix-engines");
                     onPage(engGen, () -> {
-                        if (!destroyed && "djsets".equals(page)) renderDjSets();
+                        if (!destroyed && NdlbViews.DJ_SETS.equals(page)) renderDjSets();
                     });
                 } else {
                     // no retry loop this run: the fallback list mirrors the contract
@@ -2760,7 +2750,7 @@ public final class NdlbDiscoverFragment extends Fragment {
         mixQuery = q;   // the box remembers it; a track-menu deep link prefills from here
         stopPreview();
         clear();
-        page = "djsets";
+        page = NdlbViews.DJ_SETS;
         refreshChrome();
         header(q);
         TextView searching = new TextView(ctx);
@@ -2822,18 +2812,23 @@ public final class NdlbDiscoverFragment extends Fragment {
 
     /* ---------- Gigs & Festivals (gigs service) ---------- */
 
-    /** Switch the Discover tab between its pages (discover / toplists / djsets / gigs) and redraw. */
+    /**
+     * Switch the Discover tab between the views in [NdlbViews] and redraw.
+     *
+     * A view whose gate is shut is not opened: the bridge's module map is asked once more and the
+     * page opens when the bridge says the module is back (gigs, plan 1A M3 — a deep link or a
+     * stale tap must not open a page that can only fail).
+     */
     private void openPage(final String which) {
-        // Gigs & Festivals exists only while the bridge's gigs module is ready. A deep link or a
-        // stale tap while the gate is shut must not open a page that can only fail: ask the bridge
-        // once more and open when it says the module is back.
-        if ("gigs".equals(which) && !NdlbModules.gigsReady()) {
+        final NdlbView view = NdlbViews.byId(which);
+        if (view == null) return;
+        if (!view.ready()) {
             NdlbModules.refresh(ctx, () -> {
-                if (!destroyed && isAdded() && NdlbModules.gigsReady()) openPage("gigs");
+                if (!destroyed && isAdded() && view.ready()) openPage(which);
             });
             return;
         }
-        page = which;
+        page = view.getId();
         discoverDeep = false;   // every top-level page (and the landing) leaves a drill-down
         // A top-level page has no parent artist and no open event: `lastArtist` stayed set after
         // ANY artist visit, so an album opened later from the landing sent Back to that stale
@@ -2842,41 +2837,56 @@ public final class NdlbDiscoverFragment extends Fragment {
         lastArtist = null;
         gigDetailOpen = false;
         refreshChrome();
-        if ("gigs".equals(which)) {
-            gigsEvents.clear();
-            gigsTotal = 0;
-            gigsLoaded = false;
-            // The month cache is keyed by month alone, so it belongs to the query and the saved
-            // location that built it: a deep link (gigsQuery) or a location changed in Settings
-            // would otherwise be answered from the previous filter's months.
-            gigsCalendar.clear();
-            gigsMonthFail.clear();
-            gigDayPick = null;
-            gigsScrollTarget = 0;   // a fresh entry into the page lands at the top
-            renderGigs();
-        } else if ("djsets".equals(which)) {
-            renderDjSets();
-        } else if ("toplists".equals(which)) {
-            renderTopLists();
-        } else {
-            stopPreview();
-            clear();
-            loadFrontPage();
-        }
+        view.open(this);
     }
 
-    /** The search field belongs to the Discover landing page only; the tabs are always there. */
+    /* ---------- the view registry's render hooks (NdlbViews.ALL calls these) ---------- */
+
+    /** The landing page: the charts, the rails and the search row belong to it. */
+    void pageDiscover() {
+        clear();   // also stops a preview still preparing/playing (see clear())
+        loadFrontPage();
+    }
+
+    /** The Top Lists page (its group / chart state lives on the fragment). */
+    void pageTopLists() {
+        renderTopLists();
+    }
+
+    /** The DJ Sets page (its search box and source chips live on the fragment). */
+    void pageDjSets() {
+        renderDjSets();
+    }
+
+    /**
+     * A fresh entry into the Gigs page: the rows, the month cache, the picked day and the scroll
+     * go. The month cache is keyed by month alone, so it belongs to the query and the saved
+     * location that built it: a deep link (gigsQuery) or a location changed in Settings would
+     * otherwise be answered from the previous filter's months.
+     */
+    void pageGigs() {
+        gigsEvents.clear();
+        gigsTotal = 0;
+        gigsLoaded = false;
+        gigsCalendar.clear();
+        gigsMonthFail.clear();
+        gigDayPick = null;
+        gigsScrollTarget = 0;   // a fresh entry into the page lands at the top
+        renderGigs();
+    }
+
+    /** The search field belongs to the landing page only; the tabs are always there. */
     private void refreshChrome() {
-        int vis = "discover".equals(page) ? View.VISIBLE : View.GONE;
+        int vis = NdlbViews.isLanding(page) ? View.VISIBLE : View.GONE;
         if (searchRowView != null) searchRowView.setVisibility(vis);
         styleTabs();
-        if (backCb != null) backCb.setEnabled(!"discover".equals(page) || discoverDeep || gigDetailOpen);
+        if (backCb != null) backCb.setEnabled(!NdlbViews.isLanding(page) || discoverDeep || gigDetailOpen);
     }
 
     /** Leave an opened artist or album page for the Discover landing. */
     private void backToLanding() {
         discoverDeep = false;
-        openPage("discover");
+        openPage(NdlbViews.landingId());
     }
 
     /* ---------- Top Lists page (every chart source the bridge carries) ---------- */
@@ -2918,13 +2928,13 @@ public final class NdlbDiscoverFragment extends Fragment {
             toplistsGroup = TL_GROUPS[g];
             toplistsChart = key;
         }
-        openPage("toplists");
+        openPage(NdlbViews.TOP_LISTS);
     }
 
     private void renderTopLists() {
         stopPreview();
         clear();
-        page = "toplists";
+        page = NdlbViews.TOP_LISTS;
         refreshChrome();
         content.addView(chipRow(TL_GROUPS, TL_GROUP_LABELS, toplistsGroup, k -> {
             toplistsGroup = k;
@@ -3040,7 +3050,7 @@ public final class NdlbDiscoverFragment extends Fragment {
         // gigDayPick, gigsCalendar and the loaded rows survive it (and an opened event's
         // Back rebuilds this page, so resetting them here reverted the calendar to month one
         // on every Back — the owner's "impossible to look information up" bug).
-        page = "gigs";
+        page = NdlbViews.GIGS;
         refreshChrome();
         // The tab strip above is the way back now; the page keeps its title only.
         content.addView(row(getString(R.string.ndlb_gigs_title), "", null));
@@ -3074,7 +3084,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                 gigsSearchRun = () -> {
                     // An opened event is not the list: the debounce must not reload behind the
                     // detail view (or it changed gigsQuery while the event was on screen).
-                    if (destroyed || !"gigs".equals(page) || gigDetailOpen) return;
+                    if (destroyed || !NdlbViews.GIGS.equals(page) || gigDetailOpen) return;
                     if (!q.equals(gigsQuery)) gigsSearchChanged(q);
                 };
                 scrollView.postDelayed(gigsSearchRun, 450);
@@ -3130,7 +3140,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                 onPage(locGen, () -> {
                     if (destroyed || l == null) return;
                     gigsLocs = l;
-                    if ("gigs".equals(page)) renderGigs();
+                    if (NdlbViews.GIGS.equals(page)) renderGigs();
                 });
             });
         }
@@ -3483,7 +3493,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                     gigsMonthFail.remove(m);
                     gigsCalendar.put(m, got);
                 }
-                if ("gigs".equals(page) && "calendar".equals(gigsMode) && m.equals(currentGigMonth())) {
+                if (NdlbViews.GIGS.equals(page) && "calendar".equals(gigsMode) && m.equals(currentGigMonth())) {
                     renderGigsCalendar();
                 }
             });
@@ -3805,7 +3815,7 @@ public final class NdlbDiscoverFragment extends Fragment {
         gigsReturnScroll = scrollView == null ? 0 : scrollView.getScrollY();
         clear();
         gigDetailOpen = true;
-        page = "gigs";
+        page = NdlbViews.GIGS;
         refreshChrome();
         final int gen = pageGen;
         content.addView(gigHead(nz(item.getTitle())));
