@@ -19,7 +19,7 @@ A Discover tab host at the top level with four tabs:
 | **Discover** | a **"More like <artist>" rail** built from the artist that is playing, similar artists and albums, top songs, artist catalogue, missing albums, album detail, artist image, request album / discography / artist |
 | **Top Lists** | monthly charts (in-library vs not owned) |
 | **DJ Sets** | DJ-set search and fetch for artists you own, with in-library detection |
-| **Gigs & Festivals** | gigs and festivals from the optional `gigs` service: list and calendar views, ticket prices on the rows (green to red), and the month, day, rows and scroll position survive opening an event and coming back |
+| **Gigs & Festivals** | gigs and festivals from the bridge's `gigs` module: list and calendar views, ticket prices on the rows (green to red), and the month, day, rows and scroll position survive opening an event and coming back. The tab exists only while `GET <bridge>/modules` says the module is configured and available |
 
 Plus: a remix dialog on a track, a "request a song" (fetch) flow in the Downloads tab, and the
 single-track lane hooked to the bridge's `POST /track`.
@@ -37,16 +37,43 @@ short-lived in-memory cache and a background warm-up refreshes them five seconds
 track settles (a fast track change cancels it), so opening the tab or the playing artist's page
 takes no read at all.
 
-The new code is the package `com.eddyizm.tempus.ndlb` (22 files, about 10,400 lines):
-`NdlbDiscoverFragment.java`, `NdlbSection.java`, `NdlbDownloads.java`, `NdlbPlay.java`,
-`NdlbRemixDialog.java`, `NdlbActions.java`, `NdlbPreviewer.java`, `NdlbFetches.java`,
-`NdlbNowPlaying.java`, `NdlbPrefetch.java`, `NdlbLandingCache.java`, `NdlbArtistCache.java`,
-`NdlbDeepLink.java`, `NdlbImages.java`, `NdlbApi.kt`, `NdlbModels.kt`, `NdlbSettings.kt`,
-`NdlbText.kt`, `NdlbModules.kt`, `NdlbViews.kt`, `NdlbSettingsActivity.kt`,
-`NdlbSettingsFragment.kt`.
-Small upstream edits wire the fragment, the layout sector, the strings, the settings entry, the
-track menu and the settings activity. Seven unit test files (55 tests) sit under
-`app/src/test/java/com/eddyizm/tempus/ndlb/`.
+The new code is the package `com.eddyizm.tempus.ndlb`: 22 files, about 10,400 lines, with seven
+unit test files (55 tests) under `app/src/test/java/com/eddyizm/tempus/ndlb/`. Outside the package
+the fork edits 10 upstream classes and 9 upstream resource files (plus `build.gradle` and the
+manifest) and adds its own drawables and `res/xml/ndlb_preferences.xml`.
+
+## Code layout: one table per concept, small seams into upstream
+
+Everything the fork adds lives in the one `ndlb` package, and each concept has exactly one place
+to change:
+
+| you want to… | change |
+|---|---|
+| add a Discover tab | one row in `NdlbViews.ALL` + one `pageXxx()` hook on `NdlbDiscoverFragment` |
+| add a bridge endpoint | `NdlbApi` (pure URL/body builders, unit-tested) + a model in `NdlbModels` |
+| gate a screen on a bridge module | that view's `gate` lambda (`NdlbModules.ready(...)`) |
+| add a row action glyph | `NdlbActions` (the only painter of golden play / download / preview) |
+| start a track fetch | `NdlbFetches.attach(...)` (process-wide: one POST, one poll loop, one status word) |
+| play a 30 s preview | `NdlbPreviewer` (one app-wide owner, gives the playback back) |
+| cache or warm a payload | `NdlbLandingCache` / `NdlbArtistCache` + `NdlbPrefetch` |
+| store a setting | `NdlbSettings` + `NdlbSettingsActivity` / `NdlbSettingsFragment` |
+
+| file | role |
+|---|---|
+| `NdlbViews.kt` | the Discover tab registry: `NdlbView(id, labelRes, landing, gate, render)` — the tab strip, page dispatch, landing search row and Back rules all read this table |
+| `NdlbModules.kt` | the bridge's module map (`GET <bridge>/modules`, 30 s process-wide): the gigs gate every gigs surface reads |
+| `NdlbApi.kt`, `NdlbModels.kt`, `NdlbText.kt` | the bridge client (every request built by a pure, testable function), the response models, the credit/title rules |
+| `NdlbDiscoverFragment.java` | the Discover tab host: four pages, their state, the Back ladder |
+| `NdlbSection.java`, `NdlbDownloads.java`, `NdlbRemixDialog.java` | the artist-page section, the Downloads tab's bridge section, the remix dialog |
+| `NdlbFetches.java`, `NdlbActions.java`, `NdlbPreviewer.java`, `NdlbImages.java`, `NdlbPlay.java` | the shared primitives: fetch registry, row glyphs, preview player, cover loading, playing a library track |
+| `NdlbLandingCache.java`, `NdlbArtistCache.java`, `NdlbPrefetch.java`, `NdlbNowPlaying.java`, `NdlbDeepLink.java` | the memory caches, the +5 s warm-up, the playing-artist seed, the cross-screen deep link |
+| `NdlbSettings.kt` + the settings activity/fragment | the bridge URL and token and the fork's own settings page |
+
+The bridge is the only address the app knows (the module contract is in the bridge repo,
+`docs/DISCOVER-CONTRACT.md`): the gigs service is a bridge **module** served under
+`<bridge>/gigs/`, announced by `GET <bridge>/modules`, so there is no second URL in the app and
+the Gigs & Festivals tab, the landing rail and the track menu's Gigs row appear only while the
+bridge says the module is configured and available.
 
 ## Screenshots
 
@@ -79,7 +106,7 @@ In the app: **Settings -> `ndlb`** — the last row of Tempus Settings opens the
 |---|---|
 | `ndlb_base_url` | the bridge base URL, e.g. `http://your-bridge:8687` |
 | `ndlb_token` | the `BRIDGE_TOKEN` value, sent as `X-NDLB-Token` |
-| `ndlb_gigs_url` | the optional gigs service base URL (empty = the landing's gigs rail is not drawn and the Gigs page says the service is not configured) |
+| `ndlb_gigs_url` | **ignored since ndlb.76** — the gigs service is a bridge module now (`GET <bridge>/modules`, served under `<bridge>/gigs/`); a pref left by an older build is never used as a URL and is removed at the next start |
 | `ndlb_gigs_loc` | the saved location id the Gigs rail and the Gigs tab search from (blank = the service's home); `ndlb_gigs_loc_label` is its display name |
 | `ndlb_mix_source` | default DJ-set search source (YouTube / Mixcloud / … / Mixed bag) |
 | `ndlb_mix_bag` | the mixed-bag engines ticked on the DJ Sets page (empty = every engine on the bridge) |
@@ -101,7 +128,7 @@ wrapper (9.8.0) fetches itself. Upstream flavors apply unchanged.
 
 ```bash
 ./gradlew assembleTempusDebug          # flavor names come from upstream's app/build.gradle
-./gradlew :app:testTempusDebugUnitTest --tests "com.eddyizm.tempus.ndlb.*"   # 49 unit tests
+./gradlew :app:testTempusDebugUnitTest --tests "com.eddyizm.tempus.ndlb.*"   # 55 ndlb unit tests
 ```
 
 Installable builds are attached to the Releases of this repo (debug-signed, like upstream's
@@ -112,7 +139,7 @@ prerelease builds).
 - `versionName` is the upstream base plus the fork suffix: **`4.35.0-ndlb.77`** = upstream v4.35.0,
   fork build 77. `versionCode` matches upstream's; the APK is `com.eddyizm.tempus.debug`,
   debug-signed, so it installs alongside an upstream install rather than over it.
-- Every public cut is a tag/release `ndlb.N` (e.g. `ndlb.75`) carrying its APK; the release notes
+- Every public cut is a tag/release `ndlb.N` (e.g. `ndlb.77`) carrying its APK; the release notes
   name the APK, its sha256 and the test count.
 - **`FORK-CHANGELOG.md`** lists what each fork build changed. Upstream's `CHANGELOG.md` is
   untouched and still describes upstream's own releases.

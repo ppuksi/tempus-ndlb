@@ -44,6 +44,10 @@ build is ignored and removed at the next process start.
 
 ## What the diff touches
 
+The module map (what to change for a new tab, a new bridge call, a new row action, a new cached
+payload, a new setting) is the "Code layout" table in `README.md` — one row per concept, and the
+Discover tabs are a registry (`NdlbViews.ALL`), not four branches in the fragment.
+
 New package `com.eddyizm.tempus.ndlb`: `NdlbDiscoverFragment.java` (the tab host: Discover, Top
 Lists, DJ Sets, Gigs & Festivals), `NdlbSection.java` (artist-page section), `NdlbDownloads.java`
 (Downloads tab bridge section, fetch flow, Latest tracks), `NdlbPlay.java`,
