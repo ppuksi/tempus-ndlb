@@ -7,20 +7,53 @@ index 00000000..947f1206
 +*.png binary
 diff --git a/FORK-CHANGELOG.md b/FORK-CHANGELOG.md
 new file mode 100644
-index 00000000..515aee2e
+index 00000000..2cff26c5
 --- /dev/null
 +++ b/FORK-CHANGELOG.md
-@@ -0,0 +1,372 @@
+@@ -0,0 +1,405 @@
 +# Fork changelog — tempus-ndlb
 +
 +Fork builds add the `-ndlb.N` suffix to the upstream `versionName` (`4.35.0-ndlb.75` = upstream
 +v4.35.0 + fork build 75). `versionCode` stays upstream's. This file lists the fork's own changes;
 +upstream's `CHANGELOG.md` is left exactly as upstream ships it.
 +
++## ndlb.76 — 2026-12-27
++
++`4.35.0-ndlb.76` · 52 ndlb unit tests · **gigs go through the bridge** (plan 1A M3: the gigs service
++is a bridge module, `<bridge>/gigs/*`, gated on `GET <bridge>/modules`).
++
++- **Gigs base = bridge base.** The app no longer knows a separate gigs address: every gigs call is
++  `<bridge>/gigs/...` (events, event, locations, cities, ics), forwarded by the bridge's module
++  proxy. `NdlbSettings.gigsUrl()` returns the bridge base; a `ndlb_gigs_url` pref left on a device by
++  an older build is ignored (never used as a URL) and dropped on the next process start.
++- **Visibility from `/modules`.** The Gigs & Festivals tab, the landing's gigs rail and the track
++  menu's Gigs row exist only while `GET <bridge>/modules` answers `modules.gigs.configured &&
++  modules.gigs.available` (module contract v1 §5). One process-wide answer kept 30 s
++  (`NdlbModules`), refreshed on the Discover tab's entry, on the settings page and at app start; a
++  failed refresh keeps the last good answer. `NdlbApi` passes every `/gigs/` call through the same
++  gate, so while the module is not ready no `/gigs/` request leaves the app and the gigs page names
++  the reason instead ("gigs module not configured on the bridge — tap to retry").
++- **Token on the writes.** `POST /gigs/locations` and `DELETE /gigs/locations?id=` carry the same
++  `X-NDLB-Token` header as every other ndlb POST (the bridge's write gate); the GETs send none.
++- **Settings**: the "Gigs service URL" field is gone; the Gigs category carries a note that the
++  bridge serves `/gigs` and `/modules`, with the module state `/modules` last answered.
++- Unit tests: `NdlbModulesTest.kt` pins the `<bridge>/gigs/events` URL shape and the gate rule on
++  the §5 envelope (49 → 52).
++
 +## ndlb.75 — 2026-12-23
 +
-+`4.35.0-ndlb.75` · 49 ndlb unit tests · **the fork moves onto upstream v4.35.0** (18 upstream
-+commits, 135 files; the fork's 87 commits replayed on the new tag, 5 conflict stops).
++`4.35.0-ndlb.75` · 49 ndlb unit tests + the full suite (494 tests, 61 classes, 0 failures) · **the
++fork moves onto upstream v4.35.0** (18 upstream commits, 135 files; the fork's 87 commits replayed on
++the new tag, 5 conflict stops). Audit: cassandra, FIX FIRST — fixes in this build.
++
++- **Audit fixes.** Upstream's new "Clear cover art cache" row counted and cleared only Glide's cache
++  while the fork's provider writes to `cacheDir/albumart` (the only cover cache in use with the
++  experimental pref off): the Glide tick now wipes that directory too and the settings summary
++  counts it. Also: the two unused Glide imports are gone from `AlbumArtContentProvider` and a null
++  Subsonic client (mid-logout) now throws `FileNotFoundException` instead of an NPE out of
++  `openFile`; the empty `actionNdlbSettings()` stub is removed. `scripts/build.sh` runs the whole
++  `:app:testTempusDebugUnitTest` task (not only the ndlb filter) and the receipt records both
++  counts.
 +
 +- **Cover art: upstream's new cache lands in front of the fork's deadlock fix.**
 +  `AlbumArtContentProvider.openFile()` now first asks upstream's experimental cover-art cache
@@ -36,7 +69,7 @@ index 00000000..515aee2e
 +  or cast is offered), current server information in Settings, the extended offline cover-art cache
 +  preference, Dutch localization, the Android Auto queue fix and the cast/Yamaha/search fixes.
 +- **Docs and pin**: `UPSTREAM.md` pinned to `v4.35.0`, README/FORK-NOTES numbers re-derived against
-+  the new tag (55 files, +12,189/−168), `ndlb-tempus.patch` regenerated from `v4.35.0`.
++  the new tag (56 files, +12,229/−171), `ndlb-tempus.patch` regenerated from `v4.35.0`.
 +
 +## ndlb.74 — 2026-12-22
 +
@@ -385,11 +418,23 @@ index 00000000..515aee2e
 +track fetch flow and the artist-page missing-albums section. 35 unit tests.
 diff --git a/FORK-NOTES.md b/FORK-NOTES.md
 new file mode 100644
-index 00000000..ecc3d3eb
+index 00000000..83b27362
 --- /dev/null
 +++ b/FORK-NOTES.md
-@@ -0,0 +1,59 @@
+@@ -0,0 +1,73 @@
 +# FORK-NOTES — tempus-ndlb
++
++## Gigs through the bridge (plan 1A M3, ndlb.76)
++
++The bridge is the only address the client knows. The gigs service is a bridge module
++(`GET <bridge>/modules` → `modules.gigs`, prefix `/gigs/`, module contract v1), so the app has no
++gigs address of its own: `NdlbSettings.gigsUrl()` is the bridge base, `NdlbApi` sends every gigs
++call to `<bridge>/gigs/...`, and the two writes (`POST`/`DELETE /gigs/locations`) carry
++`X-NDLB-Token` like the other ndlb POSTs. `NdlbModules.kt` keeps one process-wide `/modules`
++answer for 30 s and gates the Gigs & Festivals tab, the landing's gigs rail and the track menu's
++Gigs row on `configured && available`; `NdlbApi.gigsBase` applies the same gate to every
++`/gigs/` call, so a hidden module also means no request. A stale `ndlb_gigs_url` pref from an older
++build is ignored and removed at the next process start.
 +
 +## Identity
 +
@@ -397,7 +442,7 @@ index 00000000..ecc3d3eb
 +|---|---|
 +| upstream | eddyizm/tempus, tag `v4.35.0` (upstream `main` HEAD at rebase time, 2026-12-23) |
 +| branch | `ndlb` |
-+| delta | 55 files, +12,189 lines, -168 against the tag at build `ndlb.75` (`ndlb-tempus.patch`, about 12,940 lines, 55 file headers, `git diff v4.35.0..HEAD` regenerated at that build's source commit; the patch file itself and `docs/screenshots/` are excluded from it) |
++| delta | 56 files, +12,229 lines, -171 against the tag at build `ndlb.75` (`ndlb-tempus.patch` = `git diff v4.35.0..<source commit>` of that build, about 13,010 lines, 56 file headers; the docs commit that carries the patch sits on top of it and is not in it; the patch file itself and `docs/screenshots/` are excluded) |
 +| licence | GPL-3.0, upstream's, unchanged |
 +| new code | `app/src/main/java/com/eddyizm/tempus/ndlb/` — 20 files, about 9,970 lines |
 +
@@ -427,6 +472,8 @@ index 00000000..ecc3d3eb
 +deadlock fix, kept in front of upstream's own experimental cover-art cache branch), `MainActivity`
 +/ `NavigationHelper` / `nav_graph.xml` and `bottom_nav_menu.xml` (the Discover destination),
 +`SettingsContainerFragment` + `global_preferences.xml` (one row that opens the ndlb settings page),
++`ClearCoverArtCacheDialog.kt` (upstream's clear-cache dialog wipes the fork's `cacheDir/albumart`
++alongside Glide's, and upstream's settings summary counts it),
 +`strings.xml` and `arrays.xml`, the manifest and build wiring, and `.gitattributes`. `UPSTREAM.md`
 +sits in the clone's `.git/info/exclude` and is not part of the patch.
 +
@@ -449,10 +496,10 @@ index 00000000..ecc3d3eb
 +This repo is published standalone, not as a GitHub fork: GitHub hides forks from repository search by default.
 +Push the branch as a normal repo, keep GPL-3.0, credit upstream in the first README line.
 diff --git a/README.md b/README.md
-index ee9f2adf..0bcd8c31 100644
+index ee9f2adf..a8c7df1c 100644
 --- a/README.md
 +++ b/README.md
-@@ -1,175 +1,123 @@
+@@ -1,175 +1,124 @@
 -<p align="center">
 -  <picture>
 -    <source media="(prefers-color-scheme: dark)" srcset="mockup/svg/tempus-horizontal-banner-dark.png" width="250">
@@ -550,9 +597,10 @@ index ee9f2adf..0bcd8c31 100644
 +with the ndlb tabs added on top of the bridge: Discover, Top Lists, DJ Sets, Gigs & Festivals.
 +
 +- Upstream base: `v4.35.0`
-+- Branch: `ndlb` — 55 files changed, +12,189/−168 against the tag at build `ndlb.75`;
-+  `ndlb-tempus.patch` is `git diff v4.35.0..HEAD` regenerated at that build's source commit
-+  (about 12,940 lines over 55 file headers; the patch file itself and `docs/screenshots/` excluded)
++- Branch: `ndlb` — 56 files changed, +12,229/−171 against the tag at build `ndlb.75`;
++  `ndlb-tempus.patch` is that build's source commit diffed — `git diff v4.35.0..<source commit>`
++  (the docs commit that carries the patch comes after it and is not in it; about 13,010 lines over
++  56 file headers; the patch file itself and `docs/screenshots/` excluded)
 +- Licence: GPL-3.0 (upstream's licence, kept)
 +
 +## What this fork adds
@@ -826,7 +874,7 @@ index de45e0aa..bcb12c1d 100644
  
  ### Airsonic Distorted Playback
 diff --git a/app/build.gradle b/app/build.gradle
-index a29b1ebd..47383857 100644
+index a29b1ebd..cf683f3a 100644
 --- a/app/build.gradle
 +++ b/app/build.gradle
 @@ -17,6 +17,9 @@ android {
@@ -835,7 +883,7 @@ index a29b1ebd..47383857 100644
          versionName '4.35.0'
 +        // ndlb fork: makes the fork's build identifiable on the phone (Settings/About) and in the
 +        // APK metadata. Bump the number for every build handed out.
-+        versionNameSuffix '-ndlb.75'
++        versionNameSuffix '-ndlb.77'
          testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
  
          javaCompileOptions {
@@ -1085,10 +1133,10 @@ index 00000000..ac37419c
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbApi.kt b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbApi.kt
 new file mode 100644
-index 00000000..bc81ee6b
+index 00000000..a9fc958a
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbApi.kt
-@@ -0,0 +1,649 @@
+@@ -0,0 +1,724 @@
 +package com.eddyizm.tempus.ndlb
 +
 +import android.content.Context
@@ -1272,9 +1320,14 @@ index 00000000..bc81ee6b
 +        return execute(request, NdlbDiscographyResult::class.java, pageScoped = false)
 +    }
 +
-+    private fun <T> execute(request: Request, type: Class<T>, pageScoped: Boolean = true): NdlbOutcome<T> {
++    private fun <T> execute(
++        request: Request,
++        type: Class<T>,
++        pageScoped: Boolean = true,
++        via: OkHttpClient = client,
++    ): NdlbOutcome<T> {
 +        val path = request.url.encodedPath
-+        val call = client.newCall(request)
++        val call = via.newCall(request)
 +        // Only page-scoped GETs join this set (see cancelPageReads): POSTs and job polls must
 +        // finish whatever the screen does.
 +        if (pageScoped) pageReads.add(call)
@@ -1580,9 +1633,72 @@ index 00000000..bc81ee6b
 +        return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbLibMixes::class.java)
 +    }
 +
-+    /* ---------- Gigs & Festivals (the gigs service, its own base URL) ---------- */
++    /* ---------- Gigs & Festivals (the gigs service, served by the bridge as a module) ---------- */
 +
 +    private fun enc(v: String) = java.net.URLEncoder.encode(v.trim(), "UTF-8")
++
++    /**
++     * The gate every `/gigs/` call passes (plan 1A M3). The gigs base IS the bridge base, and a
++     * request leaves the app only while the bridge's module map says `modules.gigs` is
++     * `configured && available` (`GET /modules`, kept ~30 s per process by [NdlbModules]). A shut
++     * gate is a local failure that names why no request was made, so the page prints the reason
++     * instead of timing out against a route that is not there.
++     */
++    private class GigsGate(val base: String, val failure: NdlbOutcome.Failed?)
++
++    private fun gigsGate(context: Context): GigsGate {
++        val base = NdlbSettings.gigsUrl(context)
++            ?: return GigsGate("", NdlbOutcome.local("bridge not configured"))
++        if (!NdlbModules.gigsReady()) return GigsGate("", NdlbOutcome.local(NdlbModules.gigsNotReadyText()))
++        return GigsGate(base, null)
++    }
++
++    /**
++     * `GET /modules` — the bridge's module envelope (contract §5): which service modules the
++     * bridge serves right now. An open GET, no token. Its own 8 s call timeout (the bridge probes
++     * each module itself, so a slower answer is a dead bridge) on a client that shares the pool.
++     */
++    fun modules(context: Context): NdlbOutcome<NdlbModuleMap> {
++        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
++        val parsed = "$base/modules".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
++        return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(),
++            NdlbModuleMap::class.java, pageScoped = false, via = modulesClient)
++    }
++
++    private val modulesClient: OkHttpClient by lazy {
++        client.newBuilder().callTimeout(8, TimeUnit.SECONDS).build()
++    }
++
++    /**
++     * Pure, so the URL shape is unit-tested without a Context: `<bridge>/gigs/events?…` with the
++     * facets the Gigs page sends, the optional ones only when set.
++     */
++    @JvmStatic
++    fun gigsEventsUrl(
++        base: String,
++        from: String?,
++        to: String?,
++        sort: String,
++        q: String?,
++        country: String?,
++        radiusKm: Int?,
++        match: Boolean,
++        limit: Int,
++        offset: Int,
++        loc: String?,
++    ): String {
++        val sb = StringBuilder(base.trim().trimEnd('/')).append("/gigs/events?sort=").append(enc(sort))
++            .append("&limit=").append(limit).append("&offset=").append(offset)
++        if (!from.isNullOrBlank()) sb.append("&from=").append(enc(from))
++        if (!to.isNullOrBlank()) sb.append("&to=").append(enc(to))
++        if (!q.isNullOrBlank()) sb.append("&q=").append(enc(q))
++        if (!country.isNullOrBlank()) sb.append("&country=").append(enc(country))
++        if (radiusKm != null) sb.append("&radiusKm=").append(radiusKm)
++        // saved search location (GET /gigs/locations → id); blank = the service's home
++        if (!loc.isNullOrBlank()) sb.append("&loc=").append(enc(loc))
++        if (match) sb.append("&match=1")
++        return sb.toString()
++    }
 +
 +    /**
 +     * `GET /gigs/events` — one page of events. The service caps `limit` at 200 (asked 400 on
@@ -1602,51 +1718,53 @@ index 00000000..bc81ee6b
 +        offset: Int = 0,
 +        loc: String? = null,
 +    ): NdlbOutcome<NdlbGigsResponse> {
-+        val base = NdlbSettings.gigsUrl(context) ?: return NdlbOutcome.local("gigs service not configured")
-+        val sb = StringBuilder(base).append("/gigs/events?sort=").append(enc(sort))
-+            .append("&limit=").append(limit).append("&offset=").append(offset)
-+        if (!from.isNullOrBlank()) sb.append("&from=").append(enc(from))
-+        if (!to.isNullOrBlank()) sb.append("&to=").append(enc(to))
-+        if (!q.isNullOrBlank()) sb.append("&q=").append(enc(q))
-+        if (!country.isNullOrBlank()) sb.append("&country=").append(enc(country))
-+        if (radiusKm != null) sb.append("&radiusKm=").append(radiusKm)
-+        // saved search location (GET /gigs/locations → id); blank = the service's home
-+        if (!loc.isNullOrBlank()) sb.append("&loc=").append(enc(loc))
-+        if (match) sb.append("&match=1")
-+        val parsed = sb.toString().toHttpUrlOrNull() ?: return NdlbOutcome.local("bad gigs URL")
++        val g = gigsGate(context)
++        if (g.failure != null) return g.failure
++        val parsed = gigsEventsUrl(g.base, from, to, sort, q, country, radiusKm, match, limit, offset, loc)
++            .toHttpUrlOrNull() ?: return NdlbOutcome.local("bad gigs URL")
 +        return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbGigsResponse::class.java)
 +    }
 +
 +    /** `GET /gigs/locations` — the service's home plus the saved search locations. */
 +    fun gigsLocations(context: Context): NdlbOutcome<NdlbGigsLocations> {
-+        val base = NdlbSettings.gigsUrl(context) ?: return NdlbOutcome.local("gigs service not configured")
-+        val url = "$base/gigs/locations".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad gigs URL")
++        val g = gigsGate(context)
++        if (g.failure != null) return g.failure
++        val url = "${g.base}/gigs/locations".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad gigs URL")
 +        return execute(Request.Builder().url(url).header("Accept", JSON).get().build(),
 +            NdlbGigsLocations::class.java, pageScoped = false)
 +    }
 +
-+    /** `POST /gigs/locations {label, lat, lon}` — save a search location. */
++    /**
++     * `POST /gigs/locations {label, lat, lon}` — save a search location. A WRITE through the
++     * bridge's token gate (contract §3.4: no Origin from a native client, so the token is the way
++     * through; without it the bridge answers 403). Same header as every other ndlb POST.
++     */
 +    fun gigsLocationAdd(context: Context, label: String, lat: Double, lon: Double): NdlbOutcome<NdlbGigsLocationAdd> {
-+        val base = NdlbSettings.gigsUrl(context) ?: return NdlbOutcome.local("gigs service not configured")
-+        val url = "$base/gigs/locations".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad gigs URL")
++        val g = gigsGate(context)
++        if (g.failure != null) return g.failure
++        val token = NdlbSettings.token(context) ?: return NdlbOutcome.local("bridge token not set")
++        val url = "${g.base}/gigs/locations".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad gigs URL")
 +        val body = gson.toJson(mapOf("label" to label, "lat" to lat, "lon" to lon))
 +            .toRequestBody(JSON.toMediaType())
-+        return execute(Request.Builder().url(url).header("Accept", JSON).post(body).build(),
++        return execute(Request.Builder().url(url).header("Accept", JSON).header(TOKEN_HEADER, token).post(body).build(),
 +            NdlbGigsLocationAdd::class.java, pageScoped = false)
 +    }
 +
-+    /** `DELETE /gigs/locations?id=` — drop a saved location. */
++    /** `DELETE /gigs/locations?id=` — drop a saved location (token-gated like the POST above). */
 +    fun gigsLocationDelete(context: Context, id: Int): NdlbOutcome<NdlbGigsLocations> {
-+        val base = NdlbSettings.gigsUrl(context) ?: return NdlbOutcome.local("gigs service not configured")
-+        val url = "$base/gigs/locations?id=$id".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad gigs URL")
-+        return execute(Request.Builder().url(url).header("Accept", JSON).delete().build(),
++        val g = gigsGate(context)
++        if (g.failure != null) return g.failure
++        val token = NdlbSettings.token(context) ?: return NdlbOutcome.local("bridge token not set")
++        val url = "${g.base}/gigs/locations?id=$id".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad gigs URL")
++        return execute(Request.Builder().url(url).header("Accept", JSON).header(TOKEN_HEADER, token).delete().build(),
 +            NdlbGigsLocations::class.java, pageScoped = false)
 +    }
 +
 +    /** `GET /gigs/cities` — city centres for the "add a location" picker. */
 +    fun gigsCities(context: Context): NdlbOutcome<NdlbGigsCities> {
-+        val base = NdlbSettings.gigsUrl(context) ?: return NdlbOutcome.local("gigs service not configured")
-+        val url = "$base/gigs/cities".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad gigs URL")
++        val g = gigsGate(context)
++        if (g.failure != null) return g.failure
++        val url = "${g.base}/gigs/cities".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad gigs URL")
 +        return execute(Request.Builder().url(url).header("Accept", JSON).get().build(),
 +            NdlbGigsCities::class.java, pageScoped = false)
 +    }
@@ -1675,8 +1793,9 @@ index 00000000..bc81ee6b
 +
 +    /** `GET /gigs/event?id=` — one event with the full lineup and links. */
 +    fun gigEvent(context: Context, id: String): NdlbOutcome<NdlbGigEvent> {
-+        val base = NdlbSettings.gigsUrl(context) ?: return NdlbOutcome.local("gigs service not configured")
-+        val url = "$base/gigs/event?id=" + enc(id)
++        val g = gigsGate(context)
++        if (g.failure != null) return g.failure
++        val url = "${g.base}/gigs/event?id=" + enc(id)
 +        val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.local("bad gigs URL")
 +        return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbGigEvent::class.java)
 +    }
@@ -1732,10 +1851,14 @@ index 00000000..bc81ee6b
 +            NdlbStatus::class.java, pageScoped = false)
 +    }
 +
-+    /** Calendar link (ICS) for an event — the phone's browser/calendar app opens it. */
++    /**
++     * Calendar link (ICS) for an event — the phone's browser/calendar app opens it. Through the
++     * bridge like every gigs read; null when the gate is shut (the page then offers no link).
++     */
 +    fun gigsIcsUrl(context: Context, id: String): String? {
-+        val base = NdlbSettings.gigsUrl(context) ?: return null
-+        return "$base/gigs/ics?id=" + enc(id)
++        val g = gigsGate(context)
++        if (g.failure != null) return null
++        return "${g.base}/gigs/ics?id=" + enc(id)
 +    }
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbArtistCache.java b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbArtistCache.java
@@ -1940,10 +2063,10 @@ index 00000000..41afe9a6
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbDiscoverFragment.java b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbDiscoverFragment.java
 new file mode 100644
-index 00000000..1dbca79c
+index 00000000..33dc52f9
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbDiscoverFragment.java
-@@ -0,0 +1,4066 @@
+@@ -0,0 +1,4112 @@
 +package com.eddyizm.tempus.ndlb;
 +
 +import android.content.Context;
@@ -2043,11 +2166,11 @@ index 00000000..1dbca79c
 +        String q = query == null ? "" : query.trim();
 +        if (NdlbDeepLink.PAGE_DJSETS.equals(which)) {
 +            mixQuery = q;
-+            openPage("djsets");
++            openPage(NdlbViews.DJ_SETS);
 +            if (!q.isEmpty()) djSetSearch(q);
 +        } else if (NdlbDeepLink.PAGE_GIGS.equals(which)) {
 +            gigsQuery = q;
-+            openPage("gigs");
++            openPage(NdlbViews.GIGS);
 +        }
 +    }
 +
@@ -2075,8 +2198,8 @@ index 00000000..1dbca79c
 +
 +    /* ---------- page chrome + Gigs page state (the gigs service has its own base URL) ---------- */
 +
-+    /** Which screen of the Discover tab is showing: discover / toplists / djsets / gigs. */
-+    private String page = "discover";
++    /** Which screen of the Discover tab is showing: one of the ids in {@link NdlbViews#ALL}. */
++    private String page = NdlbViews.landingId();
 +    /**
 +     * A drill-down page (an artist page or an album page) is open inside the Discover tab. System
 +     * Back must then return to the landing instead of popping the nav stack into whatever tab was
@@ -2182,7 +2305,7 @@ index 00000000..1dbca79c
 +        destroyed = false;   // the fragment can come back after onDestroyView (back stack)
 +        previewer = new NdlbPreviewer(ctx);
 +        if (savedInstanceState != null) {
-+            page = savedInstanceState.getString("ndlb_page", "discover");
++            page = savedInstanceState.getString("ndlb_page", NdlbViews.landingId());
 +            gigsWhen = savedInstanceState.getString("ndlb_gigs_when", "3m");
 +            gigsWhere = savedInstanceState.getString("ndlb_gigs_where", "travel");
 +            gigsSort = savedInstanceState.getString("ndlb_gigs_sort", "date");
@@ -2262,15 +2385,14 @@ index 00000000..1dbca79c
 +        content = new LinearLayout(ctx);
 +        content.setOrientation(LinearLayout.VERTICAL);
 +        root.addView(content);
-+        if ("gigs".equals(page)) {
-+            renderGigs();
-+        } else if ("djsets".equals(page)) {
-+            renderDjSets();
-+        } else if ("toplists".equals(page)) {
-+            renderTopLists();
-+        } else {
-+            loadFrontPage();
++        // The page comes from the view registry (NdlbViews): `page` is restored from the saved
++        // state or is the landing, and the view's own render hook draws it.
++        NdlbView startView = NdlbViews.byId(page);
++        if (startView == null) {
++            page = NdlbViews.landingId();
++            startView = NdlbViews.byId(page);
 +        }
++        startView.open(this);
 +        return scroll;
 +    }
 +
@@ -2283,17 +2405,25 @@ index 00000000..1dbca79c
 +        HorizontalScrollView hs = new HorizontalScrollView(ctx);
 +        LinearLayout row = new LinearLayout(ctx);
 +        row.setOrientation(LinearLayout.HORIZONTAL);
-+        String[] keys = {"discover", "toplists", "djsets", "gigs"};
-+        String[] labels = {
-+                getString(R.string.ndlb_tab_discover),
-+                getString(R.string.ndlb_tab_toplists),
-+                getString(R.string.ndlb_tab_djsets),
-+                getString(R.string.ndlb_tab_gigs),
-+        };
-+        for (int i = 0; i < keys.length; i++) {
-+            final String key = keys[i];
++        fillTabBar(row);
++        hs.addView(row);
++        tabBar = row;
++        styleTabs();
++        return hs;
++    }
++
++    /**
++     * The tabs that exist right now, in registry order (NdlbViews.ALL). A view whose gate is
++     * shut is not drawn — Gigs & Festivals is a bridge module surface (plan 1A M3), so the tab is
++     * built only while `GET <bridge>/modules` says `modules.gigs` is configured and available
++     * (the process-wide answer NdlbModules keeps) and no `/gigs/` request fires while it is shut.
++     */
++    private void fillTabBar(LinearLayout row) {
++        row.removeAllViews();
++        for (NdlbView view : NdlbViews.visible()) {
++            final String key = view.getId();
 +            TextView t = new TextView(ctx);
-+            t.setText(labels[i]);
++            t.setText(getString(view.getLabelRes()));
 +            t.setTextSize(15f);
 +            t.setPadding(dp(12), dp(8), dp(12), dp(8));
 +            t.setTag(key);
@@ -2303,10 +2433,13 @@ index 00000000..1dbca79c
 +            });
 +            row.addView(t);
 +        }
-+        hs.addView(row);
-+        tabBar = row;
++    }
++
++    /** The module answer landed: re-read the gate and redraw the strip in place. */
++    private void refreshTabBar() {
++        if (tabBar == null || destroyed) return;
++        fillTabBar(tabBar);
 +        styleTabs();
-+        return hs;
 +    }
 +
 +    private void styleTabs() {
@@ -2366,23 +2499,28 @@ index 00000000..1dbca79c
 +                // Back inside the gigs tab walks back one level (detail -> gigs list) instead of
 +                // jumping to the Discover landing page (owner, 2026-12-21: "if I click back from
 +                // that opened view it reverts back to discover tab and not on the gig view").
-+                if ("gigs".equals(page) && gigDetailOpen) {
++                if (NdlbViews.GIGS.equals(page) && gigDetailOpen) {
 +                    closeGigDetail();
 +                    return;
 +                }
 +                // An opened artist or album page inside the Discover tab: Back returns to the
 +                // landing page, not out of the tab.
-+                if ("discover".equals(page) && discoverDeep) {
++                if (NdlbViews.isLanding(page) && discoverDeep) {
 +                    backToLanding();
 +                    return;
 +                }
-+                openPage("discover");
++                openPage(NdlbViews.landingId());
 +            }
 +        };
 +        requireActivity().getOnBackPressedDispatcher().addCallback(getViewLifecycleOwner(), backCb);
 +        NdlbFetches.setNotice(fetchNotice);
 +        NdlbDeepLink.attach(deepLinkSink);
 +        refreshChrome();
++        // Entry refresh of the module gate (plan 1A M3): the tab strip was built from the cached
++        // answer; when this read lands or changes it, the Gigs & Festivals tab follows it.
++        NdlbModules.refresh(ctx, () -> {
++            if (!destroyed && isAdded()) refreshTabBar();
++        });
 +    }
 +
 +    @Override
@@ -2584,7 +2722,7 @@ index 00000000..1dbca79c
 +                    NdlbApi.INSTANCE.similarSongs(ctx, seedId, SIMILAR_ROWS, false);
 +            NdlbLandingCache.putSimilar(seedId, out);
 +            onPage(gen, () -> {
-+                if (destroyed || !"discover".equals(page)) return;
++                if (destroyed || !NdlbViews.isLanding(page)) return;
 +                renderSimilarRail(out, NdlbNowPlaying.artistName(ctx));
 +            });
 +        });
@@ -2615,7 +2753,7 @@ index 00000000..1dbca79c
 +                    NdlbApi.INSTANCE.similarSongs(ctx, seedId, SIMILAR_ROWS, true);
 +            NdlbLandingCache.putSimilar(seedId, out);
 +            onPage(gen, () -> {
-+                if (destroyed || !"discover".equals(page)) return;
++                if (destroyed || !NdlbViews.isLanding(page)) return;
 +                renderSimilarRail(out, name);
 +            });
 +        });
@@ -2775,8 +2913,10 @@ index 00000000..1dbca79c
 +                    final NdlbOutcome<NdlbDjSets> setsOut = NdlbApi.INSTANCE.djSets(ctx, 12);
 +                    final NdlbOutcome<NdlbLatest> latestOut = NdlbApi.INSTANCE.latest(ctx, 18);
 +                    // Gigs & Festivals rail (owner, 2026-12-21): the next events near the location
-+                    // picked in Settings → Gigs locations (blank = the gigs service's home).
-+                    final NdlbOutcome<NdlbGigsResponse> gigsOut = NdlbSettings.INSTANCE.gigsUrl(ctx) != null
++                    // picked in Settings → Gigs locations (blank = the gigs service's home). The rail
++                    // is a gigs-module surface: the module gate is refreshed (worker form) and no
++                    // gigs read is made while the bridge says the module is not ready.
++                    final NdlbOutcome<NdlbGigsResponse> gigsOut = NdlbModules.ensureGigsReady(ctx)
 +                            ? NdlbApi.INSTANCE.gigsEvents(ctx, isoDay(0), isoDay(120), "date",
 +                            null, null, null, false, 6, 0, NdlbSettings.INSTANCE.gigsLoc(ctx))
 +                            : null;
@@ -2830,7 +2970,7 @@ index 00000000..1dbca79c
 +            LinearLayout sh = row(getString(R.string.ndlb_gigs_rail_title), "",
 +                    getString(R.string.ndlb_see_all));
 +            TextView sa = actionOf(sh);
-+            if (sa != null) sa.setOnClickListener(v -> openPage("gigs"));
++            if (sa != null) sa.setOnClickListener(v -> openPage(NdlbViews.GIGS));
 +            content.addView(sh);
 +            List<NdlbGigEvent> evs = gigs == null ? null : gigs.getEvents();
 +            if (evs == null || evs.isEmpty()) {
@@ -2854,7 +2994,7 @@ index 00000000..1dbca79c
 +            LinearLayout sh = row(getString(R.string.ndlb_djsets_title), "",
 +                    getString(R.string.ndlb_see_all));
 +            TextView sa = actionOf(sh);
-+            if (sa != null) sa.setOnClickListener(v -> openPage("djsets"));
++            if (sa != null) sa.setOnClickListener(v -> openPage(NdlbViews.DJ_SETS));
 +            content.addView(sh);
 +            int shown = 0;
 +            for (NdlbDjSet d : sets.getItems()) {
@@ -4337,7 +4477,7 @@ index 00000000..1dbca79c
 +    private void renderDjSets() {
 +        stopPreview();
 +        clear();
-+        page = "djsets";
++        page = NdlbViews.DJ_SETS;
 +        refreshChrome();
 +        content.addView(row(getString(R.string.ndlb_djsets_title), "", null));
 +        // Source chips: the bridge's mix engines (GET /mix-engines) + the mixed bag.
@@ -4358,7 +4498,7 @@ index 00000000..1dbca79c
 +                    mixEngineIds = e.getEngines().toArray(new String[0]);
 +                    android.util.Log.i(TAG, "mix engines: " + mixEngineIds.length + " from /mix-engines");
 +                    onPage(engGen, () -> {
-+                        if (!destroyed && "djsets".equals(page)) renderDjSets();
++                        if (!destroyed && NdlbViews.DJ_SETS.equals(page)) renderDjSets();
 +                    });
 +                } else {
 +                    // no retry loop this run: the fallback list mirrors the contract
@@ -4679,7 +4819,7 @@ index 00000000..1dbca79c
 +        mixQuery = q;   // the box remembers it; a track-menu deep link prefills from here
 +        stopPreview();
 +        clear();
-+        page = "djsets";
++        page = NdlbViews.DJ_SETS;
 +        refreshChrome();
 +        header(q);
 +        TextView searching = new TextView(ctx);
@@ -4741,9 +4881,23 @@ index 00000000..1dbca79c
 +
 +    /* ---------- Gigs & Festivals (gigs service) ---------- */
 +
-+    /** Switch the Discover tab between its pages (discover / toplists / djsets / gigs) and redraw. */
++    /**
++     * Switch the Discover tab between the views in [NdlbViews] and redraw.
++     *
++     * A view whose gate is shut is not opened: the bridge's module map is asked once more and the
++     * page opens when the bridge says the module is back (gigs, plan 1A M3 — a deep link or a
++     * stale tap must not open a page that can only fail).
++     */
 +    private void openPage(final String which) {
-+        page = which;
++        final NdlbView view = NdlbViews.byId(which);
++        if (view == null) return;
++        if (!view.ready()) {
++            NdlbModules.refresh(ctx, () -> {
++                if (!destroyed && isAdded() && view.ready()) openPage(which);
++            });
++            return;
++        }
++        page = view.getId();
 +        discoverDeep = false;   // every top-level page (and the landing) leaves a drill-down
 +        // A top-level page has no parent artist and no open event: `lastArtist` stayed set after
 +        // ANY artist visit, so an album opened later from the landing sent Back to that stale
@@ -4752,41 +4906,56 @@ index 00000000..1dbca79c
 +        lastArtist = null;
 +        gigDetailOpen = false;
 +        refreshChrome();
-+        if ("gigs".equals(which)) {
-+            gigsEvents.clear();
-+            gigsTotal = 0;
-+            gigsLoaded = false;
-+            // The month cache is keyed by month alone, so it belongs to the query and the saved
-+            // location that built it: a deep link (gigsQuery) or a location changed in Settings
-+            // would otherwise be answered from the previous filter's months.
-+            gigsCalendar.clear();
-+            gigsMonthFail.clear();
-+            gigDayPick = null;
-+            gigsScrollTarget = 0;   // a fresh entry into the page lands at the top
-+            renderGigs();
-+        } else if ("djsets".equals(which)) {
-+            renderDjSets();
-+        } else if ("toplists".equals(which)) {
-+            renderTopLists();
-+        } else {
-+            stopPreview();
-+            clear();
-+            loadFrontPage();
-+        }
++        view.open(this);
 +    }
 +
-+    /** The search field belongs to the Discover landing page only; the tabs are always there. */
++    /* ---------- the view registry's render hooks (NdlbViews.ALL calls these) ---------- */
++
++    /** The landing page: the charts, the rails and the search row belong to it. */
++    void pageDiscover() {
++        clear();   // also stops a preview still preparing/playing (see clear())
++        loadFrontPage();
++    }
++
++    /** The Top Lists page (its group / chart state lives on the fragment). */
++    void pageTopLists() {
++        renderTopLists();
++    }
++
++    /** The DJ Sets page (its search box and source chips live on the fragment). */
++    void pageDjSets() {
++        renderDjSets();
++    }
++
++    /**
++     * A fresh entry into the Gigs page: the rows, the month cache, the picked day and the scroll
++     * go. The month cache is keyed by month alone, so it belongs to the query and the saved
++     * location that built it: a deep link (gigsQuery) or a location changed in Settings would
++     * otherwise be answered from the previous filter's months.
++     */
++    void pageGigs() {
++        gigsEvents.clear();
++        gigsTotal = 0;
++        gigsLoaded = false;
++        gigsCalendar.clear();
++        gigsMonthFail.clear();
++        gigDayPick = null;
++        gigsScrollTarget = 0;   // a fresh entry into the page lands at the top
++        renderGigs();
++    }
++
++    /** The search field belongs to the landing page only; the tabs are always there. */
 +    private void refreshChrome() {
-+        int vis = "discover".equals(page) ? View.VISIBLE : View.GONE;
++        int vis = NdlbViews.isLanding(page) ? View.VISIBLE : View.GONE;
 +        if (searchRowView != null) searchRowView.setVisibility(vis);
 +        styleTabs();
-+        if (backCb != null) backCb.setEnabled(!"discover".equals(page) || discoverDeep || gigDetailOpen);
++        if (backCb != null) backCb.setEnabled(!NdlbViews.isLanding(page) || discoverDeep || gigDetailOpen);
 +    }
 +
 +    /** Leave an opened artist or album page for the Discover landing. */
 +    private void backToLanding() {
 +        discoverDeep = false;
-+        openPage("discover");
++        openPage(NdlbViews.landingId());
 +    }
 +
 +    /* ---------- Top Lists page (every chart source the bridge carries) ---------- */
@@ -4828,13 +4997,13 @@ index 00000000..1dbca79c
 +            toplistsGroup = TL_GROUPS[g];
 +            toplistsChart = key;
 +        }
-+        openPage("toplists");
++        openPage(NdlbViews.TOP_LISTS);
 +    }
 +
 +    private void renderTopLists() {
 +        stopPreview();
 +        clear();
-+        page = "toplists";
++        page = NdlbViews.TOP_LISTS;
 +        refreshChrome();
 +        content.addView(chipRow(TL_GROUPS, TL_GROUP_LABELS, toplistsGroup, k -> {
 +            toplistsGroup = k;
@@ -4950,7 +5119,7 @@ index 00000000..1dbca79c
 +        // gigDayPick, gigsCalendar and the loaded rows survive it (and an opened event's
 +        // Back rebuilds this page, so resetting them here reverted the calendar to month one
 +        // on every Back — the owner's "impossible to look information up" bug).
-+        page = "gigs";
++        page = NdlbViews.GIGS;
 +        refreshChrome();
 +        // The tab strip above is the way back now; the page keeps its title only.
 +        content.addView(row(getString(R.string.ndlb_gigs_title), "", null));
@@ -4984,7 +5153,7 @@ index 00000000..1dbca79c
 +                gigsSearchRun = () -> {
 +                    // An opened event is not the list: the debounce must not reload behind the
 +                    // detail view (or it changed gigsQuery while the event was on screen).
-+                    if (destroyed || !"gigs".equals(page) || gigDetailOpen) return;
++                    if (destroyed || !NdlbViews.GIGS.equals(page) || gigDetailOpen) return;
 +                    if (!q.equals(gigsQuery)) gigsSearchChanged(q);
 +                };
 +                scrollView.postDelayed(gigsSearchRun, 450);
@@ -5040,7 +5209,7 @@ index 00000000..1dbca79c
 +                onPage(locGen, () -> {
 +                    if (destroyed || l == null) return;
 +                    gigsLocs = l;
-+                    if ("gigs".equals(page)) renderGigs();
++                    if (NdlbViews.GIGS.equals(page)) renderGigs();
 +                });
 +            });
 +        }
@@ -5393,7 +5562,7 @@ index 00000000..1dbca79c
 +                    gigsMonthFail.remove(m);
 +                    gigsCalendar.put(m, got);
 +                }
-+                if ("gigs".equals(page) && "calendar".equals(gigsMode) && m.equals(currentGigMonth())) {
++                if (NdlbViews.GIGS.equals(page) && "calendar".equals(gigsMode) && m.equals(currentGigMonth())) {
 +                    renderGigsCalendar();
 +                }
 +            });
@@ -5715,7 +5884,7 @@ index 00000000..1dbca79c
 +        gigsReturnScroll = scrollView == null ? 0 : scrollView.getScrollY();
 +        clear();
 +        gigDetailOpen = true;
-+        page = "gigs";
++        page = NdlbViews.GIGS;
 +        refreshChrome();
 +        final int gen = pageGen;
 +        content.addView(gigHead(nz(item.getTitle())));
@@ -7211,10 +7380,10 @@ index 00000000..c7113296
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbModels.kt b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbModels.kt
 new file mode 100644
-index 00000000..a05dc9f1
+index 00000000..0c9faa6a
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbModels.kt
-@@ -0,0 +1,671 @@
+@@ -0,0 +1,695 @@
 +package com.eddyizm.tempus.ndlb
 +
 +/**
@@ -7839,6 +8008,30 @@ index 00000000..a05dc9f1
 +    val tracks: List<NdlbRecentTrack>? = null,
 +)
 +
++/* ---------- bridge modules (GET /modules — module contract v1 §5) ---------- */
++
++/**
++ * One row of `GET <bridge>/modules` → `modules.<id>` (contract §5). Clients MUST ignore unknown
++ * keys, which Gson does by default; every field is optional for the same reason.
++ */
++data class NdlbModule(
++    val configured: Boolean? = null,
++    val available: Boolean? = null,
++    val contract: Int? = null,
++    val prefix: String? = null,
++    val capabilities: List<String>? = null,
++    val last_probe_ms: Int? = null,
++    val probe_age_s: Int? = null,
++    /** Present only when the health probe failed: `timeout` | `refused` | `http_<status>`. */
++    val detail: String? = null,
++)
++
++/** `GET <bridge>/modules` — the bridge's module map/envelope. A missing module id is normal (§5). */
++data class NdlbModuleMap(
++    val api_version: Int? = null,
++    val modules: Map<String, NdlbModule>? = null,
++)
++
 +/* ---------- gigs locations + weekly-show follow (gigs service / bridge) ---------- */
 +
 +/** One saved search location of `GET /gigs/locations`. */
@@ -7886,6 +8079,183 @@ index 00000000..a05dc9f1
 +    val error: String? = null,
 +    val shows: List<NdlbFollowShow>? = null,
 +)
+diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbModules.kt b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbModules.kt
+new file mode 100644
+index 00000000..d270509b
+--- /dev/null
++++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbModules.kt
+@@ -0,0 +1,171 @@
++package com.eddyizm.tempus.ndlb
++
++import android.content.Context
++import android.os.Handler
++import android.os.Looper
++import android.util.Log
++import java.util.concurrent.ExecutorService
++import java.util.concurrent.Executors
++import java.util.concurrent.ThreadFactory
++
++/**
++ * The bridge's module map — `GET <bridge>/modules` (module contract v1 §5) — and the one gate every
++ * surface that reads a bridge module passes.
++ *
++ * The bridge is the only address the app knows (contract §1). The gigs service is a bridge module
++ * (`modules.gigs`, prefix `/gigs/`), so a surface that reads it — the Gigs & Festivals tab, the
++ * landing's gigs rail, the track menu's Gigs row — is shown only while `GET /modules` says the
++ * module is `configured && available`, and `NdlbApi` lets no `/gigs/` request leave the app before
++ * that (see `NdlbApi.gigsGate`).
++ *
++ * One answer per process, kept [TTL_MS] (the bridge's own health-probe cache is 30 s, so asking
++ * more often learns nothing): [refresh] on a screen's entry, [ensureGigsReady] from a worker.
++ * A failed refresh keeps the last good answer — a bridge restart must not blank the tab bar; the
++ * page itself then says "bridge not answering" — and only the very first read may store a failure,
++ * so the reason is on the screen instead of an empty tab.
++ */
++object NdlbModules {
++    private const val TAG = "NdlbModules"
++    const val GIGS = "gigs"
++    const val TTL_MS = 30_000L
++
++    // Lazy: the pure gate functions below (ready / notReadyText / stateText) are unit-tested on
++    // the JVM, where there is no Looper; these are only touched by a real fetch.
++    private val MAIN: Handler by lazy { Handler(Looper.getMainLooper()) }
++    private val WORKER: ExecutorService by lazy {
++        Executors.newSingleThreadExecutor(
++            object : ThreadFactory {
++                override fun newThread(r: Runnable): Thread = Thread(r, "ndlb-modules").apply { isDaemon = true }
++            }
++        )
++    }
++
++    /** Guarded by `this`. */
++    private var cached: NdlbOutcome<NdlbModuleMap>? = null
++    private var fetchedAt = 0L
++    private var inFlight = false
++    private val waiting = ArrayList<Runnable>()
++
++    /** The answer the gate reads right now: null before the bridge has answered once. */
++    @JvmStatic
++    fun peek(): NdlbOutcome<NdlbModuleMap>? = synchronized(this) { cached }
++
++    /** Contract §5: a module is ready when its row says `configured && available`. Nothing else is. */
++    @JvmStatic
++    @JvmOverloads
++    fun ready(outcome: NdlbOutcome<NdlbModuleMap>?, id: String = GIGS): Boolean {
++        val row = (outcome as? NdlbOutcome.Ok)?.value?.modules?.get(id) ?: return false
++        return row.configured == true && row.available == true
++    }
++
++    /** The gigs gate, read from the cached answer (false until the bridge answered once). */
++    @JvmStatic
++    fun gigsReady(): Boolean = ready(peek())
++
++    /** Why the gigs gate is shut, as the line after "Gigs unavailable:" on the gigs page. */
++    @JvmStatic
++    fun gigsNotReadyText(): String = notReadyText(peek())
++
++    /** Pure form of [gigsNotReadyText] over one answer (unit-tested on the JVM). */
++    @JvmStatic
++    fun notReadyText(outcome: NdlbOutcome<NdlbModuleMap>?): String {
++        val out = outcome ?: return "gigs module not known yet (the bridge was not asked)"
++        if (out !is NdlbOutcome.Ok) return "module state unavailable: " + NdlbUi.describe(out)
++        val row = out.value.modules?.get(GIGS) ?: return "the bridge serves no gigs module"
++        return when {
++            row.configured != true -> "gigs module not configured on the bridge"
++            row.available != true -> "gigs module not available on the bridge" + detailSuffix(row)
++            else -> "gigs module not ready on the bridge"
++        }
++    }
++
++    /** The gigs module's state for the settings note (never a URL, a probe number or a secret). */
++    @JvmStatic
++    fun gigsStateText(): String = stateText(peek())
++
++    /** Pure form of [gigsStateText] over one answer (unit-tested on the JVM). */
++    @JvmStatic
++    fun stateText(outcome: NdlbOutcome<NdlbModuleMap>?): String {
++        val out = outcome ?: return "not asked yet"
++        if (out !is NdlbOutcome.Ok) return "unknown (" + NdlbUi.describe(out) + ")"
++        val row = out.value.modules?.get(GIGS) ?: return "not served by the bridge"
++        return when {
++            row.configured != true -> "not configured on the bridge"
++            row.available != true -> "configured, not available" + detailSuffix(row)
++            else -> "configured and available on the bridge"
++        }
++    }
++
++    private fun detailSuffix(row: NdlbModule): String =
++        if (row.detail.isNullOrBlank()) "" else " (" + row.detail + ")"
++
++    /**
++     * Ask the bridge when the answer is missing or older than [TTL_MS]; callers that arrive while
++     * a read is running share its answer. `onAnswer` runs on the main thread after the answer that
++     * is current has been stored — also when nothing had to be fetched; it re-reads [gigsReady] /
++     * [gigsStateText] itself. A plain Runnable so Java callers pass an ordinary lambda.
++     */
++    @JvmStatic
++    @JvmOverloads
++    fun refresh(context: Context, onAnswer: Runnable? = null) {
++        val app = context.applicationContext
++        val fetchNow: Boolean
++        synchronized(this) {
++            if (onAnswer != null) waiting.add(onAnswer)
++            if (inFlight) return
++            fetchNow = cached !is NdlbOutcome.Ok || System.currentTimeMillis() - fetchedAt >= TTL_MS
++            if (fetchNow) inFlight = true
++        }
++        if (!fetchNow) {
++            deliver()
++            return
++        }
++        WORKER.execute {
++            accept(NdlbApi.modules(app))
++            deliver()
++        }
++    }
++
++    /**
++     * Worker-thread form (the prefetch warm, the landing's rail task): refresh when stale,
++     * blocking until the answer is in, then say whether the gigs module is ready.
++     */
++    @JvmStatic
++    fun ensureGigsReady(context: Context): Boolean {
++        val app = context.applicationContext
++        val stale = synchronized(this) {
++            cached !is NdlbOutcome.Ok || System.currentTimeMillis() - fetchedAt >= TTL_MS
++        }
++        if (stale) accept(NdlbApi.modules(app))
++        return gigsReady()
++    }
++
++    /** Store one answer by the rule in the class doc; `fetchedAt` always moves (the TTL is honest). */
++    private fun accept(out: NdlbOutcome<NdlbModuleMap>) {
++        synchronized(this) {
++            fetchedAt = System.currentTimeMillis()
++            if (out is NdlbOutcome.Ok) cached = out
++            else if (cached == null) cached = out
++            inFlight = false
++        }
++        Log.i(TAG, "modules answer: " + describe(out))
++    }
++
++    /** Hand the current answer to every waiting callback on the main thread. */
++    private fun deliver() {
++        val callbacks: List<Runnable>
++        synchronized(this) {
++            callbacks = ArrayList(waiting)
++            waiting.clear()
++        }
++        MAIN.post { callbacks.forEach { it.run() } }
++    }
++
++    private fun describe(out: NdlbOutcome<NdlbModuleMap>): String {
++        if (out !is NdlbOutcome.Ok) return "failed: " + NdlbUi.describe(out)
++        val row = out.value.modules?.get(GIGS)
++            ?: return "ok, api_version=" + out.value.api_version + ", no gigs module"
++        return "ok, api_version=" + out.value.api_version + ", gigs configured=" + row.configured +
++            " available=" + row.available + " contract=" + row.contract
++    }
++}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbNowPlaying.java b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbNowPlaying.java
 new file mode 100644
 index 00000000..05d7b489
@@ -8341,10 +8711,10 @@ index 00000000..87151696
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbPrefetch.java b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbPrefetch.java
 new file mode 100644
-index 00000000..18ab3b4d
+index 00000000..b3803100
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbPrefetch.java
-@@ -0,0 +1,227 @@
+@@ -0,0 +1,234 @@
 +package com.eddyizm.tempus.ndlb;
 +
 +import android.content.Context;
@@ -8448,6 +8818,11 @@ index 00000000..18ab3b4d
 +    public static void onAppStart(final Context ctx) {
 +        if (ctx == null) return;
 +        final Context app = ctx.getApplicationContext();
++        // Every process start: the gigs service is a bridge module now, so a gigs address left by
++        // an older build is dropped (never read), and the module gate is asked once so the Gigs
++        // tab is already decided when the owner first opens Discover.
++        NdlbSettings.INSTANCE.dropStaleGigsUrl(app);
++        NdlbModules.refresh(app);
 +        final String id = NdlbNowPlaying.artistId(app);
 +        final String name = NdlbNowPlaying.artistName(app);
 +        final String tr = NdlbNowPlaying.trackTitle(app);
@@ -8495,7 +8870,9 @@ index 00000000..18ab3b4d
 +            if (superseded(mine)) return;
 +            NdlbOutcome<NdlbLatest> latestOut = NdlbApi.INSTANCE.latest(app, 18);
 +            if (superseded(mine)) return;
-+            NdlbOutcome<NdlbGigsResponse> gigsOut = NdlbSettings.INSTANCE.gigsUrl(app) != null
++            // The gigs rail is a gigs-module surface: refresh the module gate (worker form) and
++            // make no gigs read while the bridge says the module is not ready.
++            NdlbOutcome<NdlbGigsResponse> gigsOut = NdlbModules.ensureGigsReady(app)
 +                    ? NdlbApi.INSTANCE.gigsEvents(app, isoDay(0), isoDay(120), "date",
 +                    null, null, null, false, 6, 0, NdlbSettings.INSTANCE.gigsLoc(app))
 +                    : null;
@@ -10159,10 +10536,10 @@ index 00000000..c937960d
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbSettings.kt b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbSettings.kt
 new file mode 100644
-index 00000000..d349d7d9
+index 00000000..7db1bed5
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbSettings.kt
-@@ -0,0 +1,109 @@
+@@ -0,0 +1,116 @@
 +package com.eddyizm.tempus.ndlb
 +
 +import android.content.Context
@@ -10182,6 +10559,11 @@ index 00000000..d349d7d9
 +object NdlbSettings {
 +    const val KEY_BASE_URL = "ndlb_base_url"
 +    const val KEY_TOKEN = "ndlb_token"
++    /**
++     * The gigs service address of builds before ndlb.76. The gigs service is a bridge module now
++     * (`GET <bridge>/modules` → `modules.gigs`, every call `<bridge>/gigs/...`), so this pref is
++     * never read as a URL; it is kept only so [dropStaleGigsUrl] can remove it from a device.
++     */
 +    const val KEY_GIGS_URL = "ndlb_gigs_url"
 +    const val KEY_GIGS_LOC = "ndlb_gigs_loc"
 +    const val KEY_GIGS_LOC_LABEL = "ndlb_gigs_loc_label"
@@ -10189,22 +10571,24 @@ index 00000000..d349d7d9
 +    const val KEY_MIX_BAG = "ndlb_mix_bag"
 +    const val KEY_MIX_PER_SOURCE = "ndlb_mix_persource"
 +
-+    /** The gigs service lives on its own port; the bridge has no /gigs route. */
-+    const val DEFAULT_GIGS_URL = ""
-+
 +    private fun prefs(context: Context) = PreferenceManager.getDefaultSharedPreferences(context)
 +
 +    /** Normalised base URL: trimmed, no trailing slash. Null when unset or blank. */
 +    fun baseUrl(context: Context): String? =
 +        prefs(context).getString(KEY_BASE_URL, null)?.trim().orEmpty().trimEnd('/').ifBlank { null }
 +
-+    /** The gigs service base: the pref when set, else null (the Gigs tab hides). */
-+    fun gigsUrl(context: Context): String? =
-+        prefs(context).getString(KEY_GIGS_URL, null)?.trim().orEmpty().trimEnd('/')
-+            .ifBlank { DEFAULT_GIGS_URL.ifBlank { null } }
++    /**
++     * The gigs base IS the bridge base (plan 1A M3): the bridge fronts the gigs service as a module
++     * (`GET <bridge>/modules` → `modules.gigs`), so every gigs call goes to `<bridge>/gigs/...`
++     * and the app knows no separate gigs address. Null only when the bridge itself is unset.
++     * A stale `ndlb_gigs_url` pref from an older build is IGNORED here — see [dropStaleGigsUrl].
++     */
++    fun gigsUrl(context: Context): String? = baseUrl(context)
 +
-+    fun setGigsUrl(context: Context, value: String?) {
-+        prefs(context).edit { putString(KEY_GIGS_URL, value?.trim().orEmpty()) }
++    /** Remove the pre-ndlb.76 gigs-URL pref; a no-op when the device never had one. */
++    fun dropStaleGigsUrl(context: Context) {
++        val p = prefs(context)
++        if (p.contains(KEY_GIGS_URL)) p.edit { remove(KEY_GIGS_URL) }
 +    }
 +
 +    /**
@@ -10321,10 +10705,10 @@ index 00000000..92a662b9
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbSettingsFragment.kt b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbSettingsFragment.kt
 new file mode 100644
-index 00000000..80875b40
+index 00000000..8a199372
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbSettingsFragment.kt
-@@ -0,0 +1,457 @@
+@@ -0,0 +1,459 @@
 +package com.eddyizm.tempus.ndlb
 +
 +import android.os.Bundle
@@ -10344,8 +10728,10 @@ index 00000000..80875b40
 + * The fork's settings page: everything the bridge client needs, in one place.
 + *
 + * Keys are the exact strings NdlbSettings reads from the DEFAULT SharedPreferences
-+ * (`ndlb_base_url`, `ndlb_token`, `ndlb_gigs_url`, `ndlb_mix_source`) so the screens that read them
-+ * need no extra code for the editing side. The two exceptions are deliberate:
++ * (`ndlb_base_url`, `ndlb_token`, `ndlb_mix_source`) so the screens that read them need no extra
++ * code for the editing side. The exceptions are deliberate:
++ *  - there is no gigs address to edit: the bridge serves `/gigs` and `/modules` (plan 1A M3), so
++ *    the Gigs category carries a note showing the module state `GET /modules` last answered;
 + *  - `ndlb_mix_persource` is stored as an INT (NdlbSettings.mixPerSource), so it is a plain
 + *    Preference + a single-choice dialog, not a ListPreference (which would write a String to the
 + *    same key and make getInt() throw);
@@ -10367,12 +10753,6 @@ index 00000000..80875b40
 +        }
 +        findPreference<EditTextPreference>(NdlbSettings.KEY_TOKEN)?.apply {
 +            setOnBindEditTextListener { it.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD }
-+            setOnPreferenceChangeListener { p, _ -> p.context?.let { main.post { bindSummaries() } }; true }
-+        }
-+        findPreference<EditTextPreference>(NdlbSettings.KEY_GIGS_URL)?.apply {
-+            setOnBindEditTextListener {
-+                it.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-+            }
 +            setOnPreferenceChangeListener { p, _ -> p.context?.let { main.post { bindSummaries() } }; true }
 +        }
 +        findPreference<ListPreference>(NdlbSettings.KEY_MIX_SOURCE)?.apply {
@@ -10741,6 +11121,11 @@ index 00000000..80875b40
 +    override fun onResume() {
 +        super.onResume()
 +        bindSummaries()
++        // Entry refresh of the module gate (plan 1A M3): the gigs note shows the state GET /modules
++        // answers now, and a gigs address left by an older build is dropped (never read as a URL).
++        val app = context?.applicationContext ?: return
++        NdlbSettings.dropStaleGigsUrl(app)
++        NdlbModules.refresh(app) { if (isAdded) bindSummaries() }
 +    }
 +
 +    /** Current values into the summaries. The token is never printed — only whether it is set. */
@@ -10752,8 +11137,9 @@ index 00000000..80875b40
 +        findPreference<EditTextPreference>(NdlbSettings.KEY_TOKEN)?.summary =
 +            if (NdlbSettings.token(app) != null) getString(R.string.ndlb_settings_token_set)
 +            else getString(R.string.ndlb_settings_not_set)
-+        findPreference<EditTextPreference>(NdlbSettings.KEY_GIGS_URL)?.summary =
-+            NdlbSettings.gigsUrl(app) ?: getString(R.string.ndlb_settings_gigs_unset)
++        findPreference<Preference>("ndlb_gigs_bridge_note")?.summary =
++            getString(R.string.ndlb_settings_gigs_bridge_summary) + "\n" +
++                getString(R.string.ndlb_settings_gigs_module_state, NdlbModules.gigsStateText())
 +        findPreference<ListPreference>(NdlbSettings.KEY_MIX_SOURCE)?.let { p ->
 +            // Read-only summary: do NOT write the default into the pref from a render (audit M3) —
 +            // an unset pref means "bridge default" and stays that way until the user picks one.
@@ -10953,6 +11339,110 @@ index 00000000..1e477920
 +        prefs.edit().remove(KEY).apply()
 +        return n
 +    }
++}
+diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbViews.kt b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbViews.kt
+new file mode 100644
+index 00000000..3f5a2722
+--- /dev/null
++++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbViews.kt
+@@ -0,0 +1,98 @@
++package com.eddyizm.tempus.ndlb
++
++import com.eddyizm.tempus.R
++
++/**
++ * The Discover tab's view registry — the one table that adds a page.
++ *
++ * A view is one row in [NdlbViews.ALL]: its id (the key `page` carries and `onSaveInstanceState`
++ * saves), its tab label, whether it is the landing page, the gate that says whether the page can
++ * be opened right now, and the fragment method that resets the page's own state and draws it.
++ *
++ * Adding a page = one `pageXxx()` method on [NdlbDiscoverFragment] (package-private, in this
++ * package) and one row here. The tab strip ([NdlbDiscoverFragment.fillTabBar]), the page
++ * dispatch in `openPage` and on view creation, the search row / Back chrome and the gate retry
++ * all read this table, so there is nothing else to edit: the strip shows the gate's answer, the
++ * page opens through [NdlbView.open], and a gated view whose gate is shut is refused (the module
++ * map is asked once more and the page opens when the bridge says the module is back).
++ */
++class NdlbView(
++    /** Stable key: the value `page` carries and `onSaveInstanceState` stores. */
++    val id: String,
++    /** The tab label. */
++    val labelRes: Int,
++    /** The landing page owns the search row and is the page Back falls back to. */
++    val landing: Boolean,
++    /** True while the page may be opened — a bridge-module gate lives here. */
++    private val gate: () -> Boolean,
++    /** Resets the page's own state and draws it (the fragment's own page method). */
++    private val render: (NdlbDiscoverFragment) -> Unit,
++) {
++    /** Java-side name for [gate] — the tab strip and `openPage` read it. */
++    fun ready(): Boolean = gate.invoke()
++
++    /** Draw the page in [fragment]. */
++    fun open(fragment: NdlbDiscoverFragment) = render.invoke(fragment)
++}
++
++object NdlbViews {
++    const val DISCOVER = "discover"
++    const val TOP_LISTS = "toplists"
++    const val DJ_SETS = "djsets"
++    const val GIGS = "gigs"
++
++    /** The table. Order = the tab strip's order; the first row is the landing page. */
++    @JvmField
++    val ALL: List<NdlbView> = listOf(
++        NdlbView(
++            id = DISCOVER,
++            labelRes = R.string.ndlb_tab_discover,
++            landing = true,
++            gate = { true },
++            render = { f -> f.pageDiscover() },
++        ),
++        NdlbView(
++            id = TOP_LISTS,
++            labelRes = R.string.ndlb_tab_toplists,
++            landing = false,
++            gate = { true },
++            render = { f -> f.pageTopLists() },
++        ),
++        NdlbView(
++            id = DJ_SETS,
++            labelRes = R.string.ndlb_tab_djsets,
++            landing = false,
++            gate = { true },
++            render = { f -> f.pageDjSets() },
++        ),
++        // Gigs & Festivals is a bridge module surface (plan 1A M3): the tab exists only while
++        // `GET <bridge>/modules` says `modules.gigs` is configured and available.
++        NdlbView(
++            id = GIGS,
++            labelRes = R.string.ndlb_tab_gigs,
++            landing = false,
++            gate = { NdlbModules.gigsReady() },
++            render = { f -> f.pageGigs() },
++        ),
++    )
++
++    /** The view with this id, or null when the id is unknown. */
++    @JvmStatic
++    fun byId(id: String?): NdlbView? = ALL.firstOrNull { it.id == id }
++
++    /** The views the tab strip shows right now: the table filtered by each gate. */
++    @JvmStatic
++    fun visible(): List<NdlbView> = ALL.filter { it.ready() }
++
++    /** All ids in strip order. */
++    @JvmStatic
++    fun ids(): List<String> = ALL.map { it.id }
++
++    /** The landing page's id: what `page` starts at and what Back returns to. */
++    @JvmStatic
++    fun landingId(): String = ALL.firstOrNull { it.landing }?.id ?: DISCOVER
++
++    /** True when `page` is the landing page (it owns the search row). */
++    @JvmStatic
++    fun isLanding(page: String?): Boolean = byId(page)?.landing == true
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/provider/AlbumArtContentProvider.java b/app/src/main/java/com/eddyizm/tempus/provider/AlbumArtContentProvider.java
 index f97d82ee..30479e24 100644
@@ -11351,21 +11841,22 @@ index 423e3a5c..9eb77882 100644
              String pinnedText = Formatter.formatShortFileSize(appContext, stats.getPinnedBytes());
              String glideText = Formatter.formatShortFileSize(appContext, glideBytes);
 diff --git a/app/src/main/java/com/eddyizm/tempus/ui/fragment/bottomsheetdialog/SongBottomSheetDialog.java b/app/src/main/java/com/eddyizm/tempus/ui/fragment/bottomsheetdialog/SongBottomSheetDialog.java
-index 47f97283..24386b04 100644
+index 47f97283..923b424c 100644
 --- a/app/src/main/java/com/eddyizm/tempus/ui/fragment/bottomsheetdialog/SongBottomSheetDialog.java
 +++ b/app/src/main/java/com/eddyizm/tempus/ui/fragment/bottomsheetdialog/SongBottomSheetDialog.java
-@@ -25,6 +25,10 @@ import androidx.navigation.fragment.NavHostFragment;
+@@ -25,6 +25,11 @@ import androidx.navigation.fragment.NavHostFragment;
  import com.eddyizm.tempus.R;
  import com.eddyizm.tempus.glide.CustomGlideRequest;
  import com.eddyizm.tempus.model.Download;
 +import com.eddyizm.tempus.ndlb.NdlbDeepLink;
++import com.eddyizm.tempus.ndlb.NdlbModules;
 +import com.eddyizm.tempus.ndlb.NdlbRemixDialog;
 +import com.eddyizm.tempus.ndlb.NdlbSettings;
 +import com.eddyizm.tempus.ndlb.NdlbText;
  import com.eddyizm.tempus.repository.PlaylistRepository;
  import com.eddyizm.tempus.service.MediaManager;
  import com.eddyizm.tempus.service.MediaService;
-@@ -358,6 +362,69 @@ public class SongBottomSheetDialog extends BottomSheetDialogFragment implements
+@@ -358,6 +363,74 @@ public class SongBottomSheetDialog extends BottomSheetDialogFragment implements
          }));
  
          share.setVisibility(Preferences.isSharingEnabled() ? View.VISIBLE : View.GONE);
@@ -11407,10 +11898,15 @@ index 47f97283..24386b04 100644
 +            djSets.setVisibility(View.VISIBLE);
 +            djSets.setOnClickListener(v -> openDiscover(NdlbDeepLink.PAGE_DJSETS, credit));
 +        }
-+        if (gigs != null && bridge && NdlbSettings.INSTANCE.gigsUrl(app) != null
-+                && !credit.isEmpty()) {
-+            gigs.setVisibility(View.VISIBLE);
-+            gigs.setOnClickListener(v -> openDiscover(NdlbDeepLink.PAGE_GIGS, credit));
++        if (gigs != null && bridge && !credit.isEmpty()) {
++            // The Gigs row is a bridge module surface (GET /modules → modules.gigs): shown only
++            // while the module is configured && available. The cached answer is instant; a cold
++            // one reveals the row when it lands (the sheet may be gone by then: harmless).
++            final View gigsRow = gigs;
++            gigsRow.setOnClickListener(v -> openDiscover(NdlbDeepLink.PAGE_GIGS, credit));
++            gigsRow.setVisibility(NdlbModules.gigsReady() ? View.VISIBLE : View.GONE);
++            NdlbModules.refresh(app, () -> gigsRow.setVisibility(
++                    NdlbModules.gigsReady() ? View.VISIBLE : View.GONE));
 +        }
 +    }
 +
@@ -11775,7 +12271,7 @@ index cdae4b22..ceef0abb 100644
  </resources>
 \ No newline at end of file
 diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
-index c1e20001..79d00850 100644
+index c1e20001..f13cb7c2 100644
 --- a/app/src/main/res/values/strings.xml
 +++ b/app/src/main/res/values/strings.xml
 @@ -1001,5 +1001,238 @@
@@ -11904,8 +12400,6 @@ index c1e20001..79d00850 100644
 +    <string name="ndlb_downloads_title">Fetched with the bridge (%1$d)</string>
 +    <string name="ndlb_downloads_none">Nothing fetched yet — tap Fetch on a Discover row and it lands here.</string>
 +    <string name="ndlb_pending">Still fetching in the background — tap to refresh</string>
-+    <string name="ndlb_gigs_url_title">Gigs service URL</string>
-+    <string name="ndlb_gigs_url_summary">e.g. http://your-gigs:8692 — the Gigs &amp; Festivals tab talks to this host, not the bridge. Leave empty to hide the tab.</string>
 +    <string name="ndlb_djsets_hint">Search DJ sets (name or artist)…</string>
 +    <string name="ndlb_djsets_shows">Weekly shows</string>
 +    <string name="ndlb_djsets_library">Library</string>
@@ -11935,7 +12429,9 @@ index c1e20001..79d00850 100644
 +    <string name="ndlb_settings_test_unhealthy">bridge answers but reports unhealthy</string>
 +    <string name="ndlb_settings_not_set">not set</string>
 +    <string name="ndlb_settings_token_set">set (hidden)</string>
-+    <string name="ndlb_settings_gigs_unset">not set — the Gigs tab is hidden</string>
++    <string name="ndlb_settings_gigs_bridge_title">Gigs go through the bridge</string>
++    <string name="ndlb_settings_gigs_bridge_summary">The bridge serves /gigs and /modules: the Gigs &amp; Festivals tab appears while its gigs module is configured and available. There is no separate gigs address.</string>
++    <string name="ndlb_settings_gigs_module_state">gigs module: %1$s</string>
 +    <string name="ndlb_settings_mix_source_title">Default DJ-set source</string>
 +    <string name="ndlb_settings_mix_source_summary">The source the DJ Sets page and the artist page search when you arrive</string>
 +    <string name="ndlb_settings_persource_title">Rows per engine (mixed bag)</string>
@@ -12037,10 +12533,10 @@ index 0393e1bb..0e18dbec 100644
  </PreferenceScreen>
 diff --git a/app/src/main/res/xml/ndlb_preferences.xml b/app/src/main/res/xml/ndlb_preferences.xml
 new file mode 100644
-index 00000000..4f61c633
+index 00000000..ee583e86
 --- /dev/null
 +++ b/app/src/main/res/xml/ndlb_preferences.xml
-@@ -0,0 +1,87 @@
+@@ -0,0 +1,89 @@
 +<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
 +    xmlns:app="http://schemas.android.com/apk/res-auto">
 +
@@ -12069,15 +12565,17 @@ index 00000000..4f61c633
 +    </PreferenceCategory>
 +
 +    <PreferenceCategory app:title="@string/ndlb_settings_gigs_category">
-+        <EditTextPreference
-+            app:key="ndlb_gigs_url"
-+            app:title="@string/ndlb_gigs_url_title"
-+            app:summary="@string/ndlb_gigs_url_summary"
-+            app:singleLineTitle="false"
-+            android:singleLine="true"
-+            app:defaultValue="" />
++        <!-- Gigs go through the bridge (plan 1A M3): it serves /gigs and /modules, so there is no
++             gigs address to edit here. The summary shows the module state GET /modules last answered. -->
++        <Preference
++            app:key="ndlb_gigs_bridge_note"
++            app:title="@string/ndlb_settings_gigs_bridge_title"
++            app:summary="@string/ndlb_settings_gigs_bridge_summary"
++            app:persistent="false"
++            app:selectable="false" />
 +
-+        <!-- Saved search locations live on the gigs service (/gigs/locations); this picks one. -->
++        <!-- Saved search locations live on the gigs service (/gigs/locations through the bridge);
++             this picks one. -->
 +        <Preference
 +            app:key="ndlb_gigs_locations"
 +            app:title="@string/ndlb_gigs_loc_title"
@@ -12668,6 +13166,99 @@ index 00000000..f69ab1d9
 +            NdlbApi.mixFetchBody("x1", "ASOT"))
 +    }
 +}
+diff --git a/app/src/test/java/com/eddyizm/tempus/ndlb/NdlbModulesTest.kt b/app/src/test/java/com/eddyizm/tempus/ndlb/NdlbModulesTest.kt
+new file mode 100644
+index 00000000..157d9468
+--- /dev/null
++++ b/app/src/test/java/com/eddyizm/tempus/ndlb/NdlbModulesTest.kt
+@@ -0,0 +1,87 @@
++package com.eddyizm.tempus.ndlb
++
++import com.google.gson.Gson
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++/**
++ * Plan 1A M3: the gigs service is reached through the bridge (`<bridge>/gigs/...`) and every gigs
++ * surface is gated on `GET <bridge>/modules` → `modules.gigs.configured && available`
++ * (module contract v1 §5). The URL shape and the gate rule are pure, so they are pinned here
++ * without a Context; the live bridge answered exactly the §5 envelope quoted below.
++ */
++class NdlbModulesTest {
++    private val gson = Gson()
++
++    /** The §5 envelope as the bridge answers it (2026-12-27). */
++    private val liveEnvelope = """{"api_version":1,"modules":{"gigs":{"configured":true,"available":true,
++        "contract":1,"prefix":"/gigs/","capabilities":["events:read","locations:write"],
++        "last_probe_ms":1,"probe_age_s":0}}}"""
++
++    private fun parse(json: String): NdlbOutcome<NdlbModuleMap> =
++        NdlbOutcome.Ok(gson.fromJson(json, NdlbModuleMap::class.java))
++
++    @Test
++    fun gigsEventsUrlIsBuiltOnTheBridgeBase() {
++        // the landing rail's call: base + /gigs/events, the optional facets only when set
++        assertEquals(
++            "http://bridge.test:8687/gigs/events?sort=date&limit=6&offset=0&from=2026-12-27&to=2027-04-27",
++            NdlbApi.gigsEventsUrl("http://bridge.test:8687/", "2026-12-27", "2027-04-27", "date",
++                null, null, null, false, 6, 0, null),
++        )
++        // the Gigs page's facets, in the order the page has always sent them (q before country)
++        assertEquals(
++            "https://bridge.test:8447/gigs/events?sort=distance&limit=150&offset=150&q=Helsinki&country=FI&radiusKm=25&loc=2&match=1",
++            NdlbApi.gigsEventsUrl("https://bridge.test:8447", null, null, "distance",
++                "Helsinki", "FI", 25, true, 150, 150, "2"),
++        )
++    }
++
++    @Test
++    fun moduleEnvelopeParsesAndTheGateNeedsConfiguredAndAvailable() {
++        val live = parse(liveEnvelope)
++        assertEquals(1, (live as NdlbOutcome.Ok).value.api_version)
++        assertTrue(NdlbModules.ready(live))
++        assertTrue(NdlbModules.ready(live, "gigs"))
++        // an id the bridge does not serve is simply absent (§5: tolerate a missing module id)
++        assertFalse(NdlbModules.ready(live, "tracklane"))
++
++        // configured but not available: the module exists, its health probe did not answer
++        assertFalse(NdlbModules.ready(parse(
++            """{"api_version":1,"modules":{"gigs":{"configured":true,"available":false,"detail":"refused"}}}""")))
++        // available but not configured cannot happen on the bridge, and the gate still says no
++        assertFalse(NdlbModules.ready(parse(
++            """{"api_version":1,"modules":{"gigs":{"configured":false,"available":true}}}""")))
++        // the unconfigured row (§5: configured false, available false, no probe)
++        assertFalse(NdlbModules.ready(parse(
++            """{"api_version":1,"modules":{"gigs":{"configured":false,"available":false}}}""")))
++        // an envelope with no modules at all, and no answer yet
++        assertFalse(NdlbModules.ready(parse("""{"api_version":1,"modules":{}}""")))
++        assertFalse(NdlbModules.ready(null))
++        // a failed read is never "ready"
++        assertFalse(NdlbModules.ready(NdlbOutcome.Failed("HTTP 502", 502)))
++        assertFalse(NdlbModules.ready(NdlbOutcome.local("bridge not configured")))
++    }
++
++    @Test
++    fun gateTextsSayWhyTheGateIsShutOrOpen() {
++        assertEquals("gigs module not known yet (the bridge was not asked)", NdlbModules.notReadyText(null))
++        assertEquals("module state unavailable: bridge not answering",
++            NdlbModules.notReadyText(NdlbOutcome.Failed("SocketTimeoutException")))
++        assertEquals("the bridge serves no gigs module",
++            NdlbModules.notReadyText(parse("""{"api_version":1,"modules":{}}""")))
++        assertEquals("gigs module not configured on the bridge",
++            NdlbModules.notReadyText(parse("""{"modules":{"gigs":{"configured":false,"available":false}}}""")))
++        assertEquals("gigs module not available on the bridge (refused)",
++            NdlbModules.notReadyText(parse("""{"modules":{"gigs":{"configured":true,"available":false,"detail":"refused"}}}""")))
++
++        assertEquals("not asked yet", NdlbModules.stateText(null))
++        assertEquals("not configured on the bridge",
++            NdlbModules.stateText(parse("""{"modules":{"gigs":{"configured":false,"available":false}}}""")))
++        assertEquals("configured, not available (timeout)",
++            NdlbModules.stateText(parse("""{"modules":{"gigs":{"configured":true,"available":false,"detail":"timeout"}}}""")))
++        assertEquals("configured and available on the bridge", NdlbModules.stateText(parse(liveEnvelope)))
++    }
++}
 diff --git a/app/src/test/java/com/eddyizm/tempus/ndlb/NdlbRecentRemixModelsTest.kt b/app/src/test/java/com/eddyizm/tempus/ndlb/NdlbRecentRemixModelsTest.kt
 new file mode 100644
 index 00000000..45d041d9
@@ -13002,5 +13593,72 @@ index 00000000..9e270101
 +        assertEquals("Tame Impala", NdlbText.firstArtist("Tame Impala"))
 +        assertEquals("", NdlbText.firstArtist("   "))
 +        assertEquals("", NdlbText.firstArtist(null))
++    }
++}
+diff --git a/app/src/test/java/com/eddyizm/tempus/ndlb/NdlbViewsTest.kt b/app/src/test/java/com/eddyizm/tempus/ndlb/NdlbViewsTest.kt
+new file mode 100644
+index 00000000..e6f30c8c
+--- /dev/null
++++ b/app/src/test/java/com/eddyizm/tempus/ndlb/NdlbViewsTest.kt
+@@ -0,0 +1,61 @@
++package com.eddyizm.tempus.ndlb
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertNotNull
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++/**
++ * The Discover tab's view registry (ndlb.77): one table that adds a page. The table is the only
++ * place a page's id, label, gate and render hook live, so the tab strip, the page dispatch and
++ * the Back / chrome rules all read the same row.
++ */
++class NdlbViewsTest {
++    @Test
++    fun tableIsWellFormedAndInStripOrder() {
++        assertEquals(listOf("discover", "toplists", "djsets", "gigs"), NdlbViews.ids())
++        assertEquals(NdlbViews.ALL.size, NdlbViews.ids().toSet().size)
++
++        // every row carries a real string resource and the labels do not collide
++        val labels = NdlbViews.ALL.map { it.labelRes }
++        assertTrue(labels.all { it != 0 })
++        assertEquals(labels.size, labels.toSet().size)
++
++        // exactly one landing page, and it is the first row (the strip's first tab)
++        assertEquals(1, NdlbViews.ALL.count { it.landing })
++        assertTrue(NdlbViews.ALL.first().landing)
++        assertEquals(NdlbViews.ALL.first().id, NdlbViews.landingId())
++        assertTrue(NdlbViews.isLanding(NdlbViews.landingId()))
++        assertFalse(NdlbViews.isLanding("toplists"))
++        assertFalse(NdlbViews.isLanding(null))
++        assertFalse(NdlbViews.isLanding("no-such-view"))
++    }
++
++    @Test
++    fun theGigsTabIsTheOnlyGatedViewAndItNeedsTheBridgeModule() {
++        // the process-wide module answer is unknown on the JVM (no bridge asked), so the gigs gate
++        // is shut exactly like on a cold start before GET /modules lands
++        assertFalse(NdlbModules.gigsReady())
++        assertFalse(NdlbViews.byId("gigs")!!.ready())
++        assertEquals(listOf("discover", "toplists", "djsets"), NdlbViews.visible().map { it.id })
++
++        // the other three views are never gated
++        assertTrue(NdlbViews.byId("discover")!!.ready())
++        assertTrue(NdlbViews.byId("toplists")!!.ready())
++        assertTrue(NdlbViews.byId("djsets")!!.ready())
++    }
++
++    @Test
++    fun anUnknownIdIsNotAView() {
++        assertNull(NdlbViews.byId("nope"))
++        assertNull(NdlbViews.byId(null))
++        assertNull(NdlbViews.byId(""))
++        // the ids the deep link and the saved state use are the registry's own
++        assertNotNull(NdlbViews.byId(NdlbDeepLink.PAGE_DJSETS))
++        assertNotNull(NdlbViews.byId(NdlbDeepLink.PAGE_GIGS))
++        assertEquals(NdlbViews.DJ_SETS, NdlbDeepLink.PAGE_DJSETS)
++        assertEquals(NdlbViews.GIGS, NdlbDeepLink.PAGE_GIGS)
 +    }
 +}

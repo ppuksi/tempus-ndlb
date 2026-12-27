@@ -1,5 +1,25 @@
 # FORK-NOTES — tempus-ndlb
 
+## Discover tab views registry (ndlb.77)
+
+The Discover tab's pages are a table now: `app/src/main/java/com/eddyizm/tempus/ndlb/NdlbViews.kt`
+holds `NdlbView(id, labelRes, landing, gate, render)` and `NdlbViews.ALL` = Discover, Top Lists,
+DJ Sets, Gigs & Festivals. The fragment (`NdlbDiscoverFragment`) reads it and nothing else:
+
+- the tab strip (`fillTabBar`) is `NdlbViews.visible()` — the table filtered by each `gate()`, so
+  the gigs bridge-module gate (`NdlbModules.gigsReady()`) hides and shows the tab as before;
+- `openPage(id)` looks the view up (`byId`), refuses a shut gate (asking `/modules` once more and
+  re-opening when the bridge says yes), then calls `view.open(this)`; `onCreateView` restores
+  `page` and calls the same hook;
+- the render hooks are four package-private fragment methods `pageDiscover()` / `pageTopLists()` /
+  `pageDjSets()` / `pageGigs()` (the gigs one carries the state resets that used to sit in
+  `openPage`);
+- the search row and the Back callback read `NdlbViews.isLanding(page)`; `landingId()` is the
+  saved-state default and what Back returns to.
+
+Adding a page = one `pageXxx()` method + one row in `ALL`. `NdlbViewsTest.kt` pins the table
+(ids/order/labels, one landing, the gigs gate on the module answer, the deep-link ids).
+
 ## Gigs through the bridge (plan 1A M3, ndlb.76)
 
 The bridge is the only address the client knows. The gigs service is a bridge module
@@ -18,9 +38,9 @@ build is ignored and removed at the next process start.
 |---|---|
 | upstream | eddyizm/tempus, tag `v4.35.0` (upstream `main` HEAD at rebase time, 2026-12-23) |
 | branch | `ndlb` |
-| delta | 56 files, +12,229 lines, -171 against the tag at build `ndlb.75` (`ndlb-tempus.patch` = `git diff v4.35.0..<source commit>` of that build, about 13,010 lines, 56 file headers; the docs commit that carries the patch sits on top of it and is not in it; the patch file itself and `docs/screenshots/` are excluded) |
+| delta | 60 files, +12,863 lines, -171 against the tag at build `ndlb.77` (`ndlb-tempus.patch` = `git diff v4.35.0..<source commit>` of that build, 13,665 lines, 60 file headers; the docs commit that carries the patch sits on top of it and is not in it; the patch file itself and `docs/screenshots/` are excluded) |
 | licence | GPL-3.0, upstream's, unchanged |
-| new code | `app/src/main/java/com/eddyizm/tempus/ndlb/` — 20 files, about 9,970 lines |
+| new code | `app/src/main/java/com/eddyizm/tempus/ndlb/` — 22 files, about 10,400 lines |
 
 ## What the diff touches
 
@@ -35,9 +55,10 @@ and remembered across starts), `NdlbPrefetch.java` (the +5 s background warm-up 
 settles), `NdlbLandingCache.java` / `NdlbArtistCache.java` (the Discover landing's and the artist
 page's in-memory payloads), `NdlbDeepLink.java`, `NdlbImages.java`, and the Kotlin pieces
 `NdlbApi.kt` (bridge client), `NdlbModels.kt`, `NdlbSettings.kt`, `NdlbText.kt`,
-`NdlbSettingsActivity.kt` + `NdlbSettingsFragment.kt` (the fork's own settings page,
-`res/xml/ndlb_preferences.xml`). Unit tests for the models and text helpers are new files too
-(`Ndlb*Test.kt`, 49 tests, all green).
+`NdlbModules.kt` (the bridge module map and the gigs gate), `NdlbViews.kt` (the Discover tab's
+view registry), `NdlbSettingsActivity.kt` + `NdlbSettingsFragment.kt` (the fork's own settings
+page, `res/xml/ndlb_preferences.xml`). Unit tests for the models, the text helpers, the module
+gate and the view registry are new files too (`Ndlb*Test.kt`, 55 tests, all green).
 
 Upstream edits: the artist page (fragment + layout sector), the player controller (the Remixes
 badge, next to the devices button upstream added in v4.35.0) and the player bottom sheet (the

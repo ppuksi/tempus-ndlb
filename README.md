@@ -4,10 +4,10 @@ Fork of [eddyizm/tempus](https://github.com/eddyizm/tempus) (Android Subsonic/Op
 with the ndlb tabs added on top of the bridge: Discover, Top Lists, DJ Sets, Gigs & Festivals.
 
 - Upstream base: `v4.35.0`
-- Branch: `ndlb` — 56 files changed, +12,229/−171 against the tag at build `ndlb.75`;
+- Branch: `ndlb` — 60 files changed, +12,863/−171 against the tag at build `ndlb.77`;
   `ndlb-tempus.patch` is that build's source commit diffed — `git diff v4.35.0..<source commit>`
-  (the docs commit that carries the patch comes after it and is not in it; about 13,010 lines over
-  56 file headers; the patch file itself and `docs/screenshots/` excluded)
+  (the docs commit that carries the patch comes after it and is not in it; 13,665 lines over
+  60 file headers; the patch file itself and `docs/screenshots/` excluded)
 - Licence: GPL-3.0 (upstream's licence, kept)
 
 ## What this fork adds
@@ -37,14 +37,15 @@ short-lived in-memory cache and a background warm-up refreshes them five seconds
 track settles (a fast track change cancels it), so opening the tab or the playing artist's page
 takes no read at all.
 
-The new code is the package `com.eddyizm.tempus.ndlb` (twenty files, about 9,970 lines):
+The new code is the package `com.eddyizm.tempus.ndlb` (22 files, about 10,400 lines):
 `NdlbDiscoverFragment.java`, `NdlbSection.java`, `NdlbDownloads.java`, `NdlbPlay.java`,
 `NdlbRemixDialog.java`, `NdlbActions.java`, `NdlbPreviewer.java`, `NdlbFetches.java`,
 `NdlbNowPlaying.java`, `NdlbPrefetch.java`, `NdlbLandingCache.java`, `NdlbArtistCache.java`,
 `NdlbDeepLink.java`, `NdlbImages.java`, `NdlbApi.kt`, `NdlbModels.kt`, `NdlbSettings.kt`,
-`NdlbText.kt`, `NdlbSettingsActivity.kt`, `NdlbSettingsFragment.kt`.
+`NdlbText.kt`, `NdlbModules.kt`, `NdlbViews.kt`, `NdlbSettingsActivity.kt`,
+`NdlbSettingsFragment.kt`.
 Small upstream edits wire the fragment, the layout sector, the strings, the settings entry, the
-track menu and the settings activity. Five unit test files (49 tests) sit under
+track menu and the settings activity. Seven unit test files (55 tests) sit under
 `app/src/test/java/com/eddyizm/tempus/ndlb/`.
 
 ## Screenshots
@@ -108,8 +109,8 @@ prerelease builds).
 
 ## Versioning and changelog
 
-- `versionName` is the upstream base plus the fork suffix: **`4.35.0-ndlb.75`** = upstream v4.35.0,
-  fork build 75. `versionCode` matches upstream's; the APK is `com.eddyizm.tempus.debug`,
+- `versionName` is the upstream base plus the fork suffix: **`4.35.0-ndlb.77`** = upstream v4.35.0,
+  fork build 77. `versionCode` matches upstream's; the APK is `com.eddyizm.tempus.debug`,
   debug-signed, so it installs alongside an upstream install rather than over it.
 - Every public cut is a tag/release `ndlb.N` (e.g. `ndlb.75`) carrying its APK; the release notes
   name the APK, its sha256 and the test count.

@@ -4,6 +4,29 @@ Fork builds add the `-ndlb.N` suffix to the upstream `versionName` (`4.35.0-ndlb
 v4.35.0 + fork build 75). `versionCode` stays upstream's. This file lists the fork's own changes;
 upstream's `CHANGELOG.md` is left exactly as upstream ships it.
 
+## ndlb.77 — 2026-12-27
+
+`4.35.0-ndlb.77` · 55 ndlb unit tests · **the Discover tab's view registry** (`NdlbViews`): one table
+adds a page.
+
+- **`NdlbViews.kt`** — `NdlbView(id, labelRes, landing, gate, render)`, one row per tab in
+  `NdlbViews.ALL`: Discover, Top Lists, DJ Sets, Gigs & Festivals. `byId`, `visible()` (the table
+  filtered by each gate), `landingId()` and `isLanding()` are the only things the fragment reads.
+- **The fragment reads the table instead of four hard-coded strings.** The tab strip
+  (`fillTabBar`) is built from `NdlbViews.visible()`; the page dispatch in `openPage` and in
+  `onCreateView` is the view's own `open(fragment)` hook (four package-private `pageXxx()` hooks
+  on the fragment); the search row and the Back callback's enabled state come from
+  `NdlbViews.isLanding(page)`; the gate check and its `/modules` retry are the view's `gate()`.
+  A new tab is one `pageXxx()` method plus one row in `ALL` — the gate (the gigs bridge module,
+  `NdlbModules.gigsReady()`) keeps its old behaviour, including the re-ask on a refused open.
+- **`NdlbViewsTest.kt`** — the table's order/ids/labels, exactly one landing page, the gigs gate
+  reading the module answer (a cold process hides Gigs & Festivals), and the deep-link ids being
+  the registry's own (52 → 55 ndlb tests).
+- Verified on the emulator (`ndlb` AVD, `4.35.0-ndlb.77`): four tabs on the landing, Top Lists,
+  DJ Sets and Gigs & Festivals each render through the registry, system Back from Gigs returns to
+  the landing, the tab strip drops Gigs & Festivals when the bridge answers no module state (dead
+  base URL → three tabs, "Charts unavailable") and brings it back once the bridge answers again.
+
 ## ndlb.76 — 2026-12-27
 
 `4.35.0-ndlb.76` · 52 ndlb unit tests · **gigs go through the bridge** (plan 1A M3: the gigs service
