@@ -4,6 +4,29 @@ Fork builds add the `-ndlb.N` suffix to the upstream `versionName` (`4.35.0-ndlb
 v4.35.0 + fork build 75). `versionCode` stays upstream's. This file lists the fork's own changes;
 upstream's `CHANGELOG.md` is left exactly as upstream ships it.
 
+## ndlb.76 — 2026-12-27
+
+`4.35.0-ndlb.76` · 52 ndlb unit tests · **gigs go through the bridge** (plan 1A M3: the gigs service
+is a bridge module, `<bridge>/gigs/*`, gated on `GET <bridge>/modules`).
+
+- **Gigs base = bridge base.** The app no longer knows a separate gigs address: every gigs call is
+  `<bridge>/gigs/...` (events, event, locations, cities, ics), forwarded by the bridge's module
+  proxy. `NdlbSettings.gigsUrl()` returns the bridge base; a `ndlb_gigs_url` pref left on a device by
+  an older build is ignored (never used as a URL) and dropped on the next process start.
+- **Visibility from `/modules`.** The Gigs & Festivals tab, the landing's gigs rail and the track
+  menu's Gigs row exist only while `GET <bridge>/modules` answers `modules.gigs.configured &&
+  modules.gigs.available` (module contract v1 §5). One process-wide answer kept 30 s
+  (`NdlbModules`), refreshed on the Discover tab's entry, on the settings page and at app start; a
+  failed refresh keeps the last good answer. `NdlbApi` passes every `/gigs/` call through the same
+  gate, so while the module is not ready no `/gigs/` request leaves the app and the gigs page names
+  the reason instead ("gigs module not configured on the bridge — tap to retry").
+- **Token on the writes.** `POST /gigs/locations` and `DELETE /gigs/locations?id=` carry the same
+  `X-NDLB-Token` header as every other ndlb POST (the bridge's write gate); the GETs send none.
+- **Settings**: the "Gigs service URL" field is gone; the Gigs category carries a note that the
+  bridge serves `/gigs` and `/modules`, with the module state `/modules` last answered.
+- Unit tests: `NdlbModulesTest.kt` pins the `<bridge>/gigs/events` URL shape and the gate rule on
+  the §5 envelope (49 → 52).
+
 ## ndlb.75 — 2026-12-23
 
 `4.35.0-ndlb.75` · 49 ndlb unit tests + the full suite (494 tests, 61 classes, 0 failures) · **the

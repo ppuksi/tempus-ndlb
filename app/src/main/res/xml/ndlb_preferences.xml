@@ -26,15 +26,17 @@
     </PreferenceCategory>
 
     <PreferenceCategory app:title="@string/ndlb_settings_gigs_category">
-        <EditTextPreference
-            app:key="ndlb_gigs_url"
-            app:title="@string/ndlb_gigs_url_title"
-            app:summary="@string/ndlb_gigs_url_summary"
-            app:singleLineTitle="false"
-            android:singleLine="true"
-            app:defaultValue="" />
+        <!-- Gigs go through the bridge (plan 1A M3): it serves /gigs and /modules, so there is no
+             gigs address to edit here. The summary shows the module state GET /modules last answered. -->
+        <Preference
+            app:key="ndlb_gigs_bridge_note"
+            app:title="@string/ndlb_settings_gigs_bridge_title"
+            app:summary="@string/ndlb_settings_gigs_bridge_summary"
+            app:persistent="false"
+            app:selectable="false" />
 
-        <!-- Saved search locations live on the gigs service (/gigs/locations); this picks one. -->
+        <!-- Saved search locations live on the gigs service (/gigs/locations through the bridge);
+             this picks one. -->
         <Preference
             app:key="ndlb_gigs_locations"
             app:title="@string/ndlb_gigs_loc_title"

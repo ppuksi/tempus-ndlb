@@ -101,6 +101,11 @@ public final class NdlbPrefetch {
     public static void onAppStart(final Context ctx) {
         if (ctx == null) return;
         final Context app = ctx.getApplicationContext();
+        // Every process start: the gigs service is a bridge module now, so a gigs address left by
+        // an older build is dropped (never read), and the module gate is asked once so the Gigs
+        // tab is already decided when the owner first opens Discover.
+        NdlbSettings.INSTANCE.dropStaleGigsUrl(app);
+        NdlbModules.refresh(app);
         final String id = NdlbNowPlaying.artistId(app);
         final String name = NdlbNowPlaying.artistName(app);
         final String tr = NdlbNowPlaying.trackTitle(app);
@@ -148,7 +153,9 @@ public final class NdlbPrefetch {
             if (superseded(mine)) return;
             NdlbOutcome<NdlbLatest> latestOut = NdlbApi.INSTANCE.latest(app, 18);
             if (superseded(mine)) return;
-            NdlbOutcome<NdlbGigsResponse> gigsOut = NdlbSettings.INSTANCE.gigsUrl(app) != null
+            // The gigs rail is a gigs-module surface: refresh the module gate (worker form) and
+            // make no gigs read while the bridge says the module is not ready.
+            NdlbOutcome<NdlbGigsResponse> gigsOut = NdlbModules.ensureGigsReady(app)
                     ? NdlbApi.INSTANCE.gigsEvents(app, isoDay(0), isoDay(120), "date",
                     null, null, null, false, 6, 0, NdlbSettings.INSTANCE.gigsLoc(app))
                     : null;

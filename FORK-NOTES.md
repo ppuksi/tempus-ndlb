@@ -1,5 +1,17 @@
 # FORK-NOTES — tempus-ndlb
 
+## Gigs through the bridge (plan 1A M3, ndlb.76)
+
+The bridge is the only address the client knows. The gigs service is a bridge module
+(`GET <bridge>/modules` → `modules.gigs`, prefix `/gigs/`, module contract v1), so the app has no
+gigs address of its own: `NdlbSettings.gigsUrl()` is the bridge base, `NdlbApi` sends every gigs
+call to `<bridge>/gigs/...`, and the two writes (`POST`/`DELETE /gigs/locations`) carry
+`X-NDLB-Token` like the other ndlb POSTs. `NdlbModules.kt` keeps one process-wide `/modules`
+answer for 30 s and gates the Gigs & Festivals tab, the landing's gigs rail and the track menu's
+Gigs row on `configured && available`; `NdlbApi.gigsBase` applies the same gate to every
+`/gigs/` call, so a hidden module also means no request. A stale `ndlb_gigs_url` pref from an older
+build is ignored and removed at the next process start.
+
 ## Identity
 
 | | |

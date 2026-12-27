@@ -26,6 +26,7 @@ import com.eddyizm.tempus.R;
 import com.eddyizm.tempus.glide.CustomGlideRequest;
 import com.eddyizm.tempus.model.Download;
 import com.eddyizm.tempus.ndlb.NdlbDeepLink;
+import com.eddyizm.tempus.ndlb.NdlbModules;
 import com.eddyizm.tempus.ndlb.NdlbRemixDialog;
 import com.eddyizm.tempus.ndlb.NdlbSettings;
 import com.eddyizm.tempus.ndlb.NdlbText;
@@ -400,10 +401,15 @@ public class SongBottomSheetDialog extends BottomSheetDialogFragment implements 
             djSets.setVisibility(View.VISIBLE);
             djSets.setOnClickListener(v -> openDiscover(NdlbDeepLink.PAGE_DJSETS, credit));
         }
-        if (gigs != null && bridge && NdlbSettings.INSTANCE.gigsUrl(app) != null
-                && !credit.isEmpty()) {
-            gigs.setVisibility(View.VISIBLE);
-            gigs.setOnClickListener(v -> openDiscover(NdlbDeepLink.PAGE_GIGS, credit));
+        if (gigs != null && bridge && !credit.isEmpty()) {
+            // The Gigs row is a bridge module surface (GET /modules → modules.gigs): shown only
+            // while the module is configured && available. The cached answer is instant; a cold
+            // one reveals the row when it lands (the sheet may be gone by then: harmless).
+            final View gigsRow = gigs;
+            gigsRow.setOnClickListener(v -> openDiscover(NdlbDeepLink.PAGE_GIGS, credit));
+            gigsRow.setVisibility(NdlbModules.gigsReady() ? View.VISIBLE : View.GONE);
+            NdlbModules.refresh(app, () -> gigsRow.setVisibility(
+                    NdlbModules.gigsReady() ? View.VISIBLE : View.GONE));
         }
     }
 

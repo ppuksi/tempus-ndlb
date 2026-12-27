@@ -337,6 +337,22 @@ public final class NdlbDiscoverFragment extends Fragment {
         HorizontalScrollView hs = new HorizontalScrollView(ctx);
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
+        fillTabBar(row);
+        hs.addView(row);
+        tabBar = row;
+        styleTabs();
+        return hs;
+    }
+
+    /**
+     * The tabs that exist right now. Gigs & Festivals is a bridge module surface (plan 1A M3): the
+     * tab is built only while `GET <bridge>/modules` says `modules.gigs` is configured and available
+     * (the process-wide answer NdlbModules keeps), so when the module is not ready the entry is
+     * hidden and no `/gigs/` request fires.
+     */
+    private void fillTabBar(LinearLayout row) {
+        row.removeAllViews();
+        boolean gigs = NdlbModules.gigsReady();
         String[] keys = {"discover", "toplists", "djsets", "gigs"};
         String[] labels = {
                 getString(R.string.ndlb_tab_discover),
@@ -346,6 +362,7 @@ public final class NdlbDiscoverFragment extends Fragment {
         };
         for (int i = 0; i < keys.length; i++) {
             final String key = keys[i];
+            if ("gigs".equals(key) && !gigs) continue;
             TextView t = new TextView(ctx);
             t.setText(labels[i]);
             t.setTextSize(15f);
@@ -357,10 +374,13 @@ public final class NdlbDiscoverFragment extends Fragment {
             });
             row.addView(t);
         }
-        hs.addView(row);
-        tabBar = row;
+    }
+
+    /** The module answer landed: re-read the gate and redraw the strip in place. */
+    private void refreshTabBar() {
+        if (tabBar == null || destroyed) return;
+        fillTabBar(tabBar);
         styleTabs();
-        return hs;
     }
 
     private void styleTabs() {
@@ -437,6 +457,11 @@ public final class NdlbDiscoverFragment extends Fragment {
         NdlbFetches.setNotice(fetchNotice);
         NdlbDeepLink.attach(deepLinkSink);
         refreshChrome();
+        // Entry refresh of the module gate (plan 1A M3): the tab strip was built from the cached
+        // answer; when this read lands or changes it, the Gigs & Festivals tab follows it.
+        NdlbModules.refresh(ctx, () -> {
+            if (!destroyed && isAdded()) refreshTabBar();
+        });
     }
 
     @Override
@@ -829,8 +854,10 @@ public final class NdlbDiscoverFragment extends Fragment {
                     final NdlbOutcome<NdlbDjSets> setsOut = NdlbApi.INSTANCE.djSets(ctx, 12);
                     final NdlbOutcome<NdlbLatest> latestOut = NdlbApi.INSTANCE.latest(ctx, 18);
                     // Gigs & Festivals rail (owner, 2026-12-21): the next events near the location
-                    // picked in Settings → Gigs locations (blank = the gigs service's home).
-                    final NdlbOutcome<NdlbGigsResponse> gigsOut = NdlbSettings.INSTANCE.gigsUrl(ctx) != null
+                    // picked in Settings → Gigs locations (blank = the gigs service's home). The rail
+                    // is a gigs-module surface: the module gate is refreshed (worker form) and no
+                    // gigs read is made while the bridge says the module is not ready.
+                    final NdlbOutcome<NdlbGigsResponse> gigsOut = NdlbModules.ensureGigsReady(ctx)
                             ? NdlbApi.INSTANCE.gigsEvents(ctx, isoDay(0), isoDay(120), "date",
                             null, null, null, false, 6, 0, NdlbSettings.INSTANCE.gigsLoc(ctx))
                             : null;
@@ -2797,6 +2824,15 @@ public final class NdlbDiscoverFragment extends Fragment {
 
     /** Switch the Discover tab between its pages (discover / toplists / djsets / gigs) and redraw. */
     private void openPage(final String which) {
+        // Gigs & Festivals exists only while the bridge's gigs module is ready. A deep link or a
+        // stale tap while the gate is shut must not open a page that can only fail: ask the bridge
+        // once more and open when it says the module is back.
+        if ("gigs".equals(which) && !NdlbModules.gigsReady()) {
+            NdlbModules.refresh(ctx, () -> {
+                if (!destroyed && isAdded() && NdlbModules.gigsReady()) openPage("gigs");
+            });
+            return;
+        }
         page = which;
         discoverDeep = false;   // every top-level page (and the landing) leaves a drill-down
         // A top-level page has no parent artist and no open event: `lastArtist` stayed set after

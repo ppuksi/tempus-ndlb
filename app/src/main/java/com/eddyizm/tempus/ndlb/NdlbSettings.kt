@@ -17,6 +17,11 @@ import androidx.preference.PreferenceManager
 object NdlbSettings {
     const val KEY_BASE_URL = "ndlb_base_url"
     const val KEY_TOKEN = "ndlb_token"
+    /**
+     * The gigs service address of builds before ndlb.76. The gigs service is a bridge module now
+     * (`GET <bridge>/modules` → `modules.gigs`, every call `<bridge>/gigs/...`), so this pref is
+     * never read as a URL; it is kept only so [dropStaleGigsUrl] can remove it from a device.
+     */
     const val KEY_GIGS_URL = "ndlb_gigs_url"
     const val KEY_GIGS_LOC = "ndlb_gigs_loc"
     const val KEY_GIGS_LOC_LABEL = "ndlb_gigs_loc_label"
@@ -24,22 +29,24 @@ object NdlbSettings {
     const val KEY_MIX_BAG = "ndlb_mix_bag"
     const val KEY_MIX_PER_SOURCE = "ndlb_mix_persource"
 
-    /** The gigs service lives on its own port; the bridge has no /gigs route. */
-    const val DEFAULT_GIGS_URL = ""
-
     private fun prefs(context: Context) = PreferenceManager.getDefaultSharedPreferences(context)
 
     /** Normalised base URL: trimmed, no trailing slash. Null when unset or blank. */
     fun baseUrl(context: Context): String? =
         prefs(context).getString(KEY_BASE_URL, null)?.trim().orEmpty().trimEnd('/').ifBlank { null }
 
-    /** The gigs service base: the pref when set, else null (the Gigs tab hides). */
-    fun gigsUrl(context: Context): String? =
-        prefs(context).getString(KEY_GIGS_URL, null)?.trim().orEmpty().trimEnd('/')
-            .ifBlank { DEFAULT_GIGS_URL.ifBlank { null } }
+    /**
+     * The gigs base IS the bridge base (plan 1A M3): the bridge fronts the gigs service as a module
+     * (`GET <bridge>/modules` → `modules.gigs`), so every gigs call goes to `<bridge>/gigs/...`
+     * and the app knows no separate gigs address. Null only when the bridge itself is unset.
+     * A stale `ndlb_gigs_url` pref from an older build is IGNORED here — see [dropStaleGigsUrl].
+     */
+    fun gigsUrl(context: Context): String? = baseUrl(context)
 
-    fun setGigsUrl(context: Context, value: String?) {
-        prefs(context).edit { putString(KEY_GIGS_URL, value?.trim().orEmpty()) }
+    /** Remove the pre-ndlb.76 gigs-URL pref; a no-op when the device never had one. */
+    fun dropStaleGigsUrl(context: Context) {
+        val p = prefs(context)
+        if (p.contains(KEY_GIGS_URL)) p.edit { remove(KEY_GIGS_URL) }
     }
 
     /**

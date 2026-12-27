@@ -622,6 +622,30 @@ data class NdlbRecent(
     val tracks: List<NdlbRecentTrack>? = null,
 )
 
+/* ---------- bridge modules (GET /modules — module contract v1 §5) ---------- */
+
+/**
+ * One row of `GET <bridge>/modules` → `modules.<id>` (contract §5). Clients MUST ignore unknown
+ * keys, which Gson does by default; every field is optional for the same reason.
+ */
+data class NdlbModule(
+    val configured: Boolean? = null,
+    val available: Boolean? = null,
+    val contract: Int? = null,
+    val prefix: String? = null,
+    val capabilities: List<String>? = null,
+    val last_probe_ms: Int? = null,
+    val probe_age_s: Int? = null,
+    /** Present only when the health probe failed: `timeout` | `refused` | `http_<status>`. */
+    val detail: String? = null,
+)
+
+/** `GET <bridge>/modules` — the bridge's module map/envelope. A missing module id is normal (§5). */
+data class NdlbModuleMap(
+    val api_version: Int? = null,
+    val modules: Map<String, NdlbModule>? = null,
+)
+
 /* ---------- gigs locations + weekly-show follow (gigs service / bridge) ---------- */
 
 /** One saved search location of `GET /gigs/locations`. */

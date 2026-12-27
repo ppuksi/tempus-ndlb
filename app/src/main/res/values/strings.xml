@@ -1123,8 +1123,6 @@
     <string name="ndlb_downloads_title">Fetched with the bridge (%1$d)</string>
     <string name="ndlb_downloads_none">Nothing fetched yet — tap Fetch on a Discover row and it lands here.</string>
     <string name="ndlb_pending">Still fetching in the background — tap to refresh</string>
-    <string name="ndlb_gigs_url_title">Gigs service URL</string>
-    <string name="ndlb_gigs_url_summary">e.g. http://your-gigs:8692 — the Gigs &amp; Festivals tab talks to this host, not the bridge. Leave empty to hide the tab.</string>
     <string name="ndlb_djsets_hint">Search DJ sets (name or artist)…</string>
     <string name="ndlb_djsets_shows">Weekly shows</string>
     <string name="ndlb_djsets_library">Library</string>
@@ -1154,7 +1152,9 @@
     <string name="ndlb_settings_test_unhealthy">bridge answers but reports unhealthy</string>
     <string name="ndlb_settings_not_set">not set</string>
     <string name="ndlb_settings_token_set">set (hidden)</string>
-    <string name="ndlb_settings_gigs_unset">not set — the Gigs tab is hidden</string>
+    <string name="ndlb_settings_gigs_bridge_title">Gigs go through the bridge</string>
+    <string name="ndlb_settings_gigs_bridge_summary">The bridge serves /gigs and /modules: the Gigs &amp; Festivals tab appears while its gigs module is configured and available. There is no separate gigs address.</string>
+    <string name="ndlb_settings_gigs_module_state">gigs module: %1$s</string>
     <string name="ndlb_settings_mix_source_title">Default DJ-set source</string>
     <string name="ndlb_settings_mix_source_summary">The source the DJ Sets page and the artist page search when you arrive</string>
     <string name="ndlb_settings_persource_title">Rows per engine (mixed bag)</string>

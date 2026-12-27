@@ -17,8 +17,10 @@ import java.util.concurrent.Executors
  * The fork's settings page: everything the bridge client needs, in one place.
  *
  * Keys are the exact strings NdlbSettings reads from the DEFAULT SharedPreferences
- * (`ndlb_base_url`, `ndlb_token`, `ndlb_gigs_url`, `ndlb_mix_source`) so the screens that read them
- * need no extra code for the editing side. The two exceptions are deliberate:
+ * (`ndlb_base_url`, `ndlb_token`, `ndlb_mix_source`) so the screens that read them need no extra
+ * code for the editing side. The exceptions are deliberate:
+ *  - there is no gigs address to edit: the bridge serves `/gigs` and `/modules` (plan 1A M3), so
+ *    the Gigs category carries a note showing the module state `GET /modules` last answered;
  *  - `ndlb_mix_persource` is stored as an INT (NdlbSettings.mixPerSource), so it is a plain
  *    Preference + a single-choice dialog, not a ListPreference (which would write a String to the
  *    same key and make getInt() throw);
@@ -40,12 +42,6 @@ class NdlbSettingsFragment : PreferenceFragmentCompat() {
         }
         findPreference<EditTextPreference>(NdlbSettings.KEY_TOKEN)?.apply {
             setOnBindEditTextListener { it.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD }
-            setOnPreferenceChangeListener { p, _ -> p.context?.let { main.post { bindSummaries() } }; true }
-        }
-        findPreference<EditTextPreference>(NdlbSettings.KEY_GIGS_URL)?.apply {
-            setOnBindEditTextListener {
-                it.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            }
             setOnPreferenceChangeListener { p, _ -> p.context?.let { main.post { bindSummaries() } }; true }
         }
         findPreference<ListPreference>(NdlbSettings.KEY_MIX_SOURCE)?.apply {
@@ -414,6 +410,11 @@ class NdlbSettingsFragment : PreferenceFragmentCompat() {
     override fun onResume() {
         super.onResume()
         bindSummaries()
+        // Entry refresh of the module gate (plan 1A M3): the gigs note shows the state GET /modules
+        // answers now, and a gigs address left by an older build is dropped (never read as a URL).
+        val app = context?.applicationContext ?: return
+        NdlbSettings.dropStaleGigsUrl(app)
+        NdlbModules.refresh(app) { if (isAdded) bindSummaries() }
     }
 
     /** Current values into the summaries. The token is never printed — only whether it is set. */
@@ -425,8 +426,9 @@ class NdlbSettingsFragment : PreferenceFragmentCompat() {
         findPreference<EditTextPreference>(NdlbSettings.KEY_TOKEN)?.summary =
             if (NdlbSettings.token(app) != null) getString(R.string.ndlb_settings_token_set)
             else getString(R.string.ndlb_settings_not_set)
-        findPreference<EditTextPreference>(NdlbSettings.KEY_GIGS_URL)?.summary =
-            NdlbSettings.gigsUrl(app) ?: getString(R.string.ndlb_settings_gigs_unset)
+        findPreference<Preference>("ndlb_gigs_bridge_note")?.summary =
+            getString(R.string.ndlb_settings_gigs_bridge_summary) + "\n" +
+                getString(R.string.ndlb_settings_gigs_module_state, NdlbModules.gigsStateText())
         findPreference<ListPreference>(NdlbSettings.KEY_MIX_SOURCE)?.let { p ->
             // Read-only summary: do NOT write the default into the pref from a render (audit M3) —
             // an unset pref means "bridge default" and stays that way until the user picks one.

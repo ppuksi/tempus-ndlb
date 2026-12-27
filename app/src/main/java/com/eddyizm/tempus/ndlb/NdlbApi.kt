@@ -181,9 +181,14 @@ object NdlbApi {
         return execute(request, NdlbDiscographyResult::class.java, pageScoped = false)
     }
 
-    private fun <T> execute(request: Request, type: Class<T>, pageScoped: Boolean = true): NdlbOutcome<T> {
+    private fun <T> execute(
+        request: Request,
+        type: Class<T>,
+        pageScoped: Boolean = true,
+        via: OkHttpClient = client,
+    ): NdlbOutcome<T> {
         val path = request.url.encodedPath
-        val call = client.newCall(request)
+        val call = via.newCall(request)
         // Only page-scoped GETs join this set (see cancelPageReads): POSTs and job polls must
         // finish whatever the screen does.
         if (pageScoped) pageReads.add(call)
@@ -489,9 +494,72 @@ object NdlbApi {
         return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbLibMixes::class.java)
     }
 
-    /* ---------- Gigs & Festivals (the gigs service, its own base URL) ---------- */
+    /* ---------- Gigs & Festivals (the gigs service, served by the bridge as a module) ---------- */
 
     private fun enc(v: String) = java.net.URLEncoder.encode(v.trim(), "UTF-8")
+
+    /**
+     * The gate every `/gigs/` call passes (plan 1A M3). The gigs base IS the bridge base, and a
+     * request leaves the app only while the bridge's module map says `modules.gigs` is
+     * `configured && available` (`GET /modules`, kept ~30 s per process by [NdlbModules]). A shut
+     * gate is a local failure that names why no request was made, so the page prints the reason
+     * instead of timing out against a route that is not there.
+     */
+    private class GigsGate(val base: String, val failure: NdlbOutcome.Failed?)
+
+    private fun gigsGate(context: Context): GigsGate {
+        val base = NdlbSettings.gigsUrl(context)
+            ?: return GigsGate("", NdlbOutcome.local("bridge not configured"))
+        if (!NdlbModules.gigsReady()) return GigsGate("", NdlbOutcome.local(NdlbModules.gigsNotReadyText()))
+        return GigsGate(base, null)
+    }
+
+    /**
+     * `GET /modules` — the bridge's module envelope (contract §5): which service modules the
+     * bridge serves right now. An open GET, no token. Its own 8 s call timeout (the bridge probes
+     * each module itself, so a slower answer is a dead bridge) on a client that shares the pool.
+     */
+    fun modules(context: Context): NdlbOutcome<NdlbModuleMap> {
+        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
+        val parsed = "$base/modules".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
+        return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(),
+            NdlbModuleMap::class.java, pageScoped = false, via = modulesClient)
+    }
+
+    private val modulesClient: OkHttpClient by lazy {
+        client.newBuilder().callTimeout(8, TimeUnit.SECONDS).build()
+    }
+
+    /**
+     * Pure, so the URL shape is unit-tested without a Context: `<bridge>/gigs/events?…` with the
+     * facets the Gigs page sends, the optional ones only when set.
+     */
+    @JvmStatic
+    fun gigsEventsUrl(
+        base: String,
+        from: String?,
+        to: String?,
+        sort: String,
+        q: String?,
+        country: String?,
+        radiusKm: Int?,
+        match: Boolean,
+        limit: Int,
+        offset: Int,
+        loc: String?,
+    ): String {
+        val sb = StringBuilder(base.trim().trimEnd('/')).append("/gigs/events?sort=").append(enc(sort))
+            .append("&limit=").append(limit).append("&offset=").append(offset)
+        if (!from.isNullOrBlank()) sb.append("&from=").append(enc(from))
+        if (!to.isNullOrBlank()) sb.append("&to=").append(enc(to))
+        if (!q.isNullOrBlank()) sb.append("&q=").append(enc(q))
+        if (!country.isNullOrBlank()) sb.append("&country=").append(enc(country))
+        if (radiusKm != null) sb.append("&radiusKm=").append(radiusKm)
+        // saved search location (GET /gigs/locations → id); blank = the service's home
+        if (!loc.isNullOrBlank()) sb.append("&loc=").append(enc(loc))
+        if (match) sb.append("&match=1")
+        return sb.toString()
+    }
 
     /**
      * `GET /gigs/events` — one page of events. The service caps `limit` at 200 (asked 400 on
@@ -511,51 +579,53 @@ object NdlbApi {
         offset: Int = 0,
         loc: String? = null,
     ): NdlbOutcome<NdlbGigsResponse> {
-        val base = NdlbSettings.gigsUrl(context) ?: return NdlbOutcome.local("gigs service not configured")
-        val sb = StringBuilder(base).append("/gigs/events?sort=").append(enc(sort))
-            .append("&limit=").append(limit).append("&offset=").append(offset)
-        if (!from.isNullOrBlank()) sb.append("&from=").append(enc(from))
-        if (!to.isNullOrBlank()) sb.append("&to=").append(enc(to))
-        if (!q.isNullOrBlank()) sb.append("&q=").append(enc(q))
-        if (!country.isNullOrBlank()) sb.append("&country=").append(enc(country))
-        if (radiusKm != null) sb.append("&radiusKm=").append(radiusKm)
-        // saved search location (GET /gigs/locations → id); blank = the service's home
-        if (!loc.isNullOrBlank()) sb.append("&loc=").append(enc(loc))
-        if (match) sb.append("&match=1")
-        val parsed = sb.toString().toHttpUrlOrNull() ?: return NdlbOutcome.local("bad gigs URL")
+        val g = gigsGate(context)
+        if (g.failure != null) return g.failure
+        val parsed = gigsEventsUrl(g.base, from, to, sort, q, country, radiusKm, match, limit, offset, loc)
+            .toHttpUrlOrNull() ?: return NdlbOutcome.local("bad gigs URL")
         return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbGigsResponse::class.java)
     }
 
     /** `GET /gigs/locations` — the service's home plus the saved search locations. */
     fun gigsLocations(context: Context): NdlbOutcome<NdlbGigsLocations> {
-        val base = NdlbSettings.gigsUrl(context) ?: return NdlbOutcome.local("gigs service not configured")
-        val url = "$base/gigs/locations".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad gigs URL")
+        val g = gigsGate(context)
+        if (g.failure != null) return g.failure
+        val url = "${g.base}/gigs/locations".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad gigs URL")
         return execute(Request.Builder().url(url).header("Accept", JSON).get().build(),
             NdlbGigsLocations::class.java, pageScoped = false)
     }
 
-    /** `POST /gigs/locations {label, lat, lon}` — save a search location. */
+    /**
+     * `POST /gigs/locations {label, lat, lon}` — save a search location. A WRITE through the
+     * bridge's token gate (contract §3.4: no Origin from a native client, so the token is the way
+     * through; without it the bridge answers 403). Same header as every other ndlb POST.
+     */
     fun gigsLocationAdd(context: Context, label: String, lat: Double, lon: Double): NdlbOutcome<NdlbGigsLocationAdd> {
-        val base = NdlbSettings.gigsUrl(context) ?: return NdlbOutcome.local("gigs service not configured")
-        val url = "$base/gigs/locations".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad gigs URL")
+        val g = gigsGate(context)
+        if (g.failure != null) return g.failure
+        val token = NdlbSettings.token(context) ?: return NdlbOutcome.local("bridge token not set")
+        val url = "${g.base}/gigs/locations".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad gigs URL")
         val body = gson.toJson(mapOf("label" to label, "lat" to lat, "lon" to lon))
             .toRequestBody(JSON.toMediaType())
-        return execute(Request.Builder().url(url).header("Accept", JSON).post(body).build(),
+        return execute(Request.Builder().url(url).header("Accept", JSON).header(TOKEN_HEADER, token).post(body).build(),
             NdlbGigsLocationAdd::class.java, pageScoped = false)
     }
 
-    /** `DELETE /gigs/locations?id=` — drop a saved location. */
+    /** `DELETE /gigs/locations?id=` — drop a saved location (token-gated like the POST above). */
     fun gigsLocationDelete(context: Context, id: Int): NdlbOutcome<NdlbGigsLocations> {
-        val base = NdlbSettings.gigsUrl(context) ?: return NdlbOutcome.local("gigs service not configured")
-        val url = "$base/gigs/locations?id=$id".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad gigs URL")
-        return execute(Request.Builder().url(url).header("Accept", JSON).delete().build(),
+        val g = gigsGate(context)
+        if (g.failure != null) return g.failure
+        val token = NdlbSettings.token(context) ?: return NdlbOutcome.local("bridge token not set")
+        val url = "${g.base}/gigs/locations?id=$id".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad gigs URL")
+        return execute(Request.Builder().url(url).header("Accept", JSON).header(TOKEN_HEADER, token).delete().build(),
             NdlbGigsLocations::class.java, pageScoped = false)
     }
 
     /** `GET /gigs/cities` — city centres for the "add a location" picker. */
     fun gigsCities(context: Context): NdlbOutcome<NdlbGigsCities> {
-        val base = NdlbSettings.gigsUrl(context) ?: return NdlbOutcome.local("gigs service not configured")
-        val url = "$base/gigs/cities".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad gigs URL")
+        val g = gigsGate(context)
+        if (g.failure != null) return g.failure
+        val url = "${g.base}/gigs/cities".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad gigs URL")
         return execute(Request.Builder().url(url).header("Accept", JSON).get().build(),
             NdlbGigsCities::class.java, pageScoped = false)
     }
@@ -584,8 +654,9 @@ object NdlbApi {
 
     /** `GET /gigs/event?id=` — one event with the full lineup and links. */
     fun gigEvent(context: Context, id: String): NdlbOutcome<NdlbGigEvent> {
-        val base = NdlbSettings.gigsUrl(context) ?: return NdlbOutcome.local("gigs service not configured")
-        val url = "$base/gigs/event?id=" + enc(id)
+        val g = gigsGate(context)
+        if (g.failure != null) return g.failure
+        val url = "${g.base}/gigs/event?id=" + enc(id)
         val parsed = url.toHttpUrlOrNull() ?: return NdlbOutcome.local("bad gigs URL")
         return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbGigEvent::class.java)
     }
@@ -641,9 +712,13 @@ object NdlbApi {
             NdlbStatus::class.java, pageScoped = false)
     }
 
-    /** Calendar link (ICS) for an event — the phone's browser/calendar app opens it. */
+    /**
+     * Calendar link (ICS) for an event — the phone's browser/calendar app opens it. Through the
+     * bridge like every gigs read; null when the gate is shut (the page then offers no link).
+     */
     fun gigsIcsUrl(context: Context, id: String): String? {
-        val base = NdlbSettings.gigsUrl(context) ?: return null
-        return "$base/gigs/ics?id=" + enc(id)
+        val g = gigsGate(context)
+        if (g.failure != null) return null
+        return "${g.base}/gigs/ics?id=" + enc(id)
     }
 }
