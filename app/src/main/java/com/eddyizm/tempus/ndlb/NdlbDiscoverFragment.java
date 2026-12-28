@@ -2922,7 +2922,6 @@ public final class NdlbDiscoverFragment extends Fragment {
         rows[0] = chipRow(gkeys, glabels, toplistsGroup, k -> {
             for (NdlbCharts.Group g : groups) {
                 if (g.key.equals(k)) {
-                    tlGroupScroll = rows[0].getScrollX();
                     toplistsGroup = k;
                     toplistsChart = g.keys.length > 0 ? g.keys[0] : "";
                     tlChartScroll = 0;   // another group is another chart row: it starts at its head
@@ -2932,7 +2931,7 @@ public final class NdlbDiscoverFragment extends Fragment {
             }
         });
         content.addView(rows[0]);
-        restoreChipScroll(rows[0], tlGroupScroll);
+        bindChipScroll(rows[0], true, tlGroupScroll);
         if (cat != null && !(cat instanceof NdlbOutcome.Ok)) {
             TextView note = actionText(getString(R.string.ndlb_chart_catalog_builtin,
                     NdlbUi.describe(cat)));
@@ -2944,12 +2943,11 @@ public final class NdlbDiscoverFragment extends Fragment {
         NdlbCharts.Group active = groups.get(0);
         for (NdlbCharts.Group g : groups) if (g.key.equals(toplistsGroup)) active = g;
         rows[1] = chipRow(active.keys, active.labels, toplistsChart, k -> {
-            tlChartScroll = rows[1].getScrollX();
             toplistsChart = k;
             renderTopLists();
         });
         content.addView(rows[1]);
-        restoreChipScroll(rows[1], tlChartScroll);
+        bindChipScroll(rows[1], false, tlChartScroll);
         tlBody = new LinearLayout(ctx);
         tlBody.setOrientation(LinearLayout.VERTICAL);
         content.addView(tlBody);
@@ -3003,9 +3001,23 @@ public final class NdlbDiscoverFragment extends Fragment {
         });
     }
 
-    /** Put a chip row back at [x] after the redraw a chip tap causes (posted: needs layout first). */
-    private static void restoreChipScroll(final HorizontalScrollView row, final int x) {
-        if (x > 0) row.post(() -> row.scrollTo(x, 0));
+    /**
+     * Put a chip row back at [x] and keep recording where the user scrolls it. The offset is read
+     * from the row itself (a scroll listener), not from the chip-tap handlers: a manual swipe is
+     * then not lost when the catalog answer redraws the page (audit ndlb.78 L2). The restore is
+     * posted (it needs layout) and only scrolls a row that is still attached, so a superseded row
+     * is left alone (L3).
+     */
+    private void bindChipScroll(final HorizontalScrollView row, final boolean group, final int x) {
+        row.setOnScrollChangeListener((v, sx, sy, osx, osy) -> {
+            if (group) tlGroupScroll = sx;
+            else tlChartScroll = sx;
+        });
+        if (x > 0) {
+            row.post(() -> {
+                if (row.isAttachedToWindow()) row.scrollTo(x, 0);
+            });
+        }
     }
 
     /** One horizontally scrolling chip row; the picked key is bold accent, the rest muted. */

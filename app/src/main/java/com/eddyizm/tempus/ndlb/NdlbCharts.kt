@@ -228,6 +228,15 @@ object NdlbCharts {
     private var inFlight = false
     private val waiting = ArrayList<Runnable>()
 
+    /**
+     * Bumped by [clear]. A read that was in the air for the old bridge must not land on the new
+     * one: without this, an answer to a request that started before the base URL changed was
+     * stored with `fetchedAt = now` and read as fresh for a whole [TTL_MS], so the page kept the
+     * old bridge's picker for ten minutes (audit ndlb.78 M1). [accept] drops any answer whose
+     * generation is not the current one.
+     */
+    private var generation = 0
+
     /** The answer the page reads right now: null before the bridge has answered once. */
     @JvmStatic
     fun peek(): NdlbOutcome<NdlbChartCatalog>? = synchronized(this) { cached }
@@ -246,6 +255,7 @@ object NdlbCharts {
             fetchedAt = 0L
             inFlight = false
             waiting.clear()
+            generation++
         }
     }
 
@@ -260,10 +270,12 @@ object NdlbCharts {
     fun refresh(context: Context, onAnswer: Runnable? = null) {
         val app = context.applicationContext
         val fetchNow: Boolean
+        val gen: Int
         synchronized(this) {
             if (onAnswer != null) waiting.add(onAnswer)
             if (inFlight) return
             fetchNow = cached !is NdlbOutcome.Ok || System.currentTimeMillis() - fetchedAt >= TTL_MS
+            gen = generation
             if (fetchNow) inFlight = true
         }
         if (!fetchNow) {
@@ -271,7 +283,7 @@ object NdlbCharts {
             return
         }
         WORKER.execute {
-            accept(NdlbApi.chartCatalog(app))
+            accept(read(app), gen)
             deliver()
         }
     }
@@ -283,16 +295,41 @@ object NdlbCharts {
     @JvmStatic
     fun ensure(context: Context): NdlbOutcome<NdlbChartCatalog>? {
         val app = context.applicationContext
-        val need = synchronized(this) {
-            cached !is NdlbOutcome.Ok || System.currentTimeMillis() - fetchedAt >= TTL_MS
+        val need: Boolean
+        val gen: Int
+        synchronized(this) {
+            need = cached !is NdlbOutcome.Ok || System.currentTimeMillis() - fetchedAt >= TTL_MS
+            gen = generation
         }
-        if (need) accept(NdlbApi.chartCatalog(app))
+        if (need) accept(read(app), gen)
         return peek()
     }
 
-    /** Store one answer: an Ok always replaces the table, a failure only when nothing is cached. */
-    private fun accept(out: NdlbOutcome<NdlbChartCatalog>) {
+    /**
+     * One read, never throwing: `NdlbApi.execute` folds IOException and bad JSON into Failed, and
+     * anything else unchecked (a RuntimeException from the client itself, an OOM) would otherwise
+     * skip [accept] and leave `inFlight` set forever — every later refresh would then register its
+     * callback and never be answered (audit ndlb.78 L1).
+     */
+    private fun read(app: Context): NdlbOutcome<NdlbChartCatalog> = try {
+        NdlbApi.chartCatalog(app)
+    } catch (t: Throwable) {
+        Log.d(TAG, "chart-catalog read threw " + t.javaClass.simpleName)
+        NdlbOutcome.local("chart catalog read failed: " + t.javaClass.simpleName)
+    }
+
+    /**
+     * Store one answer: an Ok always replaces the table, a failure only when nothing is cached.
+     * An answer from another [generation] (the bridge was switched while this read was in the air)
+     * is dropped whole: it must neither replace the table nor stamp `fetchedAt`, and it leaves
+     * `inFlight` alone because the new bridge's own read owns it.
+     */
+    private fun accept(out: NdlbOutcome<NdlbChartCatalog>, gen: Int) {
         synchronized(this) {
+            if (gen != generation) {
+                Log.i(TAG, "chart-catalog answer dropped: bridge changed while it was in the air")
+                return
+            }
             fetchedAt = System.currentTimeMillis()
             if (out is NdlbOutcome.Ok) cached = out
             else if (cached == null) cached = out
