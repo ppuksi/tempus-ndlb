@@ -142,9 +142,14 @@ public final class NdlbDiscoverFragment extends Fragment {
     private LinearLayout tabBar;
     private androidx.activity.OnBackPressedCallback backCb;
 
-    /** Top Lists page: the group chip and the chart inside it — the state the page remembers. */
-    private String toplistsGroup = "deezer";
-    private String toplistsChart = "all";
+    /**
+     * Top Lists page: the group chip and the chart inside it — the state the page remembers.
+     * Both are null on a cold open, so the picker lands on the bridge's own `default` chart
+     * (`chart-catalog.default`, resolved by [NdlbCharts.resolve]); they are filled the moment the
+     * page resolves a position, and a saved instance state restores them verbatim.
+     */
+    private String toplistsGroup;
+    private String toplistsChart;
     /** Scroll of the two chip rows: a chip tap redraws the page, and the rows must stay put. */
     private int tlGroupScroll;
     private int tlChartScroll;
@@ -225,8 +230,8 @@ public final class NdlbDiscoverFragment extends Fragment {
             gigMonth = savedInstanceState.getString("ndlb_gigs_month", null);
             gigDayPick = savedInstanceState.getString("ndlb_gigs_day", null);
             gigsQuery = savedInstanceState.getString("ndlb_gigs_q", "");
-            toplistsGroup = savedInstanceState.getString("ndlb_tl_group", "deezer");
-            toplistsChart = savedInstanceState.getString("ndlb_tl_chart", "all");
+            toplistsGroup = savedInstanceState.getString("ndlb_tl_group", null);
+            toplistsChart = savedInstanceState.getString("ndlb_tl_chart", null);
             mixSource = savedInstanceState.getString("ndlb_mix_source", mixSource);
         }
         String prefMix = NdlbSettings.INSTANCE.mixSource(ctx);
@@ -2905,7 +2910,10 @@ public final class NdlbDiscoverFragment extends Fragment {
         };
         if (cat == null || NdlbCharts.stale()) NdlbCharts.refresh(ctx, landed);
         final java.util.List<NdlbCharts.Group> groups = NdlbCharts.picker(cat);
-        NdlbCharts.Pick pick = NdlbCharts.resolve(groups, toplistsGroup, toplistsChart);
+        // The bridge's own pick for a cold open (`chart-catalog.default`, `all` today) comes from
+        // the answer we hold right now; a position the page already carries wins over it.
+        NdlbCharts.Pick pick = NdlbCharts.resolve(groups, toplistsGroup, toplistsChart,
+                NdlbCharts.defaultOf(cat));
         toplistsGroup = pick.group;
         toplistsChart = pick.chart;
         final String[] gkeys = new String[groups.size()];

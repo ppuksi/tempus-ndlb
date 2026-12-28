@@ -692,7 +692,8 @@ that warm-up, so skipping through a queue does nothing in the background.
   chips inside each one are the bridge's own table (`GET /chart-catalog`), so a chart the bridge
   adds appears here without a new app build; the built-in table is drawn only while that call is
   in flight or refused (the line under the chips says `Chart list: built-in (…)` then, tap it to
-  ask again).
+  ask again). A fresh open lands on the chart the bridge names as its default (`all`, the Global
+  Top); the chip you tap is what the page keeps until you leave it.
 - **DJ Sets** — DJ-set search for artists you own, with several engines and a "mixed bag" mode.
 - **Gigs & Festivals** — events near the configured location from the bridge's gigs module, in a
   list or a calendar view. Ticket prices show on the rows (cheap green to dear red) where a

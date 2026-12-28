@@ -210,4 +210,39 @@ class NdlbChartsTest {
         assertEquals("all", all.chart)
         assertEquals("Global Top", NdlbCharts.labelOf(NdlbCharts.FALLBACK, "all"))
     }
+
+    @Test
+    fun aColdOpenLandsOnTheCatalogsDefaultChart() {
+        val groups = NdlbCharts.groupsOf(live)
+        // the live catalog names its default ("all") and the picker lands on the group that owns it
+        assertEquals("all", NdlbCharts.defaultOf(live))
+        val cold = NdlbCharts.resolve(groups, null, null, NdlbCharts.defaultOf(live))
+        assertEquals("deezer", cold.group)
+        assertEquals("all", cold.chart)
+        // a bridge that names another default: that chart wins and its group follows it, even
+        // though it is not the first group's first chart
+        val moved = parse(
+            """{"charts":[{"key":"all"},{"key":"beatport-top"}],"default":"beatport-top",
+               "groups":[{"key":"deezer","items":[{"key":"all"}]},
+                   {"key":"beatport","items":[{"key":"beatport-top"},{"key":"beatport-hype"}]}]}""")
+        val picked = NdlbCharts.resolve(NdlbCharts.groupsOf(moved), null, null, NdlbCharts.defaultOf(moved))
+        assertEquals("beatport", picked.group)
+        assertEquals("beatport-top", picked.chart)
+        // a position the page already carries (stored chart) wins over the default
+        val kept = NdlbCharts.resolve(groups, null, "spotify-global", "all")
+        assertEquals("spotify", kept.group)
+        assertEquals("spotify-global", kept.chart)
+        // no catalog answer / no field / a blank default: the old rule (first group, first chart)
+        assertEquals(null, NdlbCharts.defaultOf(NdlbOutcome.Failed("HTTP 502", 502)))
+        assertEquals(null, NdlbCharts.defaultOf(parse("{}")))
+        assertEquals(null, NdlbCharts.defaultOf(parse("""{"default":"   "}""")))
+        // a default the table does not know is ignored, not drawn as an empty chip
+        val unknown = NdlbCharts.resolve(groups, null, null, "gone-in-2030")
+        assertEquals("deezer", unknown.group)
+        assertEquals("all", unknown.chart)
+        // the built-in table carries no default: the cold open is what it always was
+        val fallbackCold = NdlbCharts.resolve(NdlbCharts.FALLBACK, null, null, null)
+        assertEquals("deezer", fallbackCold.group)
+        assertEquals("all", fallbackCold.chart)
+    }
 }

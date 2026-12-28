@@ -4,6 +4,32 @@ Fork builds add the `-ndlb.N` suffix to the upstream `versionName` (`4.35.0-ndlb
 v4.35.0 + fork build 75). `versionCode` stays upstream's. This file lists the fork's own changes;
 upstream's `CHANGELOG.md` is left exactly as upstream ships it.
 
+## ndlb.79 — 2026-12-28
+
+`4.35.0-ndlb.79` · 62 ndlb unit tests (61 → 62) · **the Top Lists cold open takes the bridge's own
+default chart** (`chart-catalog.default`), so the app keeps no chart key of its own.
+
+- **`NdlbCharts.defaultOf(outcome)`**: the catalog's `default` field (`all` today), null when there
+  is no answer, no field, or a blank one.
+- **`resolve(groups, groupKey, chartKey, defaultKey)`** (new optional fourth argument, `@JvmOverloads`
+  so the Java callers and the old 3-argument form keep working): a stored/asked chart still wins;
+  with no chart the catalog's default is looked up in whichever group owns it; only then does the
+  old rule apply (the asked group, else the first group's first chart). A default the table does
+  not know is ignored, never drawn as an empty chip.
+- **`NdlbDiscoverFragment`**: `toplistsGroup` / `toplistsChart` start null (and the saved-instance-state
+  restore defaults to null), and `renderTopLists()` passes `NdlbCharts.defaultOf(cat)` to the
+  resolver. The hardcoded `"deezer"` / `"all"` are gone from the fragment: a bridge that picks
+  another default (or a chart the app has never seen) is followed without a client build.
+  On the cold path (built-in table drawn while the first catalog answer is in flight) the resolver
+  fills the position from the table exactly as before (`deezer` / `all`), which the new test pins.
+- **`NdlbChartsTest.aColdOpenLandsOnTheCatalogsDefaultChart`**: the live catalog's default, a
+  catalog whose default sits in a non-first group, a stored chart beating the default, a failed /
+  blank / missing default, an unknown default, and the built-in table's cold open.
+- AVD (headless `ndlb`, 4.35.0-ndlb.79 over .78): `NdlbCharts: chart-catalog answer: ok, charts=45,
+  groups=7, picker=deezer:8+edm:8+hardstyle:2+beatport:13+traxsource:2+spotify:4+bridge:8`;
+  Discover → Top Lists opens on **Deezer → Global Top** (the bridge's `default`), chips are the
+  bridge's grouping, body loads (Dracula (with JENNIE) first). A50 `install -r` → 4.35.0-ndlb.79.
+
 ## ndlb.78 — 2026-12-28
 
 `4.35.0-ndlb.78` · 61 ndlb unit tests (55 → 61) · **the Top Lists picker reads the bridge's own chart

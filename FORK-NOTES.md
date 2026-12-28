@@ -22,9 +22,11 @@ bridge's own grouping (`groups[{key,label,items[{key,label}]}]`, `charts[{key,la
 - The two chip rows keep their horizontal scroll across the redraw a chip tap causes (the group
   row runs past the screen edge once Bridge is there). The offset is read from each row's own
   scroll listener, so a manual swipe survives the redraw the catalog answer triggers too.
-- `default`, `tag_aliases` and `tag_lanes` in the bridge's answer are deliberately NOT read by
-  this client: the saved `toplistsGroup`/`toplistsChart` (default `deezer`/`all`) wins over the
-  bridge's `default`, and the tag lanes belong to the genre-dive lane the phone does not have.
+- `default` is honoured since ndlb.79: `NdlbCharts.defaultOf(outcome)` reads it and
+  `resolve(groups, groupKey, chartKey, defaultKey)` lands on that chart (in whichever group owns
+  it) when no chart is stored/asked; a stored or tapped chart still wins. `tag_aliases` and
+  `tag_lanes` are still deliberately NOT read by this client: the tag lanes belong to the
+  genre-dive lane the phone does not have.
 - Audit `ndlb.78` (cassandra, glm-5.3-flash): SHIP FIRST, 2 MEDIUM + 4 LOW, all closed in this
   build: `clear()` now bumps a generation so an answer that was in the air for the old bridge is
   dropped instead of being stored as fresh for the new one (M1); a read that throws an unchecked

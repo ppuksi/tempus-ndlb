@@ -185,16 +185,36 @@ object NdlbCharts {
     fun builtin(outcome: NdlbOutcome<NdlbChartCatalog>? = peek()): Boolean = groupsOf(outcome).isEmpty()
 
     /**
+     * The catalog's `default` — the chart the bridge wants a cold open to land on (`all` today).
+     * Null when there is no catalog answer or it names no default: the picker then keeps the old
+     * rule (the asked group, else the first group's first chart).
+     */
+    @JvmStatic
+    fun defaultOf(outcome: NdlbOutcome<NdlbChartCatalog>?): String? =
+        ((outcome as? NdlbOutcome.Ok)?.value?.default)?.trim()?.ifEmpty { null }
+
+    /**
      * Resolve a stored/asked position against [groups]: a chart the table knows keeps itself and
-     * lands its group on the one that owns it; anything else falls to the group asked for, and to
+     * lands its group on the one that owns it; a chart nobody stored yet falls on the catalog's
+     * [defaultKey] (in whatever group owns it); anything else falls to the group asked for, and to
      * that group's first chart. Never returns an empty chart while a group has one.
      */
     @JvmStatic
-    fun resolve(groups: List<Group>, groupKey: String?, chartKey: String?): Pick {
+    @JvmOverloads
+    fun resolve(
+        groups: List<Group>,
+        groupKey: String?,
+        chartKey: String?,
+        defaultKey: String? = null,
+    ): Pick {
         if (groups.isEmpty()) return Pick(groupKey?.trim().orEmpty(), chartKey?.trim().orEmpty())
         val chart = chartKey?.trim().orEmpty()
         if (chart.isNotEmpty()) {
             for (g in groups) if (g.has(chart)) return Pick(g.key, chart)
+        }
+        val dflt = defaultKey?.trim().orEmpty()
+        if (dflt.isNotEmpty()) {
+            for (g in groups) if (g.has(dflt)) return Pick(g.key, dflt)
         }
         val want = groupKey?.trim().orEmpty()
         val g = groups.firstOrNull { it.key == want } ?: groups[0]
