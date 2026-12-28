@@ -66,7 +66,7 @@ to change:
 |---|---|
 | `NdlbViews.kt` | the Discover tab registry: `NdlbView(id, labelRes, landing, gate, render)` — the tab strip, page dispatch, landing search row and Back rules all read this table |
 | `NdlbModules.kt` | the bridge's module map (`GET <bridge>/modules`, 30 s process-wide): the gigs gate every gigs surface reads |
-| `NdlbCharts.kt` | the bridge's chart table (`GET <bridge>/chart-catalog`, 10 min process-wide): `groupsOf` (drop non-charts, append the Bridge group), `resolve`, `labelOf`, and the built-in fallback table |
+| `NdlbCharts.kt` | the bridge's chart table (`GET <bridge>/chart-catalog`, 10 min process-wide): `groupsOf` (drop non-charts, append the Bridge group), `resolve` (stored chart, else the catalog's `default`, else the asked group's first), `labelOf`, `defaultOf`, and the built-in fallback table |
 | `NdlbApi.kt`, `NdlbModels.kt`, `NdlbText.kt` | the bridge client (every request built by a pure, testable function), the response models, the credit/title rules |
 | `NdlbDiscoverFragment.java` | the Discover tab host: four pages, their state, the Back ladder |
 | `NdlbSection.java`, `NdlbDownloads.java`, `NdlbRemixDialog.java` | the artist-page section, the Downloads tab's bridge section, the remix dialog |
