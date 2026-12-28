@@ -7,15 +7,41 @@ index 00000000..947f1206
 +*.png binary
 diff --git a/FORK-CHANGELOG.md b/FORK-CHANGELOG.md
 new file mode 100644
-index 00000000..05733467
+index 00000000..efec21a1
 --- /dev/null
 +++ b/FORK-CHANGELOG.md
-@@ -0,0 +1,474 @@
+@@ -0,0 +1,518 @@
 +# Fork changelog — tempus-ndlb
 +
 +Fork builds add the `-ndlb.N` suffix to the upstream `versionName` (`4.35.0-ndlb.75` = upstream
 +v4.35.0 + fork build 75). `versionCode` stays upstream's. This file lists the fork's own changes;
 +upstream's `CHANGELOG.md` is left exactly as upstream ships it.
++
++## ndlb.79 — 2026-12-28
++
++`4.35.0-ndlb.79` · 62 ndlb unit tests (61 → 62) · **the Top Lists cold open takes the bridge's own
++default chart** (`chart-catalog.default`), so the app keeps no chart key of its own.
++
++- **`NdlbCharts.defaultOf(outcome)`**: the catalog's `default` field (`all` today), null when there
++  is no answer, no field, or a blank one.
++- **`resolve(groups, groupKey, chartKey, defaultKey)`** (new optional fourth argument, `@JvmOverloads`
++  so the Java callers and the old 3-argument form keep working): a stored/asked chart still wins;
++  with no chart the catalog's default is looked up in whichever group owns it; only then does the
++  old rule apply (the asked group, else the first group's first chart). A default the table does
++  not know is ignored, never drawn as an empty chip.
++- **`NdlbDiscoverFragment`**: `toplistsGroup` / `toplistsChart` start null (and the saved-instance-state
++  restore defaults to null), and `renderTopLists()` passes `NdlbCharts.defaultOf(cat)` to the
++  resolver. The hardcoded `"deezer"` / `"all"` are gone from the fragment: a bridge that picks
++  another default (or a chart the app has never seen) is followed without a client build.
++  On the cold path (built-in table drawn while the first catalog answer is in flight) the resolver
++  fills the position from the table exactly as before (`deezer` / `all`), which the new test pins.
++- **`NdlbChartsTest.aColdOpenLandsOnTheCatalogsDefaultChart`**: the live catalog's default, a
++  catalog whose default sits in a non-first group, a stored chart beating the default, a failed /
++  blank / missing default, an unknown default, and the built-in table's cold open.
++- AVD (headless `ndlb`, 4.35.0-ndlb.79 over .78): `NdlbCharts: chart-catalog answer: ok, charts=45,
++  groups=7, picker=deezer:8+edm:8+hardstyle:2+beatport:13+traxsource:2+spotify:4+bridge:8`;
++  Discover → Top Lists opens on **Deezer → Global Top** (the bridge's `default`), chips are the
++  bridge's grouping, body loads (Dracula (with JENNIE) first). A50 `install -r` → 4.35.0-ndlb.79.
 +
 +## ndlb.78 — 2026-12-28
 +
@@ -44,7 +70,25 @@ index 00000000..05733467
 +  clears it, `NdlbApi.chartCatalog()` is a plain open GET (`pageScoped = false`, it is cached).
 +- **The chip rows keep their scroll.** A chip tap redraws the whole page; the group row (now
 +  carrying `Spotify`, then `Bridge`) and the chart row are put back where they were instead of
-+  jumping to the first chip, so the chip you just picked stays in view.
++  jumping to the first chip, so the chip you just picked stays in view. The offset is read from
++  each row's own scroll listener, so a manual swipe survives the redraw an arriving catalog
++  triggers too, and the posted restore only scrolls a row that is still attached.
++- **Audit** (cassandra, glm-5.3-flash, `~/.hermes/profiles/cassandra/reports/AUDIT_tempus_ndlb78_20261228.md`):
++  **SHIP FIRST**, 2 MEDIUM + 4 LOW, all closed in this build:
++  - M1 `clear()` raced an in-flight fetch: the old bridge's answer could be stored with
++    `fetchedAt = now` and read as fresh for the full TTL after a base-URL switch. `NdlbCharts` now
++    carries a generation bumped by `clear()`; `accept()` drops an answer from another generation
++    (and leaves `inFlight` to the new bridge's own read).
++  - M2 the README/FORK-NOTES "62 files" delta is the count with `ndlb-tempus.patch` and
++    `docs/screenshots/` excluded (the bare range counts the fork's own 14k-line patch file and the
++    8 screenshots, so it reads 71 files / +28,001). Both docs now say so and quote the git range
++    they mean.
++  - L1 a read throwing an unchecked error could wedge `inFlight` forever: `read()` folds any
++    Throwable into a local `Failed`.
++  - L2/L3 manual chip-row scroll was lost on the answer-arrival redraw, and the posted restore
++    could run on a detached row: scroll listener + `isAttachedToWindow()` guard.
++  - L4 `default` / `tag_aliases` / `tag_lanes` are deliberately unread by this client (stated in
++    `FORK-NOTES.md`).
 +- **`NdlbChartsTest.kt`** (6 tests, 55 → 61): the live shape (7 groups in, 7 out: tracking gone,
 +  Bridge appended, Deezer keeps the bridge's 2→8 items), the bridge labels, `resolve()` on every
 +  start state, the absent-key shapes (`{}`, groups-only, keys-only items, a group with no key), one
@@ -487,10 +531,10 @@ index 00000000..05733467
 +track fetch flow and the artist-page missing-albums section. 35 unit tests.
 diff --git a/FORK-NOTES.md b/FORK-NOTES.md
 new file mode 100644
-index 00000000..e903a09c
+index 00000000..7e233717
 --- /dev/null
 +++ b/FORK-NOTES.md
-@@ -0,0 +1,120 @@
+@@ -0,0 +1,132 @@
 +# FORK-NOTES — tempus-ndlb
 +
 +## Chart table from the bridge (ndlb.78)
@@ -513,7 +557,19 @@ index 00000000..e903a09c
 +  after a refusal together with `Chart list: built-in (<reason>) — tap to ask the bridge again`.
 +  A failed answer is fresh for the TTL, so the page does not loop against a dead bridge.
 +- The two chip rows keep their horizontal scroll across the redraw a chip tap causes (the group
-+  row runs past the screen edge once Bridge is there).
++  row runs past the screen edge once Bridge is there). The offset is read from each row's own
++  scroll listener, so a manual swipe survives the redraw the catalog answer triggers too.
++- `default` is honoured since ndlb.79: `NdlbCharts.defaultOf(outcome)` reads it and
++  `resolve(groups, groupKey, chartKey, defaultKey)` lands on that chart (in whichever group owns
++  it) when no chart is stored/asked; a stored or tapped chart still wins. `tag_aliases` and
++  `tag_lanes` are still deliberately NOT read by this client: the tag lanes belong to the
++  genre-dive lane the phone does not have.
++- Audit `ndlb.78` (cassandra, glm-5.3-flash): SHIP FIRST, 2 MEDIUM + 4 LOW, all closed in this
++  build: `clear()` now bumps a generation so an answer that was in the air for the old bridge is
++  dropped instead of being stored as fresh for the new one (M1); a read that throws an unchecked
++  error no longer leaves `inFlight` set forever (L1); the scroll listener + an
++  `isAttachedToWindow()` guard (L2/L3); README/FORK-NOTES state the excluded-files count behind
++  "62 files, +13,532/−171" (M2); the ignored `default`/tag fields are now stated (L4).
 +
 +## Discover tab views registry (ndlb.77)
 +
@@ -553,7 +609,7 @@ index 00000000..e903a09c
 +|---|---|
 +| upstream | eddyizm/tempus, tag `v4.35.0` (upstream `main` HEAD at rebase time, 2026-12-23) |
 +| branch | `ndlb` |
-+| delta | 62 files, +13,532 lines, -171 against the tag at build `ndlb.78` (`ndlb-tempus.patch` = `git diff v4.35.0..<source commit>` of that build, 14,345 lines, 62 file headers; the docs commit that carries the patch sits on top of it and is not in it; the patch file itself and `docs/screenshots/` are excluded) |
++| delta | 62 files, +13,656 lines, -171 against the tag at build `ndlb.78` — counted with `ndlb-tempus.patch` and `docs/screenshots/` excluded; the bare range `git diff --shortstat v4.35.0..37c495bb` reads 71 files / +28,001 because it counts the fork's own 14k-line patch file and the 8 screenshots (`ndlb-tempus.patch` = `git diff v4.35.0..37c495bb` of that build, 14,469 lines, 62 file headers; the docs commit that carries the patch sits on top of it and is not in it) |
 +| licence | GPL-3.0, upstream's, unchanged |
 +| new code | `app/src/main/java/com/eddyizm/tempus/ndlb/` — 23 files, about 10,800 lines |
 +
@@ -612,10 +668,10 @@ index 00000000..e903a09c
 +This repo is published standalone, not as a GitHub fork: GitHub hides forks from repository search by default.
 +Push the branch as a normal repo, keep GPL-3.0, credit upstream in the first README line.
 diff --git a/README.md b/README.md
-index ee9f2adf..2cf86a9d 100644
+index ee9f2adf..8629d3b2 100644
 --- a/README.md
 +++ b/README.md
-@@ -1,175 +1,154 @@
+@@ -1,175 +1,157 @@
 -<p align="center">
 -  <picture>
 -    <source media="(prefers-color-scheme: dark)" srcset="mockup/svg/tempus-horizontal-banner-dark.png" width="250">
@@ -713,10 +769,13 @@ index ee9f2adf..2cf86a9d 100644
 +with the ndlb tabs added on top of the bridge: Discover, Top Lists, DJ Sets, Gigs & Festivals.
 +
 +- Upstream base: `v4.35.0`
-+- Branch: `ndlb` — 62 files changed, +13,532/−171 against the tag at build `ndlb.78`;
-+  `ndlb-tempus.patch` is that build's source commit diffed — `git diff v4.35.0..<source commit>`
-+  (the docs commit that carries the patch comes after it and is not in it; 14,345 lines over
-+  62 file headers; the patch file itself and `docs/screenshots/` excluded)
++- Branch: `ndlb` — 62 files changed, +13,656/−171 against the tag at build `ndlb.78`, counted
++  with the fork's own `ndlb-tempus.patch` and `docs/screenshots/` excluded
++  (`git diff --shortstat v4.35.0..37c495bb -- . ':!ndlb-tempus.patch' ':!docs/screenshots'`); the
++  bare range reads 71 files / +28,001 only because it counts that 14k-line patch file and the 8
++  screenshots. `ndlb-tempus.patch` is that build's last code commit diffed —
++  `git diff v4.35.0..<source commit>` (the docs commit that carries the patch comes after it and is
++  not in it; 14,469 lines over 62 file headers)
 +- Licence: GPL-3.0 (upstream's licence, kept)
 +
 +## What this fork adds
@@ -926,7 +985,7 @@ index ee9f2adf..2cf86a9d 100644
 +Issues and patches for the ndlb layer go here; player bugs that this diff does not touch belong
 +upstream. `FORK-NOTES.md` has the diff map and the rebase recipe.
 diff --git a/USAGE.md b/USAGE.md
-index de45e0aa..af0e0134 100644
+index de45e0aa..e2387c7a 100644
 --- a/USAGE.md
 +++ b/USAGE.md
 @@ -47,6 +47,13 @@
@@ -943,7 +1002,7 @@ index de45e0aa..af0e0134 100644
  - [Known Issues](#known-issues)
      - [Airsonic Distorted Playback](#airsonic-distorted-playback)
      - [Support](#support)
-@@ -655,6 +662,80 @@ Shortcuts are displayed only if the function is selected from root level:
+@@ -655,6 +662,81 @@ Shortcuts are displayed only if the function is selected from root level:
  
  [Back to top](#table-of-contents)
  
@@ -977,7 +1036,8 @@ index de45e0aa..af0e0134 100644
 +  chips inside each one are the bridge's own table (`GET /chart-catalog`), so a chart the bridge
 +  adds appears here without a new app build; the built-in table is drawn only while that call is
 +  in flight or refused (the line under the chips says `Chart list: built-in (…)` then, tap it to
-+  ask again).
++  ask again). A fresh open lands on the chart the bridge names as its default (`all`, the Global
++  Top); the chip you tap is what the page keeps until you leave it.
 +- **DJ Sets** — DJ-set search for artists you own, with several engines and a "mixed bag" mode.
 +- **Gigs & Festivals** — events near the configured location from the bridge's gigs module, in a
 +  list or a calendar view. Ticket prices show on the rows (cheap green to dear red) where a
@@ -1025,7 +1085,7 @@ index de45e0aa..af0e0134 100644
  
  ### Airsonic Distorted Playback
 diff --git a/app/build.gradle b/app/build.gradle
-index a29b1ebd..8bc783ff 100644
+index a29b1ebd..ba424c6c 100644
 --- a/app/build.gradle
 +++ b/app/build.gradle
 @@ -17,6 +17,9 @@ android {
@@ -1034,7 +1094,7 @@ index a29b1ebd..8bc783ff 100644
          versionName '4.35.0'
 +        // ndlb fork: makes the fork's build identifiable on the phone (Settings/About) and in the
 +        // APK metadata. Bump the number for every build handed out.
-+        versionNameSuffix '-ndlb.78'
++        versionNameSuffix '-ndlb.79'
          testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
  
          javaCompileOptions {
@@ -2162,10 +2222,10 @@ index 00000000..00af11f7
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbCharts.kt b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbCharts.kt
 new file mode 100644
-index 00000000..8c92cd55
+index 00000000..0a23b6cf
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbCharts.kt
-@@ -0,0 +1,357 @@
+@@ -0,0 +1,377 @@
 +package com.eddyizm.tempus.ndlb
 +
 +import android.content.Context
@@ -2353,16 +2413,36 @@ index 00000000..8c92cd55
 +    fun builtin(outcome: NdlbOutcome<NdlbChartCatalog>? = peek()): Boolean = groupsOf(outcome).isEmpty()
 +
 +    /**
++     * The catalog's `default` — the chart the bridge wants a cold open to land on (`all` today).
++     * Null when there is no catalog answer or it names no default: the picker then keeps the old
++     * rule (the asked group, else the first group's first chart).
++     */
++    @JvmStatic
++    fun defaultOf(outcome: NdlbOutcome<NdlbChartCatalog>?): String? =
++        ((outcome as? NdlbOutcome.Ok)?.value?.default)?.trim()?.ifEmpty { null }
++
++    /**
 +     * Resolve a stored/asked position against [groups]: a chart the table knows keeps itself and
-+     * lands its group on the one that owns it; anything else falls to the group asked for, and to
++     * lands its group on the one that owns it; a chart nobody stored yet falls on the catalog's
++     * [defaultKey] (in whatever group owns it); anything else falls to the group asked for, and to
 +     * that group's first chart. Never returns an empty chart while a group has one.
 +     */
 +    @JvmStatic
-+    fun resolve(groups: List<Group>, groupKey: String?, chartKey: String?): Pick {
++    @JvmOverloads
++    fun resolve(
++        groups: List<Group>,
++        groupKey: String?,
++        chartKey: String?,
++        defaultKey: String? = null,
++    ): Pick {
 +        if (groups.isEmpty()) return Pick(groupKey?.trim().orEmpty(), chartKey?.trim().orEmpty())
 +        val chart = chartKey?.trim().orEmpty()
 +        if (chart.isNotEmpty()) {
 +            for (g in groups) if (g.has(chart)) return Pick(g.key, chart)
++        }
++        val dflt = defaultKey?.trim().orEmpty()
++        if (dflt.isNotEmpty()) {
++            for (g in groups) if (g.has(dflt)) return Pick(g.key, dflt)
 +        }
 +        val want = groupKey?.trim().orEmpty()
 +        val g = groups.firstOrNull { it.key == want } ?: groups[0]
@@ -2590,10 +2670,10 @@ index 00000000..41afe9a6
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbDiscoverFragment.java b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbDiscoverFragment.java
 new file mode 100644
-index 00000000..eaa52192
+index 00000000..08e6f55a
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbDiscoverFragment.java
-@@ -0,0 +1,4125 @@
+@@ -0,0 +1,4133 @@
 +package com.eddyizm.tempus.ndlb;
 +
 +import android.content.Context;
@@ -2738,9 +2818,14 @@ index 00000000..eaa52192
 +    private LinearLayout tabBar;
 +    private androidx.activity.OnBackPressedCallback backCb;
 +
-+    /** Top Lists page: the group chip and the chart inside it — the state the page remembers. */
-+    private String toplistsGroup = "deezer";
-+    private String toplistsChart = "all";
++    /**
++     * Top Lists page: the group chip and the chart inside it — the state the page remembers.
++     * Both are null on a cold open, so the picker lands on the bridge's own `default` chart
++     * (`chart-catalog.default`, resolved by [NdlbCharts.resolve]); they are filled the moment the
++     * page resolves a position, and a saved instance state restores them verbatim.
++     */
++    private String toplistsGroup;
++    private String toplistsChart;
 +    /** Scroll of the two chip rows: a chip tap redraws the page, and the rows must stay put. */
 +    private int tlGroupScroll;
 +    private int tlChartScroll;
@@ -2821,8 +2906,8 @@ index 00000000..eaa52192
 +            gigMonth = savedInstanceState.getString("ndlb_gigs_month", null);
 +            gigDayPick = savedInstanceState.getString("ndlb_gigs_day", null);
 +            gigsQuery = savedInstanceState.getString("ndlb_gigs_q", "");
-+            toplistsGroup = savedInstanceState.getString("ndlb_tl_group", "deezer");
-+            toplistsChart = savedInstanceState.getString("ndlb_tl_chart", "all");
++            toplistsGroup = savedInstanceState.getString("ndlb_tl_group", null);
++            toplistsChart = savedInstanceState.getString("ndlb_tl_chart", null);
 +            mixSource = savedInstanceState.getString("ndlb_mix_source", mixSource);
 +        }
 +        String prefMix = NdlbSettings.INSTANCE.mixSource(ctx);
@@ -5501,7 +5586,10 @@ index 00000000..eaa52192
 +        };
 +        if (cat == null || NdlbCharts.stale()) NdlbCharts.refresh(ctx, landed);
 +        final java.util.List<NdlbCharts.Group> groups = NdlbCharts.picker(cat);
-+        NdlbCharts.Pick pick = NdlbCharts.resolve(groups, toplistsGroup, toplistsChart);
++        // The bridge's own pick for a cold open (`chart-catalog.default`, `all` today) comes from
++        // the answer we hold right now; a position the page already carries wins over it.
++        NdlbCharts.Pick pick = NdlbCharts.resolve(groups, toplistsGroup, toplistsChart,
++                NdlbCharts.defaultOf(cat));
 +        toplistsGroup = pick.group;
 +        toplistsChart = pick.chart;
 +        final String[] gkeys = new String[groups.size()];
@@ -13214,10 +13302,10 @@ index 00000000..ee583e86
 +</PreferenceScreen>
 diff --git a/app/src/test/java/com/eddyizm/tempus/ndlb/NdlbChartsTest.kt b/app/src/test/java/com/eddyizm/tempus/ndlb/NdlbChartsTest.kt
 new file mode 100644
-index 00000000..5b0e2461
+index 00000000..aa8cbc8e
 --- /dev/null
 +++ b/app/src/test/java/com/eddyizm/tempus/ndlb/NdlbChartsTest.kt
-@@ -0,0 +1,213 @@
+@@ -0,0 +1,248 @@
 +package com.eddyizm.tempus.ndlb
 +
 +import com.google.gson.Gson
@@ -13429,6 +13517,41 @@ index 00000000..5b0e2461
 +        assertEquals("deezer", all.group)
 +        assertEquals("all", all.chart)
 +        assertEquals("Global Top", NdlbCharts.labelOf(NdlbCharts.FALLBACK, "all"))
++    }
++
++    @Test
++    fun aColdOpenLandsOnTheCatalogsDefaultChart() {
++        val groups = NdlbCharts.groupsOf(live)
++        // the live catalog names its default ("all") and the picker lands on the group that owns it
++        assertEquals("all", NdlbCharts.defaultOf(live))
++        val cold = NdlbCharts.resolve(groups, null, null, NdlbCharts.defaultOf(live))
++        assertEquals("deezer", cold.group)
++        assertEquals("all", cold.chart)
++        // a bridge that names another default: that chart wins and its group follows it, even
++        // though it is not the first group's first chart
++        val moved = parse(
++            """{"charts":[{"key":"all"},{"key":"beatport-top"}],"default":"beatport-top",
++               "groups":[{"key":"deezer","items":[{"key":"all"}]},
++                   {"key":"beatport","items":[{"key":"beatport-top"},{"key":"beatport-hype"}]}]}""")
++        val picked = NdlbCharts.resolve(NdlbCharts.groupsOf(moved), null, null, NdlbCharts.defaultOf(moved))
++        assertEquals("beatport", picked.group)
++        assertEquals("beatport-top", picked.chart)
++        // a position the page already carries (stored chart) wins over the default
++        val kept = NdlbCharts.resolve(groups, null, "spotify-global", "all")
++        assertEquals("spotify", kept.group)
++        assertEquals("spotify-global", kept.chart)
++        // no catalog answer / no field / a blank default: the old rule (first group, first chart)
++        assertEquals(null, NdlbCharts.defaultOf(NdlbOutcome.Failed("HTTP 502", 502)))
++        assertEquals(null, NdlbCharts.defaultOf(parse("{}")))
++        assertEquals(null, NdlbCharts.defaultOf(parse("""{"default":"   "}""")))
++        // a default the table does not know is ignored, not drawn as an empty chip
++        val unknown = NdlbCharts.resolve(groups, null, null, "gone-in-2030")
++        assertEquals("deezer", unknown.group)
++        assertEquals("all", unknown.chart)
++        // the built-in table carries no default: the cold open is what it always was
++        val fallbackCold = NdlbCharts.resolve(NdlbCharts.FALLBACK, null, null, null)
++        assertEquals("deezer", fallbackCold.group)
++        assertEquals("all", fallbackCold.chart)
 +    }
 +}
 diff --git a/app/src/test/java/com/eddyizm/tempus/ndlb/NdlbDiscoverModelsTest.kt b/app/src/test/java/com/eddyizm/tempus/ndlb/NdlbDiscoverModelsTest.kt

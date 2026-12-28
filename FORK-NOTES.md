@@ -72,9 +72,9 @@ build is ignored and removed at the next process start.
 |---|---|
 | upstream | eddyizm/tempus, tag `v4.35.0` (upstream `main` HEAD at rebase time, 2026-12-23) |
 | branch | `ndlb` |
-| delta | 62 files, +13,656 lines, -171 against the tag at build `ndlb.78` — counted with `ndlb-tempus.patch` and `docs/screenshots/` excluded; the bare range `git diff --shortstat v4.35.0..37c495bb` reads 71 files / +28,001 because it counts the fork's own 14k-line patch file and the 8 screenshots (`ndlb-tempus.patch` = `git diff v4.35.0..37c495bb` of that build, 14,469 lines, 62 file headers; the docs commit that carries the patch sits on top of it and is not in it) |
+| delta | 62 files, +13,779 lines, -171 against the tag at build `ndlb.79` — counted with `ndlb-tempus.patch` and `docs/screenshots/` excluded; the bare range counts the fork's own 14k-line patch file and the 8 screenshots, so state the exclusions whenever the number is quoted (`ndlb-tempus.patch` = `git diff v4.35.0..b3831587`, 14,592 lines, 62 file headers; the docs commit that carries the patch sits on top of it and is not in it) |
 | licence | GPL-3.0, upstream's, unchanged |
-| new code | `app/src/main/java/com/eddyizm/tempus/ndlb/` — 23 files, about 10,800 lines |
+| new code | `app/src/main/java/com/eddyizm/tempus/ndlb/` — 23 files, about 10,850 lines |
 
 ## What the diff touches
 
