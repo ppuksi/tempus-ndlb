@@ -20,7 +20,17 @@ bridge's own grouping (`groups[{key,label,items[{key,label}]}]`, `charts[{key,la
   after a refusal together with `Chart list: built-in (<reason>) — tap to ask the bridge again`.
   A failed answer is fresh for the TTL, so the page does not loop against a dead bridge.
 - The two chip rows keep their horizontal scroll across the redraw a chip tap causes (the group
-  row runs past the screen edge once Bridge is there).
+  row runs past the screen edge once Bridge is there). The offset is read from each row's own
+  scroll listener, so a manual swipe survives the redraw the catalog answer triggers too.
+- `default`, `tag_aliases` and `tag_lanes` in the bridge's answer are deliberately NOT read by
+  this client: the saved `toplistsGroup`/`toplistsChart` (default `deezer`/`all`) wins over the
+  bridge's `default`, and the tag lanes belong to the genre-dive lane the phone does not have.
+- Audit `ndlb.78` (cassandra, glm-5.3-flash): SHIP FIRST, 2 MEDIUM + 4 LOW, all closed in this
+  build: `clear()` now bumps a generation so an answer that was in the air for the old bridge is
+  dropped instead of being stored as fresh for the new one (M1); a read that throws an unchecked
+  error no longer leaves `inFlight` set forever (L1); the scroll listener + an
+  `isAttachedToWindow()` guard (L2/L3); README/FORK-NOTES state the excluded-files count behind
+  "62 files, +13,532/−171" (M2); the ignored `default`/tag fields are now stated (L4).
 
 ## Discover tab views registry (ndlb.77)
 
@@ -60,7 +70,7 @@ build is ignored and removed at the next process start.
 |---|---|
 | upstream | eddyizm/tempus, tag `v4.35.0` (upstream `main` HEAD at rebase time, 2026-12-23) |
 | branch | `ndlb` |
-| delta | 62 files, +13,532 lines, -171 against the tag at build `ndlb.78` (`ndlb-tempus.patch` = `git diff v4.35.0..<source commit>` of that build, 14,345 lines, 62 file headers; the docs commit that carries the patch sits on top of it and is not in it; the patch file itself and `docs/screenshots/` are excluded) |
+| delta | 62 files, +13,656 lines, -171 against the tag at build `ndlb.78` — counted with `ndlb-tempus.patch` and `docs/screenshots/` excluded; the bare range `git diff --shortstat v4.35.0..37c495bb` reads 71 files / +28,001 because it counts the fork's own 14k-line patch file and the 8 screenshots (`ndlb-tempus.patch` = `git diff v4.35.0..37c495bb` of that build, 14,469 lines, 62 file headers; the docs commit that carries the patch sits on top of it and is not in it) |
 | licence | GPL-3.0, upstream's, unchanged |
 | new code | `app/src/main/java/com/eddyizm/tempus/ndlb/` — 23 files, about 10,800 lines |
 

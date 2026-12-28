@@ -31,7 +31,25 @@ the fragment.
   clears it, `NdlbApi.chartCatalog()` is a plain open GET (`pageScoped = false`, it is cached).
 - **The chip rows keep their scroll.** A chip tap redraws the whole page; the group row (now
   carrying `Spotify`, then `Bridge`) and the chart row are put back where they were instead of
-  jumping to the first chip, so the chip you just picked stays in view.
+  jumping to the first chip, so the chip you just picked stays in view. The offset is read from
+  each row's own scroll listener, so a manual swipe survives the redraw an arriving catalog
+  triggers too, and the posted restore only scrolls a row that is still attached.
+- **Audit** (cassandra, glm-5.3-flash, `~/.hermes/profiles/cassandra/reports/AUDIT_tempus_ndlb78_20261228.md`):
+  **SHIP FIRST**, 2 MEDIUM + 4 LOW, all closed in this build:
+  - M1 `clear()` raced an in-flight fetch: the old bridge's answer could be stored with
+    `fetchedAt = now` and read as fresh for the full TTL after a base-URL switch. `NdlbCharts` now
+    carries a generation bumped by `clear()`; `accept()` drops an answer from another generation
+    (and leaves `inFlight` to the new bridge's own read).
+  - M2 the README/FORK-NOTES "62 files" delta is the count with `ndlb-tempus.patch` and
+    `docs/screenshots/` excluded (the bare range counts the fork's own 14k-line patch file and the
+    8 screenshots, so it reads 71 files / +28,001). Both docs now say so and quote the git range
+    they mean.
+  - L1 a read throwing an unchecked error could wedge `inFlight` forever: `read()` folds any
+    Throwable into a local `Failed`.
+  - L2/L3 manual chip-row scroll was lost on the answer-arrival redraw, and the posted restore
+    could run on a detached row: scroll listener + `isAttachedToWindow()` guard.
+  - L4 `default` / `tag_aliases` / `tag_lanes` are deliberately unread by this client (stated in
+    `FORK-NOTES.md`).
 - **`NdlbChartsTest.kt`** (6 tests, 55 → 61): the live shape (7 groups in, 7 out: tracking gone,
   Bridge appended, Deezer keeps the bridge's 2→8 items), the bridge labels, `resolve()` on every
   start state, the absent-key shapes (`{}`, groups-only, keys-only items, a group with no key), one
