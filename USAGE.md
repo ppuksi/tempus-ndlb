@@ -678,7 +678,7 @@ The landing page, top to bottom:
   that artist. The grey refresh glyph in the header forces a fresh fan-out.
 - **The charts** — the Global Top and Trance charts (10 rows each), with **See all** to open the
   full chart in Top Lists.
-- **The rails**: DJ sets, New & fresh, and the gigs rail (when a gigs service URL is set).
+- **The rails**: DJ sets, New & fresh, and the gigs rail (when the bridge's gigs module is ready).
 
 The whole landing is kept in memory for five minutes and repainted from there, and a background
 warm-up refreshes it (plus the similar rail for the playing artist, the remixes of the playing
@@ -687,9 +687,14 @@ that warm-up, so skipping through a queue does nothing in the background.
 
 ### Top Lists, DJ Sets, Gigs & Festivals
 
-- **Top Lists** — monthly charts with the in-library rows already marked as owned.
+- **Top Lists** — monthly charts with the in-library rows already marked as owned. The source
+  chips (Deezer, EDM Top 100, Hardstyle.com, Beatport, Traxsource, Spotify, Bridge) and the chart
+  chips inside each one are the bridge's own table (`GET /chart-catalog`), so a chart the bridge
+  adds appears here without a new app build; the built-in table is drawn only while that call is
+  in flight or refused (the line under the chips says `Chart list: built-in (…)` then, tap it to
+  ask again).
 - **DJ Sets** — DJ-set search for artists you own, with several engines and a "mixed bag" mode.
-- **Gigs & Festivals** — events near the configured location from the optional gigs service, in a
+- **Gigs & Festivals** — events near the configured location from the bridge's gigs module, in a
   list or a calendar view. Ticket prices show on the rows (cheap green to dear red) where a
   source carries one. Opening an event and coming back keeps the month, the picked day, the rows
   and your scroll position; the month you are reading survives tab switches and rotation.

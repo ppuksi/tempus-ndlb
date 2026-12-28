@@ -7,15 +7,38 @@ index 00000000..947f1206
 +*.png binary
 diff --git a/FORK-CHANGELOG.md b/FORK-CHANGELOG.md
 new file mode 100644
-index 00000000..2cff26c5
+index 00000000..fda9fea2
 --- /dev/null
 +++ b/FORK-CHANGELOG.md
-@@ -0,0 +1,405 @@
+@@ -0,0 +1,428 @@
 +# Fork changelog — tempus-ndlb
 +
 +Fork builds add the `-ndlb.N` suffix to the upstream `versionName` (`4.35.0-ndlb.75` = upstream
 +v4.35.0 + fork build 75). `versionCode` stays upstream's. This file lists the fork's own changes;
 +upstream's `CHANGELOG.md` is left exactly as upstream ships it.
++
++## ndlb.77 — 2026-12-27
++
++`4.35.0-ndlb.77` · 55 ndlb unit tests · **the Discover tab's view registry** (`NdlbViews`): one table
++adds a page.
++
++- **`NdlbViews.kt`** — `NdlbView(id, labelRes, landing, gate, render)`, one row per tab in
++  `NdlbViews.ALL`: Discover, Top Lists, DJ Sets, Gigs & Festivals. `byId`, `visible()` (the table
++  filtered by each gate), `landingId()` and `isLanding()` are the only things the fragment reads.
++- **The fragment reads the table instead of four hard-coded strings.** The tab strip
++  (`fillTabBar`) is built from `NdlbViews.visible()`; the page dispatch in `openPage` and in
++  `onCreateView` is the view's own `open(fragment)` hook (four package-private `pageXxx()` hooks
++  on the fragment); the search row and the Back callback's enabled state come from
++  `NdlbViews.isLanding(page)`; the gate check and its `/modules` retry are the view's `gate()`.
++  A new tab is one `pageXxx()` method plus one row in `ALL` — the gate (the gigs bridge module,
++  `NdlbModules.gigsReady()`) keeps its old behaviour, including the re-ask on a refused open.
++- **`NdlbViewsTest.kt`** — the table's order/ids/labels, exactly one landing page, the gigs gate
++  reading the module answer (a cold process hides Gigs & Festivals), and the deep-link ids being
++  the registry's own (52 → 55 ndlb tests).
++- Verified on the emulator (`ndlb` AVD, `4.35.0-ndlb.77`): four tabs on the landing, Top Lists,
++  DJ Sets and Gigs & Festivals each render through the registry, system Back from Gigs returns to
++  the landing, the tab strip drops Gigs & Festivals when the bridge answers no module state (dead
++  base URL → three tabs, "Charts unavailable") and brings it back once the bridge answers again.
 +
 +## ndlb.76 — 2026-12-27
 +
@@ -418,11 +441,31 @@ index 00000000..2cff26c5
 +track fetch flow and the artist-page missing-albums section. 35 unit tests.
 diff --git a/FORK-NOTES.md b/FORK-NOTES.md
 new file mode 100644
-index 00000000..83b27362
+index 00000000..ce5ee7f8
 --- /dev/null
 +++ b/FORK-NOTES.md
-@@ -0,0 +1,73 @@
+@@ -0,0 +1,98 @@
 +# FORK-NOTES — tempus-ndlb
++
++## Discover tab views registry (ndlb.77)
++
++The Discover tab's pages are a table now: `app/src/main/java/com/eddyizm/tempus/ndlb/NdlbViews.kt`
++holds `NdlbView(id, labelRes, landing, gate, render)` and `NdlbViews.ALL` = Discover, Top Lists,
++DJ Sets, Gigs & Festivals. The fragment (`NdlbDiscoverFragment`) reads it and nothing else:
++
++- the tab strip (`fillTabBar`) is `NdlbViews.visible()` — the table filtered by each `gate()`, so
++  the gigs bridge-module gate (`NdlbModules.gigsReady()`) hides and shows the tab as before;
++- `openPage(id)` looks the view up (`byId`), refuses a shut gate (asking `/modules` once more and
++  re-opening when the bridge says yes), then calls `view.open(this)`; `onCreateView` restores
++  `page` and calls the same hook;
++- the render hooks are four package-private fragment methods `pageDiscover()` / `pageTopLists()` /
++  `pageDjSets()` / `pageGigs()` (the gigs one carries the state resets that used to sit in
++  `openPage`);
++- the search row and the Back callback read `NdlbViews.isLanding(page)`; `landingId()` is the
++  saved-state default and what Back returns to.
++
++Adding a page = one `pageXxx()` method + one row in `ALL`. `NdlbViewsTest.kt` pins the table
++(ids/order/labels, one landing, the gigs gate on the module answer, the deep-link ids).
 +
 +## Gigs through the bridge (plan 1A M3, ndlb.76)
 +
@@ -442,11 +485,15 @@ index 00000000..83b27362
 +|---|---|
 +| upstream | eddyizm/tempus, tag `v4.35.0` (upstream `main` HEAD at rebase time, 2026-12-23) |
 +| branch | `ndlb` |
-+| delta | 56 files, +12,229 lines, -171 against the tag at build `ndlb.75` (`ndlb-tempus.patch` = `git diff v4.35.0..<source commit>` of that build, about 13,010 lines, 56 file headers; the docs commit that carries the patch sits on top of it and is not in it; the patch file itself and `docs/screenshots/` are excluded) |
++| delta | 60 files, +12,863 lines, -171 against the tag at build `ndlb.77` (`ndlb-tempus.patch` = `git diff v4.35.0..<source commit>` of that build, 13,665 lines, 60 file headers; the docs commit that carries the patch sits on top of it and is not in it; the patch file itself and `docs/screenshots/` are excluded) |
 +| licence | GPL-3.0, upstream's, unchanged |
-+| new code | `app/src/main/java/com/eddyizm/tempus/ndlb/` — 20 files, about 9,970 lines |
++| new code | `app/src/main/java/com/eddyizm/tempus/ndlb/` — 22 files, about 10,400 lines |
 +
 +## What the diff touches
++
++The module map (what to change for a new tab, a new bridge call, a new row action, a new cached
++payload, a new setting) is the "Code layout" table in `README.md` — one row per concept, and the
++Discover tabs are a registry (`NdlbViews.ALL`), not four branches in the fragment.
 +
 +New package `com.eddyizm.tempus.ndlb`: `NdlbDiscoverFragment.java` (the tab host: Discover, Top
 +Lists, DJ Sets, Gigs & Festivals), `NdlbSection.java` (artist-page section), `NdlbDownloads.java`
@@ -459,9 +506,10 @@ index 00000000..83b27362
 +settles), `NdlbLandingCache.java` / `NdlbArtistCache.java` (the Discover landing's and the artist
 +page's in-memory payloads), `NdlbDeepLink.java`, `NdlbImages.java`, and the Kotlin pieces
 +`NdlbApi.kt` (bridge client), `NdlbModels.kt`, `NdlbSettings.kt`, `NdlbText.kt`,
-+`NdlbSettingsActivity.kt` + `NdlbSettingsFragment.kt` (the fork's own settings page,
-+`res/xml/ndlb_preferences.xml`). Unit tests for the models and text helpers are new files too
-+(`Ndlb*Test.kt`, 49 tests, all green).
++`NdlbModules.kt` (the bridge module map and the gigs gate), `NdlbViews.kt` (the Discover tab's
++view registry), `NdlbSettingsActivity.kt` + `NdlbSettingsFragment.kt` (the fork's own settings
++page, `res/xml/ndlb_preferences.xml`). Unit tests for the models, the text helpers, the module
++gate and the view registry are new files too (`Ndlb*Test.kt`, 55 tests, all green).
 +
 +Upstream edits: the artist page (fragment + layout sector), the player controller (the Remixes
 +badge, next to the devices button upstream added in v4.35.0) and the player bottom sheet (the
@@ -496,10 +544,10 @@ index 00000000..83b27362
 +This repo is published standalone, not as a GitHub fork: GitHub hides forks from repository search by default.
 +Push the branch as a normal repo, keep GPL-3.0, credit upstream in the first README line.
 diff --git a/README.md b/README.md
-index ee9f2adf..a8c7df1c 100644
+index ee9f2adf..55dc4146 100644
 --- a/README.md
 +++ b/README.md
-@@ -1,175 +1,124 @@
+@@ -1,175 +1,152 @@
 -<p align="center">
 -  <picture>
 -    <source media="(prefers-color-scheme: dark)" srcset="mockup/svg/tempus-horizontal-banner-dark.png" width="250">
@@ -597,10 +645,10 @@ index ee9f2adf..a8c7df1c 100644
 +with the ndlb tabs added on top of the bridge: Discover, Top Lists, DJ Sets, Gigs & Festivals.
 +
 +- Upstream base: `v4.35.0`
-+- Branch: `ndlb` — 56 files changed, +12,229/−171 against the tag at build `ndlb.75`;
++- Branch: `ndlb` — 60 files changed, +12,863/−171 against the tag at build `ndlb.77`;
 +  `ndlb-tempus.patch` is that build's source commit diffed — `git diff v4.35.0..<source commit>`
-+  (the docs commit that carries the patch comes after it and is not in it; about 13,010 lines over
-+  56 file headers; the patch file itself and `docs/screenshots/` excluded)
++  (the docs commit that carries the patch comes after it and is not in it; 13,665 lines over
++  60 file headers; the patch file itself and `docs/screenshots/` excluded)
 +- Licence: GPL-3.0 (upstream's licence, kept)
 +
 +## What this fork adds
@@ -612,7 +660,7 @@ index ee9f2adf..a8c7df1c 100644
 +| **Discover** | a **"More like <artist>" rail** built from the artist that is playing, similar artists and albums, top songs, artist catalogue, missing albums, album detail, artist image, request album / discography / artist |
 +| **Top Lists** | monthly charts (in-library vs not owned) |
 +| **DJ Sets** | DJ-set search and fetch for artists you own, with in-library detection |
-+| **Gigs & Festivals** | gigs and festivals from the optional `gigs` service: list and calendar views, ticket prices on the rows (green to red), and the month, day, rows and scroll position survive opening an event and coming back |
++| **Gigs & Festivals** | gigs and festivals from the bridge's `gigs` module: list and calendar views, ticket prices on the rows (green to red), and the month, day, rows and scroll position survive opening an event and coming back. The tab exists only while `GET <bridge>/modules` says the module is configured and available |
 +
 +Plus: a remix dialog on a track, a "request a song" (fetch) flow in the Downloads tab, and the
 +single-track lane hooked to the bridge's `POST /track`.
@@ -630,15 +678,43 @@ index ee9f2adf..a8c7df1c 100644
 +track settles (a fast track change cancels it), so opening the tab or the playing artist's page
 +takes no read at all.
 +
-+The new code is the package `com.eddyizm.tempus.ndlb` (twenty files, about 9,970 lines):
-+`NdlbDiscoverFragment.java`, `NdlbSection.java`, `NdlbDownloads.java`, `NdlbPlay.java`,
-+`NdlbRemixDialog.java`, `NdlbActions.java`, `NdlbPreviewer.java`, `NdlbFetches.java`,
-+`NdlbNowPlaying.java`, `NdlbPrefetch.java`, `NdlbLandingCache.java`, `NdlbArtistCache.java`,
-+`NdlbDeepLink.java`, `NdlbImages.java`, `NdlbApi.kt`, `NdlbModels.kt`, `NdlbSettings.kt`,
-+`NdlbText.kt`, `NdlbSettingsActivity.kt`, `NdlbSettingsFragment.kt`.
-+Small upstream edits wire the fragment, the layout sector, the strings, the settings entry, the
-+track menu and the settings activity. Five unit test files (49 tests) sit under
-+`app/src/test/java/com/eddyizm/tempus/ndlb/`.
++The new code is the package `com.eddyizm.tempus.ndlb`: 22 files, about 10,400 lines, with seven
++unit test files (55 tests) under `app/src/test/java/com/eddyizm/tempus/ndlb/`. Outside the package
++the fork edits 10 upstream classes and 9 upstream resource files (plus `build.gradle` and the
++manifest) and adds its own drawables and `res/xml/ndlb_preferences.xml`.
++
++## Code layout: one table per concept, small seams into upstream
++
++Everything the fork adds lives in the one `ndlb` package, and each concept has exactly one place
++to change:
++
++| you want to… | change |
++|---|---|
++| add a Discover tab | one row in `NdlbViews.ALL` + one `pageXxx()` hook on `NdlbDiscoverFragment` |
++| add a bridge endpoint | `NdlbApi` (pure URL/body builders, unit-tested) + a model in `NdlbModels` |
++| gate a screen on a bridge module | that view's `gate` lambda (`NdlbModules.ready(...)`) |
++| add a row action glyph | `NdlbActions` (the only painter of golden play / download / preview) |
++| start a track fetch | `NdlbFetches.attach(...)` (process-wide: one POST, one poll loop, one status word) |
++| play a 30 s preview | `NdlbPreviewer` (one app-wide owner, gives the playback back) |
++| cache or warm a payload | `NdlbLandingCache` / `NdlbArtistCache` + `NdlbPrefetch` |
++| store a setting | `NdlbSettings` + `NdlbSettingsActivity` / `NdlbSettingsFragment` |
++
++| file | role |
++|---|---|
++| `NdlbViews.kt` | the Discover tab registry: `NdlbView(id, labelRes, landing, gate, render)` — the tab strip, page dispatch, landing search row and Back rules all read this table |
++| `NdlbModules.kt` | the bridge's module map (`GET <bridge>/modules`, 30 s process-wide): the gigs gate every gigs surface reads |
++| `NdlbApi.kt`, `NdlbModels.kt`, `NdlbText.kt` | the bridge client (every request built by a pure, testable function), the response models, the credit/title rules |
++| `NdlbDiscoverFragment.java` | the Discover tab host: four pages, their state, the Back ladder |
++| `NdlbSection.java`, `NdlbDownloads.java`, `NdlbRemixDialog.java` | the artist-page section, the Downloads tab's bridge section, the remix dialog |
++| `NdlbFetches.java`, `NdlbActions.java`, `NdlbPreviewer.java`, `NdlbImages.java`, `NdlbPlay.java` | the shared primitives: fetch registry, row glyphs, preview player, cover loading, playing a library track |
++| `NdlbLandingCache.java`, `NdlbArtistCache.java`, `NdlbPrefetch.java`, `NdlbNowPlaying.java`, `NdlbDeepLink.java` | the memory caches, the +5 s warm-up, the playing-artist seed, the cross-screen deep link |
++| `NdlbSettings.kt` + the settings activity/fragment | the bridge URL and token and the fork's own settings page |
++
++The bridge is the only address the app knows (the module contract is in the bridge repo,
++`docs/DISCOVER-CONTRACT.md`): the gigs service is a bridge **module** served under
++`<bridge>/gigs/`, announced by `GET <bridge>/modules`, so there is no second URL in the app and
++the Gigs & Festivals tab, the landing rail and the track menu's Gigs row appear only while the
++bridge says the module is configured and available.
 +
 +## Screenshots
  
@@ -724,7 +800,7 @@ index ee9f2adf..a8c7df1c 100644
 +|---|---|
 +| `ndlb_base_url` | the bridge base URL, e.g. `http://your-bridge:8687` |
 +| `ndlb_token` | the `BRIDGE_TOKEN` value, sent as `X-NDLB-Token` |
-+| `ndlb_gigs_url` | the optional gigs service base URL (empty = the landing's gigs rail is not drawn and the Gigs page says the service is not configured) |
++| `ndlb_gigs_url` | **ignored since ndlb.76** — the gigs service is a bridge module now (`GET <bridge>/modules`, served under `<bridge>/gigs/`); a pref left by an older build is never used as a URL and is removed at the next start |
 +| `ndlb_gigs_loc` | the saved location id the Gigs rail and the Gigs tab search from (blank = the service's home); `ndlb_gigs_loc_label` is its display name |
 +| `ndlb_mix_source` | default DJ-set search source (YouTube / Mixcloud / … / Mixed bag) |
 +| `ndlb_mix_bag` | the mixed-bag engines ticked on the DJ Sets page (empty = every engine on the bridge) |
@@ -752,7 +828,7 @@ index ee9f2adf..a8c7df1c 100644
 -[**Buy me a Ko-Fi**](https://ko-fi.com/eddyizm)  
 +```bash
 +./gradlew assembleTempusDebug          # flavor names come from upstream's app/build.gradle
-+./gradlew :app:testTempusDebugUnitTest --tests "com.eddyizm.tempus.ndlb.*"   # 49 unit tests
++./gradlew :app:testTempusDebugUnitTest --tests "com.eddyizm.tempus.ndlb.*"   # 55 ndlb unit tests
 +```
  
 -## License
@@ -762,10 +838,10 @@ index ee9f2adf..a8c7df1c 100644
 -Tempus is released under the [GNU General Public License v3.0](LICENSE). Feel free to modify, distribute, and use the app in accordance with the terms of the license. Contributions to the project are also welcome. 
 +## Versioning and changelog
  
-+- `versionName` is the upstream base plus the fork suffix: **`4.35.0-ndlb.75`** = upstream v4.35.0,
-+  fork build 75. `versionCode` matches upstream's; the APK is `com.eddyizm.tempus.debug`,
++- `versionName` is the upstream base plus the fork suffix: **`4.35.0-ndlb.77`** = upstream v4.35.0,
++  fork build 77. `versionCode` matches upstream's; the APK is `com.eddyizm.tempus.debug`,
 +  debug-signed, so it installs alongside an upstream install rather than over it.
-+- Every public cut is a tag/release `ndlb.N` (e.g. `ndlb.75`) carrying its APK; the release notes
++- Every public cut is a tag/release `ndlb.N` (e.g. `ndlb.77`) carrying its APK; the release notes
 +  name the APK, its sha256 and the test count.
 +- **`FORK-CHANGELOG.md`** lists what each fork build changed. Upstream's `CHANGELOG.md` is
 +  untouched and still describes upstream's own releases.
@@ -874,7 +950,7 @@ index de45e0aa..bcb12c1d 100644
  
  ### Airsonic Distorted Playback
 diff --git a/app/build.gradle b/app/build.gradle
-index a29b1ebd..cf683f3a 100644
+index a29b1ebd..8bc783ff 100644
 --- a/app/build.gradle
 +++ b/app/build.gradle
 @@ -17,6 +17,9 @@ android {
@@ -883,7 +959,7 @@ index a29b1ebd..cf683f3a 100644
          versionName '4.35.0'
 +        // ndlb fork: makes the fork's build identifiable on the phone (Settings/About) and in the
 +        // APK metadata. Bump the number for every build handed out.
-+        versionNameSuffix '-ndlb.77'
++        versionNameSuffix '-ndlb.78'
          testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
  
          javaCompileOptions {
@@ -1133,10 +1209,10 @@ index 00000000..ac37419c
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbApi.kt b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbApi.kt
 new file mode 100644
-index 00000000..a9fc958a
+index 00000000..df17193c
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbApi.kt
-@@ -0,0 +1,724 @@
+@@ -0,0 +1,737 @@
 +package com.eddyizm.tempus.ndlb
 +
 +import android.content.Context
@@ -1559,6 +1635,19 @@ index 00000000..a9fc958a
 +        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
 +        val parsed = "$base/mix-engines".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
 +        return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbMixEngines::class.java)
++    }
++
++    /**
++     * `GET /chart-catalog` — the bridge's own chart table (every chart + its picker grouping):
++     * what the Top Lists page draws instead of a static list (see [NdlbCharts]). Open GET, no
++     * token, pure bridge data (no upstream call). pageScoped = false: the answer is cached per
++     * process by [NdlbCharts], so it must not be aborted when the page moves on.
++     */
++    fun chartCatalog(context: Context): NdlbOutcome<NdlbChartCatalog> {
++        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
++        val parsed = "$base/chart-catalog".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
++        return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(),
++            NdlbChartCatalog::class.java, pageScoped = false)
 +    }
 +
 +    /** `GET /release-group?mbid=` — album detail + tracklist. */
@@ -1996,6 +2085,332 @@ index 00000000..00af11f7
 +        }
 +    }
 +}
+diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbCharts.kt b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbCharts.kt
+new file mode 100644
+index 00000000..243aa315
+--- /dev/null
++++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbCharts.kt
+@@ -0,0 +1,320 @@
++package com.eddyizm.tempus.ndlb
++
++import android.content.Context
++import android.os.Handler
++import android.os.Looper
++import android.util.Log
++import java.util.concurrent.ExecutorService
++import java.util.concurrent.Executors
++import java.util.concurrent.ThreadFactory
++
++/**
++ * `GET <bridge>/chart-catalog` — the Top Lists picker's table, served by the bridge — and the one
++ * place the app reads it.
++ *
++ * The picker used to carry a static copy of the chart list in [NdlbDiscoverFragment] (`TL_GROUPS`
++ * / `TL_KEYS` / `TL_LABELS`: 38 charts in six hand-kept groups). A chart added to the bridge's
++ * CHART_GENRES stayed invisible in the app until a new build shipped. The bridge answers its own
++ * grouping now (`groups[{key,label,items[{key,label}]}]` next to `charts[{key,label,kind}]`), and
++ * the desktop fork reads the same answer, so a new chart shows up in both clients with no client
++ * release:
++ *
++ *  - [picker] is what the screen draws: the bridge's groups, with every item that is not a chart
++ *    the bridge serves (`charts[]`) dropped. That is how the `tracking` group goes: its item is
++ *    the `__movers__` pseudo key, a movers lane and not a `/charts?genre=` chart — asking `/charts`
++ *    for it answers 400. Every chart of `charts[]` sitting in no group is appended as a trailing
++ *    "Bridge" group, exactly like the desktop fork's picker.
++ *  - [FALLBACK] is the built-in table of the previous build, kept as the fallback for the two
++ *    states where a catalog cannot be drawn: the first answer is still in flight, or the bridge
++ *    refused (the page then draws a tappable note naming the bridge's reason). A stored
++ *    chart/group id is validated against the CATALOG when one is there, never against these
++ *    arrays: a chart the bridge adds is a valid position the moment the catalog names it, before
++ *    the built-in table is ever touched again.
++ *
++ * One answer per process, kept [TTL_MS] (the catalog is pure data on the bridge: it changes only
++ * when the bridge gains a chart): [refresh] from the page, [ensure] from the prefetch worker. A
++ * failed refresh keeps the last good answer, and only the very first read stores a failure, so the
++ * screen can say why it is on the built-in table. [stale] is the TTL test the page uses to decide
++ * whether to ask again (a FAILED first answer is fresh for the TTL and the page offers a tap to
++ * retry instead of looping).
++ */
++object NdlbCharts {
++    private const val TAG = "NdlbCharts"
++    const val TTL_MS = 10 * 60 * 1000L
++
++    /** The trailing group for charts no bridge group lists (the desktop picker's key and label). */
++    const val BRIDGE_GROUP = "bridge"
++    const val BRIDGE_LABEL = "Bridge"
++
++    /** One picker group: the chip row's keys and labels, in the bridge's order. */
++    class Group(
++        @JvmField val key: String,
++        @JvmField val label: String,
++        @JvmField val keys: Array<String>,
++        @JvmField val labels: Array<String>,
++    ) {
++        fun has(key: String): Boolean = keys.contains(key)
++
++        /** The bridge's own wording for a chart key; the key itself when it is not in this group. */
++        fun labelOf(key: String): String = labels.getOrElse(keys.indexOf(key)) { key }
++    }
++
++    /** A resolved picker position: the group chip and the chart chip inside it. */
++    class Pick(@JvmField val group: String, @JvmField val chart: String)
++
++    /**
++     * The built-in table = the pre-catalog `TL_*` arrays, verbatim (same order, same wording).
++     * Deezer carries all 16 of its charts here, because the bridge's grouping puts the eight
++     * "other genre" ones in the trailing Bridge group.
++     */
++    @JvmField
++    val FALLBACK: List<Group> = listOf(
++        Group(
++            "deezer", "Deezer",
++            arrayOf(
++                "all", "pop", "rap", "rock", "dance", "electro", "rnb", "alternative",
++                "jazz", "metal", "soul", "blues", "folk", "reggae", "classical", "latin",
++            ),
++            arrayOf(
++                "Global Top", "Pop", "Rap / Hip-Hop", "Rock", "Dance", "Electro", "R&B", "Alternative",
++                "Jazz", "Metal", "Soul & Funk", "Blues", "Folk", "Reggae", "Classical", "Latin",
++            ),
++        ),
++        Group(
++            "edm", "EDM Top 100",
++            arrayOf("hardstyle", "trance", "techno", "tech-house", "house", "drum-and-bass", "dubstep", "hardcore"),
++            arrayOf("Hardstyle", "Trance", "Techno", "Tech House", "House", "Drum & Bass", "Dubstep", "Hardcore"),
++        ),
++        Group(
++            "hardstyle", "Hardstyle.com",
++            arrayOf("hardstyle-com", "hardcore-com"),
++            arrayOf("Hardstyle Top 100", "Hardcore Top 100"),
++        ),
++        Group(
++            "beatport", "Beatport",
++            arrayOf(
++                "beatport-top", "beatport-releases-top", "beatport-hype", "beatport-hard-dance",
++                "beatport-hard-techno", "beatport-trance", "beatport-techno", "beatport-tech-house",
++                "beatport-house", "beatport-drum-bass", "beatport-dubstep", "beatport-psy-trance",
++                "beatport-melodic",
++            ),
++            arrayOf(
++                "Beatport Top 100", "Top 100 Releases", "Hype Top 100", "Hard Dance / Hardcore",
++                "Hard Techno", "Trance", "Techno", "Tech House", "House", "Drum & Bass", "Dubstep",
++                "Psy-Trance", "Melodic House & Techno",
++            ),
++        ),
++        Group(
++            "traxsource", "Traxsource",
++            arrayOf("traxsource-top", "traxsource-preorders"),
++            arrayOf("Traxsource Top 100", "Pre-orders"),
++        ),
++        Group(
++            "spotify", "Spotify",
++            arrayOf("spotify-global", "spotify-global-weekly", "spotify-finland", "spotify-finland-weekly"),
++            arrayOf("Spotify Global", "Global Weekly", "Spotify Finland", "Finland Weekly"),
++        ),
++    )
++
++    /* ---------- pure rules (unit-tested on the JVM, no Context) ---------- */
++
++    /**
++     * The groups one catalog answer yields. Empty when there is no answer, no groups, or every
++     * group item is something the bridge does not serve as a chart — the caller then shows
++     * [FALLBACK]. `charts[]` absent (a bridge answering groups only) means "trust the groups as
++     * they are": nothing is filtered out and no Bridge group is added.
++     */
++    @JvmStatic
++    fun groupsOf(outcome: NdlbOutcome<NdlbChartCatalog>?): List<Group> {
++        val cat = (outcome as? NdlbOutcome.Ok)?.value ?: return emptyList()
++        val raw = cat.groups ?: return emptyList()
++        val charts = (cat.charts ?: emptyList()).mapNotNull { it.key?.trim()?.ifEmpty { null } }
++        val known = charts.toSet()
++        val listed = HashSet<String>()
++        val out = ArrayList<Group>()
++        for (g in raw) {
++            val gkey = g.key?.trim().orEmpty()
++            if (gkey.isEmpty()) continue
++            val items = ArrayList<NdlbChartGroupItem>()
++            for (it in g.items ?: emptyList()) {
++                val k = it.key?.trim().orEmpty()
++                if (k.isEmpty()) continue
++                if (known.isNotEmpty() && !known.contains(k)) continue   // not a /charts lane (movers)
++                if (!listed.add(k)) continue                             // a chart lives in one group
++                items.add(it)
++            }
++            if (items.isEmpty()) continue
++            out.add(
++                Group(
++                    gkey,
++                    g.label?.trim()?.ifEmpty { null } ?: gkey,
++                    items.map { it.key!!.trim() }.toTypedArray(),
++                    items.map { it.label?.trim()?.ifEmpty { null } ?: it.key!!.trim() }.toTypedArray(),
++                )
++            )
++        }
++        val extra = ArrayList<NdlbChartRef>()
++        for (c in cat.charts ?: emptyList()) {
++            val k = c.key?.trim().orEmpty()
++            if (k.isEmpty() || !listed.add(k)) continue
++            extra.add(c)
++        }
++        if (extra.isNotEmpty()) {
++            out.add(
++                Group(
++                    BRIDGE_GROUP, BRIDGE_LABEL,
++                    extra.map { it.key!!.trim() }.toTypedArray(),
++                    extra.map { it.label?.trim()?.ifEmpty { null } ?: it.key!!.trim() }.toTypedArray(),
++                )
++            )
++        }
++        return out
++    }
++
++    /** What the Top Lists page draws right now: the catalog's groups, else the built-in table. */
++    @JvmStatic
++    @JvmOverloads
++    fun picker(outcome: NdlbOutcome<NdlbChartCatalog>? = peek()): List<Group> {
++        val groups = groupsOf(outcome)
++        return if (groups.isEmpty()) FALLBACK else groups
++    }
++
++    /** True while the page is drawing the built-in table (no catalog answer to draw). */
++    @JvmStatic
++    @JvmOverloads
++    fun builtin(outcome: NdlbOutcome<NdlbChartCatalog>? = peek()): Boolean = groupsOf(outcome).isEmpty()
++
++    /**
++     * Resolve a stored/asked position against [groups]: a chart the table knows keeps itself and
++     * lands its group on the one that owns it; anything else falls to the group asked for, and to
++     * that group's first chart. Never returns an empty chart while a group has one.
++     */
++    @JvmStatic
++    fun resolve(groups: List<Group>, groupKey: String?, chartKey: String?): Pick {
++        if (groups.isEmpty()) return Pick(groupKey?.trim().orEmpty(), chartKey?.trim().orEmpty())
++        val chart = chartKey?.trim().orEmpty()
++        if (chart.isNotEmpty()) {
++            for (g in groups) if (g.has(chart)) return Pick(g.key, chart)
++        }
++        val want = groupKey?.trim().orEmpty()
++        val g = groups.firstOrNull { it.key == want } ?: groups[0]
++        return Pick(g.key, g.keys.firstOrNull() ?: "")
++    }
++
++    /** The table's own label for a chart key (falls back to the key itself). */
++    @JvmStatic
++    fun labelOf(groups: List<Group>, chartKey: String?): String {
++        val key = chartKey?.trim().orEmpty()
++        for (g in groups) if (g.has(key)) return g.labelOf(key)
++        return key
++    }
++
++    /* ---------- one answer per process ---------- */
++
++    // Lazy: the pure functions above are unit-tested on the JVM, where there is no Looper.
++    private val MAIN: Handler by lazy { Handler(Looper.getMainLooper()) }
++    private val WORKER: ExecutorService by lazy {
++        Executors.newSingleThreadExecutor(
++            object : ThreadFactory {
++                override fun newThread(r: Runnable): Thread =
++                    Thread(r, "ndlb-chartcat").apply { isDaemon = true }
++            }
++        )
++    }
++
++    /** Guarded by `this`. */
++    private var cached: NdlbOutcome<NdlbChartCatalog>? = null
++    private var fetchedAt = 0L
++    private var inFlight = false
++    private val waiting = ArrayList<Runnable>()
++
++    /** The answer the page reads right now: null before the bridge has answered once. */
++    @JvmStatic
++    fun peek(): NdlbOutcome<NdlbChartCatalog>? = synchronized(this) { cached }
++
++    /** True when there is nothing to read or the last read is older than [TTL_MS]. */
++    @JvmStatic
++    fun stale(): Boolean = synchronized(this) {
++        fetchedAt == 0L || System.currentTimeMillis() - fetchedAt >= TTL_MS
++    }
++
++    /** Drop the cached answer: another bridge base URL means another chart table. */
++    @JvmStatic
++    fun clear() {
++        synchronized(this) {
++            cached = null
++            fetchedAt = 0L
++            inFlight = false
++            waiting.clear()
++        }
++    }
++
++    /**
++     * Ask the bridge when the answer is missing or older than [TTL_MS]; callers that arrive while
++     * a read is running share its answer. `onAnswer` runs on the main thread after the answer that
++     * is current has been stored — also when nothing had to be fetched. A plain Runnable so Java
++     * callers pass an ordinary lambda.
++     */
++    @JvmStatic
++    @JvmOverloads
++    fun refresh(context: Context, onAnswer: Runnable? = null) {
++        val app = context.applicationContext
++        val fetchNow: Boolean
++        synchronized(this) {
++            if (onAnswer != null) waiting.add(onAnswer)
++            if (inFlight) return
++            fetchNow = cached !is NdlbOutcome.Ok || System.currentTimeMillis() - fetchedAt >= TTL_MS
++            if (fetchNow) inFlight = true
++        }
++        if (!fetchNow) {
++            deliver()
++            return
++        }
++        WORKER.execute {
++            accept(NdlbApi.chartCatalog(app))
++            deliver()
++        }
++    }
++
++    /**
++     * Worker-thread form (the prefetch warm, the page's own thread): refresh when stale and
++     * return whatever answer is current afterwards.
++     */
++    @JvmStatic
++    fun ensure(context: Context): NdlbOutcome<NdlbChartCatalog>? {
++        val app = context.applicationContext
++        val need = synchronized(this) {
++            cached !is NdlbOutcome.Ok || System.currentTimeMillis() - fetchedAt >= TTL_MS
++        }
++        if (need) accept(NdlbApi.chartCatalog(app))
++        return peek()
++    }
++
++    /** Store one answer: an Ok always replaces the table, a failure only when nothing is cached. */
++    private fun accept(out: NdlbOutcome<NdlbChartCatalog>) {
++        synchronized(this) {
++            fetchedAt = System.currentTimeMillis()
++            if (out is NdlbOutcome.Ok) cached = out
++            else if (cached == null) cached = out
++            inFlight = false
++        }
++        Log.i(TAG, "chart-catalog answer: " + describe(out))
++    }
++
++    /** Hand the current answer to every waiting callback on the main thread. */
++    private fun deliver() {
++        val callbacks: List<Runnable>
++        synchronized(this) {
++            callbacks = ArrayList(waiting)
++            waiting.clear()
++        }
++        MAIN.post { callbacks.forEach { it.run() } }
++    }
++
++    private fun describe(out: NdlbOutcome<NdlbChartCatalog>): String {
++        if (out !is NdlbOutcome.Ok) return "failed: " + NdlbUi.describe(out)
++        val v = out.value
++        return "ok, charts=" + (v.charts?.size ?: 0) + ", groups=" + (v.groups?.size ?: 0) +
++            ", picker=" + groupsOf(out).joinToString("+") { it.key + ":" + it.keys.size }
++    }
++}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbDeepLink.java b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbDeepLink.java
 new file mode 100644
 index 00000000..41afe9a6
@@ -2063,10 +2478,10 @@ index 00000000..41afe9a6
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbDiscoverFragment.java b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbDiscoverFragment.java
 new file mode 100644
-index 00000000..33dc52f9
+index 00000000..137dd421
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbDiscoverFragment.java
-@@ -0,0 +1,4112 @@
+@@ -0,0 +1,4113 @@
 +package com.eddyizm.tempus.ndlb;
 +
 +import android.content.Context;
@@ -2211,36 +2626,12 @@ index 00000000..33dc52f9
 +    private LinearLayout tabBar;
 +    private androidx.activity.OnBackPressedCallback backCb;
 +
-+    /** Top Lists page: the source group (Deezer, EDM Top 100, Beatport…) and the chart inside it. */
-+    private static final String[] TL_GROUPS = {"deezer", "edm", "hardstyle", "beatport", "traxsource", "spotify"};
-+    private static final String[] TL_GROUP_LABELS = {"Deezer", "EDM Top 100", "Hardstyle.com", "Beatport", "Traxsource", "Spotify"};
-+    private static final String[][] TL_KEYS = {
-+            // the bridge carries 16 Deezer charts; dropping the 8 "other genre" ones left them
-+            // unreachable from the app (cassandra D7, 2026-12-20)
-+            {"all", "pop", "rap", "rock", "dance", "electro", "rnb", "alternative",
-+                    "jazz", "metal", "soul", "blues", "folk", "reggae", "classical", "latin"},
-+            {"hardstyle", "trance", "techno", "tech-house", "house", "drum-and-bass", "dubstep", "hardcore"},
-+            {"hardstyle-com", "hardcore-com"},
-+            {"beatport-top", "beatport-releases-top", "beatport-hype", "beatport-hard-dance",
-+                    "beatport-hard-techno", "beatport-trance", "beatport-techno", "beatport-tech-house",
-+                    "beatport-house", "beatport-drum-bass", "beatport-dubstep", "beatport-psy-trance",
-+                    "beatport-melodic"},
-+            {"traxsource-top", "traxsource-preorders"},
-+            {"spotify-global", "spotify-global-weekly", "spotify-finland", "spotify-finland-weekly"},
-+    };
-+    private static final String[][] TL_LABELS = {
-+            {"Global Top", "Pop", "Rap / Hip-Hop", "Rock", "Dance", "Electro", "R&B", "Alternative",
-+                    "Jazz", "Metal", "Soul & Funk", "Blues", "Folk", "Reggae", "Classical", "Latin"},
-+            {"Hardstyle", "Trance", "Techno", "Tech House", "House", "Drum & Bass", "Dubstep", "Hardcore"},
-+            {"Hardstyle Top 100", "Hardcore Top 100"},
-+            {"Beatport Top 100", "Top 100 Releases", "Hype Top 100", "Hard Dance / Hardcore",
-+                    "Hard Techno", "Trance", "Techno", "Tech House", "House", "Drum & Bass", "Dubstep",
-+                    "Psy-Trance", "Melodic House & Techno"},
-+            {"Traxsource Top 100", "Pre-orders"},
-+            {"Spotify Global", "Global Weekly", "Spotify Finland", "Finland Weekly"},
-+    };
++    /** Top Lists page: the group chip and the chart inside it — the state the page remembers. */
 +    private String toplistsGroup = "deezer";
 +    private String toplistsChart = "all";
++    /** Scroll of the two chip rows: a chip tap redraws the page, and the rows must stay put. */
++    private int tlGroupScroll;
++    private int tlChartScroll;
 +    private LinearLayout tlBody;
 +
 +    private static final String[] GIG_WHEN = {"week", "month", "3m", "all"};
@@ -4960,24 +5351,6 @@ index 00000000..33dc52f9
 +
 +    /* ---------- Top Lists page (every chart source the bridge carries) ---------- */
 +
-+    /** Group index that owns a chart key; -1 when unknown. */
-+    private static int groupOfChart(final String key) {
-+        for (int g = 0; g < TL_KEYS.length; g++) {
-+            for (String k : TL_KEYS[g]) if (k.equals(key)) return g;
-+        }
-+        return -1;
-+    }
-+
-+    /** The human label of a chart key (falls back to the key itself). */
-+    private static String labelOfChart(final String key) {
-+        for (int g = 0; g < TL_KEYS.length; g++) {
-+            for (int i = 0; i < TL_KEYS[g].length; i++) {
-+                if (TL_KEYS[g][i].equals(key) && i < TL_LABELS[g].length) return TL_LABELS[g][i];
-+            }
-+        }
-+        return key;
-+    }
-+
 +    /**
 +     * The "still fetching in the background" line with a tap to refresh. The bridge answers
 +     * `{pending:true, items:[]}` for a cold chart / shows / dj-sets request; drawing that as
@@ -4992,11 +5365,9 @@ index 00000000..33dc52f9
 +
 +    /** Open the Top Lists page on a given chart (the landing page's "See all" lands here). */
 +    private void openTopChart(final String key) {
-+        int g = groupOfChart(key);
-+        if (g >= 0) {
-+            toplistsGroup = TL_GROUPS[g];
-+            toplistsChart = key;
-+        }
++        NdlbCharts.Pick pick = NdlbCharts.resolve(NdlbCharts.picker(), toplistsGroup, key);
++        toplistsGroup = pick.group;
++        toplistsChart = pick.chart;
 +        openPage(NdlbViews.TOP_LISTS);
 +    }
 +
@@ -5005,24 +5376,64 @@ index 00000000..33dc52f9
 +        clear();
 +        page = NdlbViews.TOP_LISTS;
 +        refreshChrome();
-+        content.addView(chipRow(TL_GROUPS, TL_GROUP_LABELS, toplistsGroup, k -> {
-+            toplistsGroup = k;
-+            int gi = 0;
-+            for (int i = 0; i < TL_GROUPS.length; i++) if (TL_GROUPS[i].equals(k)) gi = i;
-+            toplistsChart = TL_KEYS[gi][0];
++        // The picker's table is the bridge's own (`GET /chart-catalog`, one answer per process in
++        // NdlbCharts). Nothing cached yet, or the answer is older than its TTL: draw from what is
++        // there (the built-in table when there is nothing) and let the answer redraw this page.
++        // The stale case draws the catalog it already has and refreshes behind it; only a page
++        // whose very first read FAILED says so (the line under the chips) and waits for a tap,
++        // because a failed answer is fresh for the TTL and cannot loop back here.
++        final NdlbOutcome<NdlbChartCatalog> cat = NdlbCharts.peek();
++        final Runnable landed = () -> {
++            if (destroyed || !NdlbViews.TOP_LISTS.equals(page)) return;
 +            renderTopLists();
-+        }));
-+        int gi = 0;
-+        for (int i = 0; i < TL_GROUPS.length; i++) if (TL_GROUPS[i].equals(toplistsGroup)) gi = i;
-+        final String[] keys = TL_KEYS[gi];
-+        final String[] labels = TL_LABELS[gi];
-+        boolean known = false;
-+        for (String k : keys) if (k.equals(toplistsChart)) known = true;
-+        if (!known) toplistsChart = keys[0];
-+        content.addView(chipRow(keys, labels, toplistsChart, k -> {
++        };
++        if (cat == null || NdlbCharts.stale()) NdlbCharts.refresh(ctx, landed);
++        final java.util.List<NdlbCharts.Group> groups = NdlbCharts.picker(cat);
++        NdlbCharts.Pick pick = NdlbCharts.resolve(groups, toplistsGroup, toplistsChart);
++        toplistsGroup = pick.group;
++        toplistsChart = pick.chart;
++        final String[] gkeys = new String[groups.size()];
++        final String[] glabels = new String[groups.size()];
++        for (int i = 0; i < groups.size(); i++) {
++            gkeys[i] = groups.get(i).key;
++            glabels[i] = groups.get(i).label;
++        }
++        // rows[0] = the group chip row, rows[1] = the chart chip row. A chip tap redraws this whole
++        // page, so each row records its own scroll first and is put back where it was: with the
++        // bridge's table the groups run past the screen edge (Spotify, Bridge), and a redraw that
++        // jumped back to the first chip hid the one just picked.
++        final HorizontalScrollView[] rows = new HorizontalScrollView[2];
++        rows[0] = chipRow(gkeys, glabels, toplistsGroup, k -> {
++            for (NdlbCharts.Group g : groups) {
++                if (g.key.equals(k)) {
++                    tlGroupScroll = rows[0].getScrollX();
++                    toplistsGroup = k;
++                    toplistsChart = g.keys.length > 0 ? g.keys[0] : "";
++                    tlChartScroll = 0;   // another group is another chart row: it starts at its head
++                    renderTopLists();
++                    return;
++                }
++            }
++        });
++        content.addView(rows[0]);
++        restoreChipScroll(rows[0], tlGroupScroll);
++        if (cat != null && !(cat instanceof NdlbOutcome.Ok)) {
++            TextView note = actionText(getString(R.string.ndlb_chart_catalog_builtin,
++                    NdlbUi.describe(cat)));
++            note.setTextSize(13f);
++            note.setAlpha(0.7f);
++            note.setOnClickListener(v -> NdlbCharts.refresh(ctx, landed));
++            content.addView(note);
++        }
++        NdlbCharts.Group active = groups.get(0);
++        for (NdlbCharts.Group g : groups) if (g.key.equals(toplistsGroup)) active = g;
++        rows[1] = chipRow(active.keys, active.labels, toplistsChart, k -> {
++            tlChartScroll = rows[1].getScrollX();
 +            toplistsChart = k;
 +            renderTopLists();
-+        }));
++        });
++        content.addView(rows[1]);
++        restoreChipScroll(rows[1], tlChartScroll);
 +        tlBody = new LinearLayout(ctx);
 +        tlBody.setOrientation(LinearLayout.VERTICAL);
 +        content.addView(tlBody);
@@ -5049,7 +5460,7 @@ index 00000000..33dc52f9
 +                    } else if (chart == null && !why.isEmpty()) {
 +                        // A chart that failed for a reason is never printed as "no hits".
 +                        TextView again = actionText(getString(R.string.ndlb_section_unavailable,
-+                                labelOfChart(genre), why));
++                                NdlbCharts.labelOf(groups, genre), why));
 +                        again.setTextSize(13f);
 +                        again.setOnClickListener(v -> renderTopLists());
 +                        tlBody.addView(again);
@@ -5074,6 +5485,11 @@ index 00000000..33dc52f9
 +                }
 +            });
 +        });
++    }
++
++    /** Put a chip row back at [x] after the redraw a chip tap causes (posted: needs layout first). */
++    private static void restoreChipScroll(final HorizontalScrollView row, final int x) {
++        if (x > 0) row.post(() -> row.scrollTo(x, 0));
 +    }
 +
 +    /** One horizontally scrolling chip row; the picked key is bold accent, the rest muted. */
@@ -7380,10 +7796,10 @@ index 00000000..c7113296
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbModels.kt b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbModels.kt
 new file mode 100644
-index 00000000..0c9faa6a
+index 00000000..55d97917
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbModels.kt
-@@ -0,0 +1,695 @@
+@@ -0,0 +1,731 @@
 +package com.eddyizm.tempus.ndlb
 +
 +/**
@@ -8079,6 +8495,42 @@ index 00000000..0c9faa6a
 +    val error: String? = null,
 +    val shows: List<NdlbFollowShow>? = null,
 +)
++
++/* ---------- `GET /chart-catalog` (the Top Lists picker's table, read by NdlbCharts) ---------- */
++
++/** One chart of `charts[]`: a real `/charts?genre=<key>` lane with the bridge's own wording. */
++data class NdlbChartRef(
++    val key: String? = null,
++    val label: String? = null,
++    /** `chart` | `beatport` | `beatport-releases` | `hardstyle-com` | `traxsource` | `playlist` | `kworb`. */
++    val kind: String? = null,
++)
++
++/** One item of a picker group (`groups[].items[]`) — the chip's key and its label. */
++data class NdlbChartGroupItem(
++    val key: String? = null,
++    val label: String? = null,
++)
++
++/** One picker group of `groups[]` (the `tracking` group's `__movers__` item is not a chart lane). */
++data class NdlbChartGroup(
++    val key: String? = null,
++    val label: String? = null,
++    val items: List<NdlbChartGroupItem>? = null,
++)
++
++/**
++ * `GET /chart-catalog` — every chart the bridge serves, plus the bridge's own grouping of them.
++ * `tag_lanes` / `tag_aliases` are also in the answer and are the genre-dive lane's; this client
++ * has no genre dive, so Gson simply ignores them. Every field is nullable-with-default: a shape
++ * where `groups` or `charts` is absent parses to null instead of failing (Gson injects null into
++ * a non-null Kotlin property).
++ */
++data class NdlbChartCatalog(
++    val charts: List<NdlbChartRef>? = null,
++    val default: String? = null,
++    val groups: List<NdlbChartGroup>? = null,
++)
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbModules.kt b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbModules.kt
 new file mode 100644
 index 00000000..d270509b
@@ -8711,10 +9163,10 @@ index 00000000..87151696
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbPrefetch.java b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbPrefetch.java
 new file mode 100644
-index 00000000..b3803100
+index 00000000..ff223fdc
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbPrefetch.java
-@@ -0,0 +1,234 @@
+@@ -0,0 +1,239 @@
 +package com.eddyizm.tempus.ndlb;
 +
 +import android.content.Context;
@@ -8856,6 +9308,11 @@ index 00000000..b3803100
 +        try {
 +            if (!NdlbSettings.INSTANCE.isConfigured(app)) return;
 +            Log.i(TAG, "warming landing + similar + remixes for " + artist + " / " + title);
++
++            // 0. the chart table (GET /chart-catalog): 11 KB of bridge data, cached for its TTL, so
++            //    the Top Lists page opens on the bridge's own groups instead of the built-in table
++            if (superseded(mine)) return;
++            NdlbCharts.ensure(app);
 +
 +            // 1. the landing payloads
 +            LinkedHashMap<String, NdlbChart> charts = new LinkedHashMap<>();
@@ -10536,10 +10993,10 @@ index 00000000..c937960d
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbSettings.kt b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbSettings.kt
 new file mode 100644
-index 00000000..7db1bed5
+index 00000000..e1238d73
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbSettings.kt
-@@ -0,0 +1,116 @@
+@@ -0,0 +1,118 @@
 +package com.eddyizm.tempus.ndlb
 +
 +import android.content.Context
@@ -10616,11 +11073,13 @@ index 00000000..7db1bed5
 +        prefs(context).edit { putString(KEY_BASE_URL, value?.trim().orEmpty()) }
 +        // Another bridge means another library: the process-wide caches of the landing and the
 +        // artist page must not survive the switch (audit F3, 2026-12-22), and the next track
-+        // observation has to arm the warm-up again.
++        // observation has to arm the warm-up again. The chart table belongs to the bridge that
++        // served it too (ndlb.78: the Top Lists picker reads GET /chart-catalog).
 +        NdlbLandingCache.clear()
 +        NdlbArtistCache.clear()
 +        NdlbSection.clearCache()
 +        NdlbPrefetch.reset()
++        NdlbCharts.clear()
 +    }
 +
 +    fun setToken(context: Context, value: String?) {
@@ -12271,10 +12730,10 @@ index cdae4b22..ceef0abb 100644
  </resources>
 \ No newline at end of file
 diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
-index c1e20001..f13cb7c2 100644
+index c1e20001..e42dbe25 100644
 --- a/app/src/main/res/values/strings.xml
 +++ b/app/src/main/res/values/strings.xml
-@@ -1001,5 +1001,238 @@
+@@ -1001,5 +1001,241 @@
  
      <!-- TODO: Remove or change this placeholder text -->
      <string name="hello_blank_fragment">Hello blank fragment</string>
@@ -12347,6 +12806,9 @@ index c1e20001..f13cb7c2 100644
 +    <string name="ndlb_tracklist">Tracklist</string>
 +    <string name="ndlb_fetched_as">Landed: %1$s</string>
 +    <string name="ndlb_section_unavailable">%1$s unavailable: %2$s — tap to retry</string>
++    <!-- Top Lists picker: the chart table comes from the bridge (GET /chart-catalog); this line
++         is drawn only when the bridge refused it and the screen is on its built-in table -->
++    <string name="ndlb_chart_catalog_builtin">Chart list: built-in (%1$s) — tap to ask the bridge again</string>
 +    <string name="ndlb_mix_failed">Could not start the download (%1$s)</string>
 +    <string name="ndlb_mix_slow">Still downloading in the background — the set will appear in your library when it lands</string>
 +    <string name="ndlb_fetch_slow">Still fetching in the background — the row will show Play when it lands</string>
@@ -12626,6 +13088,225 @@ index 00000000..ee583e86
 +            app:selectable="false" />
 +    </PreferenceCategory>
 +</PreferenceScreen>
+diff --git a/app/src/test/java/com/eddyizm/tempus/ndlb/NdlbChartsTest.kt b/app/src/test/java/com/eddyizm/tempus/ndlb/NdlbChartsTest.kt
+new file mode 100644
+index 00000000..5b0e2461
+--- /dev/null
++++ b/app/src/test/java/com/eddyizm/tempus/ndlb/NdlbChartsTest.kt
+@@ -0,0 +1,213 @@
++package com.eddyizm.tempus.ndlb
++
++import com.google.gson.Gson
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++/**
++ * ndlb.78: the Top Lists picker draws its table from `GET <bridge>/chart-catalog` instead of the
++ * static `TL_*` arrays. The picker rules are pure, so they are pinned here without a Context.
++ *
++ * The fixture below is the bridge's answer as it came over the LAN on 2026-12-28 (the groups and
++ * labels verbatim; the Beatport/Deezer lists trimmed to their first rows to keep the file small,
++ * the count assertions say what was trimmed). It is deliberately the AWKWARD shape: a `tracking`
++ * group whose only item is the `__movers__` pseudo key (not a chart, `/charts?genre=__movers__`
++ * answers 400) and eight charts of `charts[]` that sit in no group at all.
++ */
++class NdlbChartsTest {
++    private val gson = Gson()
++
++    private fun parse(json: String): NdlbOutcome<NdlbChartCatalog> =
++        NdlbOutcome.Ok(gson.fromJson(json, NdlbChartCatalog::class.java))
++
++    /** The live shape, trimmed as described above. */
++    private val live = parse(
++        """
++        {
++          "charts": [
++            {"key": "all", "label": "Global Top", "kind": "chart"},
++            {"key": "pop", "label": "Pop", "kind": "chart"},
++            {"key": "jazz", "label": "Jazz", "kind": "chart"},
++            {"key": "metal", "label": "Metal", "kind": "chart"},
++            {"key": "hardstyle", "label": "Hardstyle", "kind": "chart"},
++            {"key": "trance", "label": "Trance", "kind": "chart"},
++            {"key": "hardstyle-com", "label": "Hardstyle.com Top 100", "kind": "hardstyle-com"},
++            {"key": "beatport-top", "label": "Beatport Top 100", "kind": "beatport"},
++            {"key": "beatport-hype", "label": "Beatport Hype Top 100", "kind": "beatport"},
++            {"key": "traxsource-top", "label": "Traxsource Top 100", "kind": "traxsource"},
++            {"key": "spotify-global", "label": "Spotify Global", "kind": "playlist"}
++          ],
++          "default": "all",
++          "groups": [
++            {"key": "tracking", "label": "New & Rising", "items": [{"key": "__movers__", "label": "New & Rising"}]},
++            {"key": "deezer", "label": "Deezer", "items": [
++              {"key": "all", "label": "Global Top"}, {"key": "pop", "label": "Pop"}]},
++            {"key": "edm", "label": "EDM Top 100", "items": [
++              {"key": "hardstyle", "label": "Hardstyle"}, {"key": "trance", "label": "Trance"}]},
++            {"key": "hardstyle", "label": "Hardstyle.com", "items": [
++              {"key": "hardstyle-com", "label": "Hardstyle Top 100"}]},
++            {"key": "beatport", "label": "Beatport", "items": [
++              {"key": "beatport-top", "label": "Beatport Top 100"},
++              {"key": "beatport-hype", "label": "Beatport Hype Top 100"}]},
++            {"key": "traxsource", "label": "Traxsource", "items": [
++              {"key": "traxsource-top", "label": "Traxsource Top 100"}]},
++            {"key": "spotify", "label": "Spotify", "items": [
++              {"key": "spotify-global", "label": "Spotify Global"}]}
++          ],
++          "tag_aliases": {"trance": "beatport-trance"},
++          "tag_lanes": {"house": {"genre": "beatport-house", "label": "House"}}
++        }
++        """.trimIndent()
++    )
++
++    @Test
++    fun theLiveShapeParsesAndTheTrackingGroupIsDropped() {
++        val groups = NdlbCharts.groupsOf(live)
++        assertEquals(listOf("deezer", "edm", "hardstyle", "beatport", "traxsource", "spotify", "bridge"),
++            groups.map { it.key })
++        assertEquals(listOf("Deezer", "EDM Top 100", "Hardstyle.com", "Beatport", "Traxsource", "Spotify", "Bridge"),
++            groups.map { it.label })
++        // the __movers__ group is gone: its only item is not a chart this bridge serves
++        assertTrue(groups.none { g -> g.keys.contains("__movers__") })
++        assertTrue(groups.none { it.key == "tracking" })
++        // deezer keeps the bridge's two items, and NOT the eight ungrouped genres
++        assertEquals(listOf("all", "pop"), groups[0].keys.toList())
++        assertFalse(groups[0].has("jazz"))
++        // the ungrouped charts of charts[] land in the trailing Bridge group, in charts[] order
++        assertEquals(listOf("jazz", "metal"), groups[6].keys.toList())
++        assertEquals(listOf("Jazz", "Metal"), groups[6].labels.toList())
++        // the picker is the catalog now, not the built-in table
++        assertFalse(NdlbCharts.builtin(live))
++        assertEquals(groups.map { it.key }, NdlbCharts.picker(live).map { it.key })
++    }
++
++    @Test
++    fun labelsComeFromTheBridge() {
++        val groups = NdlbCharts.groupsOf(live)
++        // the bridge's wording wins for a chart label (it is not the old TL_LABELS row)
++        assertEquals("Beatport Hype Top 100", NdlbCharts.labelOf(groups, "beatport-hype"))
++        assertEquals("Hardstyle Top 100", NdlbCharts.labelOf(groups, "hardstyle-com"))
++        assertEquals("Jazz", NdlbCharts.labelOf(groups, "jazz"))
++        // a key the table does not know reads as itself
++        assertEquals("nope", NdlbCharts.labelOf(groups, "nope"))
++        assertEquals("", NdlbCharts.labelOf(groups, null))
++    }
++
++    @Test
++    fun resolveKeepsAKnownChartAndLandsItsGroup() {
++        val groups = NdlbCharts.groupsOf(live)
++        // a stored chart that the table knows: it keeps itself, and its group follows the chart
++        // (a Bridge-group chart with a stale group key still resolves to the Bridge group)
++        val jazz = NdlbCharts.resolve(groups, "deezer", "jazz")
++        assertEquals("bridge", jazz.group)
++        assertEquals("jazz", jazz.chart)
++        // a known chart asked for from the wrong group still lands in its own group
++        val hype = NdlbCharts.resolve(groups, "spotify", "beatport-hype")
++        assertEquals("beatport", hype.group)
++        assertEquals("beatport-hype", hype.chart)
++        // a known group with an unknown chart: that group's first chart
++        val first = NdlbCharts.resolve(groups, "edm", "gone-in-2030")
++        assertEquals("edm", first.group)
++        assertEquals("hardstyle", first.chart)
++        // an unknown group with an unknown chart: the first group's first chart
++        val alldefault = NdlbCharts.resolve(groups, "no-such-group", "")
++        assertEquals("deezer", alldefault.group)
++        assertEquals("all", alldefault.chart)
++        // the landing's "See all" for a chart it just drew: base "deezer" is ignored for "trance"
++        val trance = NdlbCharts.resolve(groups, "deezer", "trance")
++        assertEquals("edm", trance.group)
++        assertEquals("trance", trance.chart)
++    }
++
++    @Test
++    fun theAbsentShapeFallsBackToTheBuiltInTable() {
++        // the bridge answered nothing usable: no groups, or no answer at all
++        assertEquals(emptyList<NdlbCharts.Group>(), NdlbCharts.groupsOf(parse("{}")))
++        assertEquals(emptyList<NdlbCharts.Group>(), NdlbCharts.groupsOf(null))
++        assertEquals(emptyList<NdlbCharts.Group>(), NdlbCharts.groupsOf(NdlbOutcome.Failed("HTTP 502", 502)))
++        assertTrue(NdlbCharts.builtin(parse("{}")))
++        assertEquals(NdlbCharts.FALLBACK.map { it.key }, NdlbCharts.picker(parse("{}")).map { it.key })
++        // groups only (a bridge that sends no charts[]): the groups are trusted as they are,
++        // the movers key included, and no Bridge group is invented
++        val groupsOnly = NdlbCharts.groupsOf(parse(
++            """{"groups":[{"key":"tracking","label":"New & Rising","items":[{"key":"__movers__","label":"New & Rising"}]},
++                {"key":"deezer","label":"Deezer","items":[{"key":"all","label":"Global Top"}]}]}"""))
++        assertEquals(listOf("tracking", "deezer"), groupsOnly.map { it.key })
++        assertEquals("__movers__", groupsOnly[0].keys[0])
++        // a group whose only item is not a chart goes, and a real chart that sat in no group is
++        // then the Bridge group (the chart list is never emptied by the filter)
++        val allMovers = parse(
++            """{"charts":[{"key":"all"}],"groups":[{"key":"tracking","items":[{"key":"__movers__"}]}]}""")
++        assertEquals(listOf("bridge"), NdlbCharts.groupsOf(allMovers).map { it.key })
++        assertEquals(listOf("all"), NdlbCharts.groupsOf(allMovers)[0].keys.toList())
++        // groups whose items carry no key at all leave nothing to draw -> built-in
++        val noKeys = parse("""{"groups":[{"key":"deezer","items":[{},{}]}]}""")
++        assertEquals(emptyList<NdlbCharts.Group>(), NdlbCharts.groupsOf(noKeys))
++        assertTrue(NdlbCharts.builtin(noKeys))
++        // a group with no key, and an item with no key, are dropped, not drawn as empty chips
++        val broken = NdlbCharts.groupsOf(parse(
++            """{"charts":[{"key":"all"}],"groups":[{"label":"No key","items":[{"key":"all"}]},
++                {"key":"deezer","label":"Deezer","items":[{},{"key":"all","label":"Global Top"}]}]}"""))
++        assertEquals(listOf("deezer"), broken.map { it.key })
++        assertEquals(listOf("all"), broken[0].keys.toList())
++        // an item with a key but no label reads as its key
++        val bare = NdlbCharts.groupsOf(parse(
++            """{"charts":[{"key":"all"}],"groups":[{"key":"deezer","items":[{"key":"all"}]}]}"""))
++        assertEquals(listOf("all"), bare[0].labels.toList())
++    }
++
++    @Test
++    fun oneChartIsOneChip() {
++        // the same chart listed in two groups is drawn once, in the first group that names it
++        val dup = NdlbCharts.groupsOf(parse(
++            """{"charts":[{"key":"all","label":"Global Top"},{"key":"pop","label":"Pop"}],
++                "groups":[{"key":"deezer","label":"Deezer","items":[{"key":"all","label":"Global Top"}]},
++                {"key":"other","label":"Other","items":[{"key":"all","label":"Global Top"},
++                    {"key":"pop","label":"Pop"}]}]}"""))
++        assertEquals(listOf("deezer", "other"), dup.map { it.key })
++        assertEquals(listOf("all"), dup[0].keys.toList())
++        assertEquals(listOf("pop"), dup[1].keys.toList())
++        // and a chart listed twice in charts[] becomes one Bridge chip
++        val dupExtra = NdlbCharts.groupsOf(parse(
++            """{"charts":[{"key":"all","label":"Global Top"},{"key":"jazz","label":"Jazz"},
++                {"key":"jazz","label":"Jazz again"}],
++                "groups":[{"key":"deezer","label":"Deezer","items":[{"key":"all","label":"Global Top"}]}]}"""))
++        assertEquals(listOf("deezer", "bridge"), dupExtra.map { it.key })
++        assertEquals(listOf("jazz"), dupExtra[1].keys.toList())
++        assertEquals(listOf("Jazz"), dupExtra[1].labels.toList())
++    }
++
++    @Test
++    fun theBuiltInTableIsStillTheOneTheScreenHad() {
++        // six groups, the same order and wording the static TL_* arrays had
++        assertEquals(listOf("deezer", "edm", "hardstyle", "beatport", "traxsource", "spotify"),
++            NdlbCharts.FALLBACK.map { it.key })
++        assertEquals(listOf("Deezer", "EDM Top 100", "Hardstyle.com", "Beatport", "Traxsource", "Spotify"),
++            NdlbCharts.FALLBACK.map { it.label })
++        // Deezer carries all 16 of its charts here (the bridge's own grouping splits the 8 other
++        // genres out into the Bridge group)
++        assertEquals(16, NdlbCharts.FALLBACK[0].keys.size)
++        assertEquals(8, NdlbCharts.FALLBACK[1].keys.size)
++        assertEquals(2, NdlbCharts.FALLBACK[2].keys.size)
++        assertEquals(13, NdlbCharts.FALLBACK[3].keys.size)
++        assertEquals(2, NdlbCharts.FALLBACK[4].keys.size)
++        assertEquals(4, NdlbCharts.FALLBACK[5].keys.size)
++        // every group has one label per key, and no chart key is in two groups
++        val seen = HashSet<String>()
++        for (g in NdlbCharts.FALLBACK) {
++            assertEquals("group ${g.key}: keys/labels length", g.keys.size, g.labels.size)
++            for (k in g.keys) assertTrue("duplicate fallback key $k", seen.add(k))
++        }
++        assertEquals(45, seen.size)
++        // the landing's "See all" paths still resolve on the built-in table
++        val trance = NdlbCharts.resolve(NdlbCharts.FALLBACK, "deezer", "trance")
++        assertEquals("edm", trance.group)
++        assertEquals("trance", trance.chart)
++        val all = NdlbCharts.resolve(NdlbCharts.FALLBACK, "beatport", "all")
++        assertEquals("deezer", all.group)
++        assertEquals("all", all.chart)
++        assertEquals("Global Top", NdlbCharts.labelOf(NdlbCharts.FALLBACK, "all"))
++    }
++}
 diff --git a/app/src/test/java/com/eddyizm/tempus/ndlb/NdlbDiscoverModelsTest.kt b/app/src/test/java/com/eddyizm/tempus/ndlb/NdlbDiscoverModelsTest.kt
 new file mode 100644
 index 00000000..ab218e60

@@ -4,6 +4,52 @@ Fork builds add the `-ndlb.N` suffix to the upstream `versionName` (`4.35.0-ndlb
 v4.35.0 + fork build 75). `versionCode` stays upstream's. This file lists the fork's own changes;
 upstream's `CHANGELOG.md` is left exactly as upstream ships it.
 
+## ndlb.78 — 2026-12-28
+
+`4.35.0-ndlb.78` · 61 ndlb unit tests (55 → 61) · **the Top Lists picker reads the bridge's own chart
+table** (`GET /chart-catalog`): the static `TL_GROUPS` / `TL_KEYS` / `TL_LABELS` arrays are gone from
+the fragment.
+
+- **`NdlbCharts.kt`** (`object`, one answer per process, TTL 10 min, `refresh()` from the page /
+  `ensure()` from the prefetch warm, `clear()` on a base-URL change): `GET /chart-catalog` →
+  `NdlbChartCatalog` (`charts[]`, `groups[]`, `default`). A chart the bridge adds to its
+  CHART_GENRES now shows up in the picker with no client release, and so does a group it renames.
+- **`groupsOf()` is the rule that turns the answer into chips**: a group item that is not in
+  `charts[]` is dropped (the `tracking` group's `__movers__` is a movers lane, `/charts?genre=
+  __movers__` answers 400, so the whole group goes), a chart listed twice is drawn once, and the
+  charts that sit in no group (`jazz, metal, soul, blues, folk, reggae, classical, latin`) become a
+  trailing **Bridge** group, exactly like the desktop fork's picker.
+- **`resolve()` / `labelOf()`** replace `groupOfChart()` / `labelOfChart()`: a remembered chart
+  keeps itself and pulls its group with it (validated against the CATALOG when there is one, never
+  against the built-in arrays), an unknown chart lands on the group's first, labels are the bridge's
+  wording (e.g. "Beatport Hype Top 100").
+- **The built-in table is only the fallback**: `NdlbCharts.FALLBACK` is the old 6-group / 45-chart
+  table (same 45 keys as the live `charts[]`), drawn while the first answer is in flight, and after a
+  refusal with the line `Chart list: built-in (<bridge reason>) — tap to ask the bridge again`
+  (a failed answer is fresh for the TTL, so the page never loops against a dead bridge).
+- **Also**: `NdlbPrefetch` warms the catalog (step 0 of the +5 s warm), `NdlbSettings.setBaseUrl`
+  clears it, `NdlbApi.chartCatalog()` is a plain open GET (`pageScoped = false`, it is cached).
+- **The chip rows keep their scroll.** A chip tap redraws the whole page; the group row (now
+  carrying `Spotify`, then `Bridge`) and the chart row are put back where they were instead of
+  jumping to the first chip, so the chip you just picked stays in view.
+- **`NdlbChartsTest.kt`** (6 tests, 55 → 61): the live shape (7 groups in, 7 out: tracking gone,
+  Bridge appended, Deezer keeps the bridge's 2→8 items), the bridge labels, `resolve()` on every
+  start state, the absent-key shapes (`{}`, groups-only, keys-only items, a group with no key), one
+  chart = one chip, and the built-in table (6 groups, 16/8/2/13/2/4 keys, 45 unique, no key in two
+  groups).
+- 506 total unit tests (61 ndlb, 64 classes), 0 failures; bridge contract section in
+  `docs/DISCOVER-CONTRACT.md` (UPDATE 2026-12-28).
+- Verified on the `ndlb` AVD (`4.35.0-ndlb.78`, installed -r over .77, data kept): `logcat` line
+  `NdlbCharts: chart-catalog answer: ok, charts=45, groups=7,
+  picker=deezer:8+edm:8+hardstyle:2+beatport:13+traxsource:2+spotify:4+bridge:8`; the group row
+  shows `Deezer, EDM Top 100, Hardstyle.com, Beatport, Traxsource, Spotify, Bridge`; Deezer's chart
+  row ends at `Alternative` (the bridge's 8, not the built-in 16); tapping `Bridge` keeps the row
+  scrolled on it and loads `Jazz` (Samara Joy, Laufey, …); with the base URL pointed at a dead
+  port the page draws the built-in table and the line `Chart list: built-in (bridge not answering)
+  — tap to ask the bridge again` (body: `Global Top unavailable: bridge not answering — tap to
+  retry`), and the catalog is back as soon as the URL is restored. Also installed on the A50
+  (`4.35.0-ndlb.78`, `adb install -r`); the same build is on `dist/LATEST.apk`.
+
 ## ndlb.77 — 2026-12-27
 
 `4.35.0-ndlb.77` · 55 ndlb unit tests · **the Discover tab's view registry** (`NdlbViews`): one table

@@ -4,10 +4,10 @@ Fork of [eddyizm/tempus](https://github.com/eddyizm/tempus) (Android Subsonic/Op
 with the ndlb tabs added on top of the bridge: Discover, Top Lists, DJ Sets, Gigs & Festivals.
 
 - Upstream base: `v4.35.0`
-- Branch: `ndlb` — 60 files changed, +12,863/−171 against the tag at build `ndlb.77`;
+- Branch: `ndlb` — 62 files changed, +13,532/−171 against the tag at build `ndlb.78`;
   `ndlb-tempus.patch` is that build's source commit diffed — `git diff v4.35.0..<source commit>`
-  (the docs commit that carries the patch comes after it and is not in it; 13,665 lines over
-  60 file headers; the patch file itself and `docs/screenshots/` excluded)
+  (the docs commit that carries the patch comes after it and is not in it; 14,345 lines over
+  62 file headers; the patch file itself and `docs/screenshots/` excluded)
 - Licence: GPL-3.0 (upstream's licence, kept)
 
 ## What this fork adds
@@ -17,7 +17,7 @@ A Discover tab host at the top level with four tabs:
 | tab | what it does |
 |---|---|
 | **Discover** | a **"More like <artist>" rail** built from the artist that is playing, similar artists and albums, top songs, artist catalogue, missing albums, album detail, artist image, request album / discography / artist |
-| **Top Lists** | monthly charts (in-library vs not owned) |
+| **Top Lists** | monthly charts (in-library vs not owned). The source groups and the chart chips inside them come from the bridge (`GET /chart-catalog`), so a chart the bridge adds shows up with no client release; the built-in table is only the fallback |
 | **DJ Sets** | DJ-set search and fetch for artists you own, with in-library detection |
 | **Gigs & Festivals** | gigs and festivals from the bridge's `gigs` module: list and calendar views, ticket prices on the rows (green to red), and the month, day, rows and scroll position survive opening an event and coming back. The tab exists only while `GET <bridge>/modules` says the module is configured and available |
 
@@ -37,8 +37,8 @@ short-lived in-memory cache and a background warm-up refreshes them five seconds
 track settles (a fast track change cancels it), so opening the tab or the playing artist's page
 takes no read at all.
 
-The new code is the package `com.eddyizm.tempus.ndlb`: 22 files, about 10,400 lines, with seven
-unit test files (55 tests) under `app/src/test/java/com/eddyizm/tempus/ndlb/`. Outside the package
+The new code is the package `com.eddyizm.tempus.ndlb`: 23 files, about 10,800 lines, with eight
+unit test files (61 tests) under `app/src/test/java/com/eddyizm/tempus/ndlb/`. Outside the package
 the fork edits 10 upstream classes and 9 upstream resource files (plus `build.gradle` and the
 manifest) and adds its own drawables and `res/xml/ndlb_preferences.xml`.
 
@@ -56,12 +56,14 @@ to change:
 | start a track fetch | `NdlbFetches.attach(...)` (process-wide: one POST, one poll loop, one status word) |
 | play a 30 s preview | `NdlbPreviewer` (one app-wide owner, gives the playback back) |
 | cache or warm a payload | `NdlbLandingCache` / `NdlbArtistCache` + `NdlbPrefetch` |
+| change what the Top Lists picker offers | the bridge's `CHART_GROUPS` / `CHART_GENRES` (`GET /chart-catalog`) — the app draws it through `NdlbCharts`; the built-in table there is only the fallback |
 | store a setting | `NdlbSettings` + `NdlbSettingsActivity` / `NdlbSettingsFragment` |
 
 | file | role |
 |---|---|
 | `NdlbViews.kt` | the Discover tab registry: `NdlbView(id, labelRes, landing, gate, render)` — the tab strip, page dispatch, landing search row and Back rules all read this table |
 | `NdlbModules.kt` | the bridge's module map (`GET <bridge>/modules`, 30 s process-wide): the gigs gate every gigs surface reads |
+| `NdlbCharts.kt` | the bridge's chart table (`GET <bridge>/chart-catalog`, 10 min process-wide): `groupsOf` (drop non-charts, append the Bridge group), `resolve`, `labelOf`, and the built-in fallback table |
 | `NdlbApi.kt`, `NdlbModels.kt`, `NdlbText.kt` | the bridge client (every request built by a pure, testable function), the response models, the credit/title rules |
 | `NdlbDiscoverFragment.java` | the Discover tab host: four pages, their state, the Back ladder |
 | `NdlbSection.java`, `NdlbDownloads.java`, `NdlbRemixDialog.java` | the artist-page section, the Downloads tab's bridge section, the remix dialog |
@@ -128,7 +130,7 @@ wrapper (9.8.0) fetches itself. Upstream flavors apply unchanged.
 
 ```bash
 ./gradlew assembleTempusDebug          # flavor names come from upstream's app/build.gradle
-./gradlew :app:testTempusDebugUnitTest --tests "com.eddyizm.tempus.ndlb.*"   # 55 ndlb unit tests
+./gradlew :app:testTempusDebugUnitTest --tests "com.eddyizm.tempus.ndlb.*"   # 61 ndlb unit tests
 ```
 
 Installable builds are attached to the Releases of this repo (debug-signed, like upstream's
@@ -136,10 +138,10 @@ prerelease builds).
 
 ## Versioning and changelog
 
-- `versionName` is the upstream base plus the fork suffix: **`4.35.0-ndlb.77`** = upstream v4.35.0,
-  fork build 77. `versionCode` matches upstream's; the APK is `com.eddyizm.tempus.debug`,
+- `versionName` is the upstream base plus the fork suffix: **`4.35.0-ndlb.78`** = upstream v4.35.0,
+  fork build 78. `versionCode` matches upstream's; the APK is `com.eddyizm.tempus.debug`,
   debug-signed, so it installs alongside an upstream install rather than over it.
-- Every public cut is a tag/release `ndlb.N` (e.g. `ndlb.77`) carrying its APK; the release notes
+- Every public cut is a tag/release `ndlb.N` (e.g. `ndlb.78`) carrying its APK; the release notes
   name the APK, its sha256 and the test count.
 - **`FORK-CHANGELOG.md`** lists what each fork build changed. Upstream's `CHANGELOG.md` is
   untouched and still describes upstream's own releases.

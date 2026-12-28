@@ -1,5 +1,27 @@
 # FORK-NOTES — tempus-ndlb
 
+## Chart table from the bridge (ndlb.78)
+
+The Top Lists picker no longer carries a chart list: `GET <bridge>/chart-catalog` answers the
+bridge's own grouping (`groups[{key,label,items[{key,label}]}]`, `charts[{key,label,kind}]`,
+`default`) and `NdlbCharts.kt` is the one reader — one answer per process (TTL 10 min), warmed by
+`NdlbPrefetch` (step 0), cleared by `NdlbSettings.setBaseUrl`.
+
+- `NdlbCharts.groupsOf(outcome)` is the whole rule, pure and unit-tested: a group item that is not
+  in `charts[]` is dropped (the `tracking` group's `__movers__` is a movers lane and
+  `/charts?genre=__movers__` answers 400, so the group goes with it), a chart listed twice is
+  drawn once, and the charts sitting in no group (`jazz, metal, soul, blues, folk, reggae, classical,
+  latin`) become the trailing **Bridge** group — the desktop fork's picker does the same.
+- `NdlbCharts.resolve(groups, group, chart)` is the state rule: a known chart keeps itself and
+  pulls its group with it, an unknown chart lands on the asked group's first, and a stored id is
+  validated against the CATALOG when there is one (never against the built-in arrays).
+- `NdlbCharts.FALLBACK` is the old `TL_GROUPS` / `TL_KEYS` / `TL_LABELS` table (6 groups, 45 keys —
+  the same 45 keys as the live `charts[]`), drawn only while the first answer is in flight, and
+  after a refusal together with `Chart list: built-in (<reason>) — tap to ask the bridge again`.
+  A failed answer is fresh for the TTL, so the page does not loop against a dead bridge.
+- The two chip rows keep their horizontal scroll across the redraw a chip tap causes (the group
+  row runs past the screen edge once Bridge is there).
+
 ## Discover tab views registry (ndlb.77)
 
 The Discover tab's pages are a table now: `app/src/main/java/com/eddyizm/tempus/ndlb/NdlbViews.kt`
@@ -38,9 +60,9 @@ build is ignored and removed at the next process start.
 |---|---|
 | upstream | eddyizm/tempus, tag `v4.35.0` (upstream `main` HEAD at rebase time, 2026-12-23) |
 | branch | `ndlb` |
-| delta | 60 files, +12,863 lines, -171 against the tag at build `ndlb.77` (`ndlb-tempus.patch` = `git diff v4.35.0..<source commit>` of that build, 13,665 lines, 60 file headers; the docs commit that carries the patch sits on top of it and is not in it; the patch file itself and `docs/screenshots/` are excluded) |
+| delta | 62 files, +13,532 lines, -171 against the tag at build `ndlb.78` (`ndlb-tempus.patch` = `git diff v4.35.0..<source commit>` of that build, 14,345 lines, 62 file headers; the docs commit that carries the patch sits on top of it and is not in it; the patch file itself and `docs/screenshots/` are excluded) |
 | licence | GPL-3.0, upstream's, unchanged |
-| new code | `app/src/main/java/com/eddyizm/tempus/ndlb/` — 22 files, about 10,400 lines |
+| new code | `app/src/main/java/com/eddyizm/tempus/ndlb/` — 23 files, about 10,800 lines |
 
 ## What the diff touches
 
@@ -60,9 +82,9 @@ settles), `NdlbLandingCache.java` / `NdlbArtistCache.java` (the Discover landing
 page's in-memory payloads), `NdlbDeepLink.java`, `NdlbImages.java`, and the Kotlin pieces
 `NdlbApi.kt` (bridge client), `NdlbModels.kt`, `NdlbSettings.kt`, `NdlbText.kt`,
 `NdlbModules.kt` (the bridge module map and the gigs gate), `NdlbViews.kt` (the Discover tab's
-view registry), `NdlbSettingsActivity.kt` + `NdlbSettingsFragment.kt` (the fork's own settings
+view registry), `NdlbCharts.kt` (the bridge's chart table and the picker rules), `NdlbSettingsActivity.kt` + `NdlbSettingsFragment.kt` (the fork's own settings
 page, `res/xml/ndlb_preferences.xml`). Unit tests for the models, the text helpers, the module
-gate and the view registry are new files too (`Ndlb*Test.kt`, 55 tests, all green).
+gate and the view registry are new files too (`Ndlb*Test.kt`, 61 tests, all green).
 
 Upstream edits: the artist page (fragment + layout sector), the player controller (the Remixes
 badge, next to the devices button upstream added in v4.35.0) and the player bottom sheet (the
