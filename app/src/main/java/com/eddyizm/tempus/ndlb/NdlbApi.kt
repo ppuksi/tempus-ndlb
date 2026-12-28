@@ -422,6 +422,19 @@ object NdlbApi {
         return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(), NdlbMixEngines::class.java)
     }
 
+    /**
+     * `GET /chart-catalog` — the bridge's own chart table (every chart + its picker grouping):
+     * what the Top Lists page draws instead of a static list (see [NdlbCharts]). Open GET, no
+     * token, pure bridge data (no upstream call). pageScoped = false: the answer is cached per
+     * process by [NdlbCharts], so it must not be aborted when the page moves on.
+     */
+    fun chartCatalog(context: Context): NdlbOutcome<NdlbChartCatalog> {
+        val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")
+        val parsed = "$base/chart-catalog".toHttpUrlOrNull() ?: return NdlbOutcome.local("bad base URL")
+        return execute(Request.Builder().url(parsed).header("Accept", JSON).get().build(),
+            NdlbChartCatalog::class.java, pageScoped = false)
+    }
+
     /** `GET /release-group?mbid=` — album detail + tracklist. */
     fun releaseGroup(context: Context, mbid: String): NdlbOutcome<NdlbReleaseGroup> {
         val base = NdlbSettings.baseUrl(context) ?: return NdlbOutcome.local("bridge not configured")

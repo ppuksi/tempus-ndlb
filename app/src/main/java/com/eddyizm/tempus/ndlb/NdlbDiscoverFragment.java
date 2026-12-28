@@ -142,36 +142,12 @@ public final class NdlbDiscoverFragment extends Fragment {
     private LinearLayout tabBar;
     private androidx.activity.OnBackPressedCallback backCb;
 
-    /** Top Lists page: the source group (Deezer, EDM Top 100, Beatport…) and the chart inside it. */
-    private static final String[] TL_GROUPS = {"deezer", "edm", "hardstyle", "beatport", "traxsource", "spotify"};
-    private static final String[] TL_GROUP_LABELS = {"Deezer", "EDM Top 100", "Hardstyle.com", "Beatport", "Traxsource", "Spotify"};
-    private static final String[][] TL_KEYS = {
-            // the bridge carries 16 Deezer charts; dropping the 8 "other genre" ones left them
-            // unreachable from the app (cassandra D7, 2026-12-20)
-            {"all", "pop", "rap", "rock", "dance", "electro", "rnb", "alternative",
-                    "jazz", "metal", "soul", "blues", "folk", "reggae", "classical", "latin"},
-            {"hardstyle", "trance", "techno", "tech-house", "house", "drum-and-bass", "dubstep", "hardcore"},
-            {"hardstyle-com", "hardcore-com"},
-            {"beatport-top", "beatport-releases-top", "beatport-hype", "beatport-hard-dance",
-                    "beatport-hard-techno", "beatport-trance", "beatport-techno", "beatport-tech-house",
-                    "beatport-house", "beatport-drum-bass", "beatport-dubstep", "beatport-psy-trance",
-                    "beatport-melodic"},
-            {"traxsource-top", "traxsource-preorders"},
-            {"spotify-global", "spotify-global-weekly", "spotify-finland", "spotify-finland-weekly"},
-    };
-    private static final String[][] TL_LABELS = {
-            {"Global Top", "Pop", "Rap / Hip-Hop", "Rock", "Dance", "Electro", "R&B", "Alternative",
-                    "Jazz", "Metal", "Soul & Funk", "Blues", "Folk", "Reggae", "Classical", "Latin"},
-            {"Hardstyle", "Trance", "Techno", "Tech House", "House", "Drum & Bass", "Dubstep", "Hardcore"},
-            {"Hardstyle Top 100", "Hardcore Top 100"},
-            {"Beatport Top 100", "Top 100 Releases", "Hype Top 100", "Hard Dance / Hardcore",
-                    "Hard Techno", "Trance", "Techno", "Tech House", "House", "Drum & Bass", "Dubstep",
-                    "Psy-Trance", "Melodic House & Techno"},
-            {"Traxsource Top 100", "Pre-orders"},
-            {"Spotify Global", "Global Weekly", "Spotify Finland", "Finland Weekly"},
-    };
+    /** Top Lists page: the group chip and the chart inside it — the state the page remembers. */
     private String toplistsGroup = "deezer";
     private String toplistsChart = "all";
+    /** Scroll of the two chip rows: a chip tap redraws the page, and the rows must stay put. */
+    private int tlGroupScroll;
+    private int tlChartScroll;
     private LinearLayout tlBody;
 
     private static final String[] GIG_WHEN = {"week", "month", "3m", "all"};
@@ -2891,24 +2867,6 @@ public final class NdlbDiscoverFragment extends Fragment {
 
     /* ---------- Top Lists page (every chart source the bridge carries) ---------- */
 
-    /** Group index that owns a chart key; -1 when unknown. */
-    private static int groupOfChart(final String key) {
-        for (int g = 0; g < TL_KEYS.length; g++) {
-            for (String k : TL_KEYS[g]) if (k.equals(key)) return g;
-        }
-        return -1;
-    }
-
-    /** The human label of a chart key (falls back to the key itself). */
-    private static String labelOfChart(final String key) {
-        for (int g = 0; g < TL_KEYS.length; g++) {
-            for (int i = 0; i < TL_KEYS[g].length; i++) {
-                if (TL_KEYS[g][i].equals(key) && i < TL_LABELS[g].length) return TL_LABELS[g][i];
-            }
-        }
-        return key;
-    }
-
     /**
      * The "still fetching in the background" line with a tap to refresh. The bridge answers
      * `{pending:true, items:[]}` for a cold chart / shows / dj-sets request; drawing that as
@@ -2923,11 +2881,9 @@ public final class NdlbDiscoverFragment extends Fragment {
 
     /** Open the Top Lists page on a given chart (the landing page's "See all" lands here). */
     private void openTopChart(final String key) {
-        int g = groupOfChart(key);
-        if (g >= 0) {
-            toplistsGroup = TL_GROUPS[g];
-            toplistsChart = key;
-        }
+        NdlbCharts.Pick pick = NdlbCharts.resolve(NdlbCharts.picker(), toplistsGroup, key);
+        toplistsGroup = pick.group;
+        toplistsChart = pick.chart;
         openPage(NdlbViews.TOP_LISTS);
     }
 
@@ -2936,24 +2892,64 @@ public final class NdlbDiscoverFragment extends Fragment {
         clear();
         page = NdlbViews.TOP_LISTS;
         refreshChrome();
-        content.addView(chipRow(TL_GROUPS, TL_GROUP_LABELS, toplistsGroup, k -> {
-            toplistsGroup = k;
-            int gi = 0;
-            for (int i = 0; i < TL_GROUPS.length; i++) if (TL_GROUPS[i].equals(k)) gi = i;
-            toplistsChart = TL_KEYS[gi][0];
+        // The picker's table is the bridge's own (`GET /chart-catalog`, one answer per process in
+        // NdlbCharts). Nothing cached yet, or the answer is older than its TTL: draw from what is
+        // there (the built-in table when there is nothing) and let the answer redraw this page.
+        // The stale case draws the catalog it already has and refreshes behind it; only a page
+        // whose very first read FAILED says so (the line under the chips) and waits for a tap,
+        // because a failed answer is fresh for the TTL and cannot loop back here.
+        final NdlbOutcome<NdlbChartCatalog> cat = NdlbCharts.peek();
+        final Runnable landed = () -> {
+            if (destroyed || !NdlbViews.TOP_LISTS.equals(page)) return;
             renderTopLists();
-        }));
-        int gi = 0;
-        for (int i = 0; i < TL_GROUPS.length; i++) if (TL_GROUPS[i].equals(toplistsGroup)) gi = i;
-        final String[] keys = TL_KEYS[gi];
-        final String[] labels = TL_LABELS[gi];
-        boolean known = false;
-        for (String k : keys) if (k.equals(toplistsChart)) known = true;
-        if (!known) toplistsChart = keys[0];
-        content.addView(chipRow(keys, labels, toplistsChart, k -> {
+        };
+        if (cat == null || NdlbCharts.stale()) NdlbCharts.refresh(ctx, landed);
+        final java.util.List<NdlbCharts.Group> groups = NdlbCharts.picker(cat);
+        NdlbCharts.Pick pick = NdlbCharts.resolve(groups, toplistsGroup, toplistsChart);
+        toplistsGroup = pick.group;
+        toplistsChart = pick.chart;
+        final String[] gkeys = new String[groups.size()];
+        final String[] glabels = new String[groups.size()];
+        for (int i = 0; i < groups.size(); i++) {
+            gkeys[i] = groups.get(i).key;
+            glabels[i] = groups.get(i).label;
+        }
+        // rows[0] = the group chip row, rows[1] = the chart chip row. A chip tap redraws this whole
+        // page, so each row records its own scroll first and is put back where it was: with the
+        // bridge's table the groups run past the screen edge (Spotify, Bridge), and a redraw that
+        // jumped back to the first chip hid the one just picked.
+        final HorizontalScrollView[] rows = new HorizontalScrollView[2];
+        rows[0] = chipRow(gkeys, glabels, toplistsGroup, k -> {
+            for (NdlbCharts.Group g : groups) {
+                if (g.key.equals(k)) {
+                    tlGroupScroll = rows[0].getScrollX();
+                    toplistsGroup = k;
+                    toplistsChart = g.keys.length > 0 ? g.keys[0] : "";
+                    tlChartScroll = 0;   // another group is another chart row: it starts at its head
+                    renderTopLists();
+                    return;
+                }
+            }
+        });
+        content.addView(rows[0]);
+        restoreChipScroll(rows[0], tlGroupScroll);
+        if (cat != null && !(cat instanceof NdlbOutcome.Ok)) {
+            TextView note = actionText(getString(R.string.ndlb_chart_catalog_builtin,
+                    NdlbUi.describe(cat)));
+            note.setTextSize(13f);
+            note.setAlpha(0.7f);
+            note.setOnClickListener(v -> NdlbCharts.refresh(ctx, landed));
+            content.addView(note);
+        }
+        NdlbCharts.Group active = groups.get(0);
+        for (NdlbCharts.Group g : groups) if (g.key.equals(toplistsGroup)) active = g;
+        rows[1] = chipRow(active.keys, active.labels, toplistsChart, k -> {
+            tlChartScroll = rows[1].getScrollX();
             toplistsChart = k;
             renderTopLists();
-        }));
+        });
+        content.addView(rows[1]);
+        restoreChipScroll(rows[1], tlChartScroll);
         tlBody = new LinearLayout(ctx);
         tlBody.setOrientation(LinearLayout.VERTICAL);
         content.addView(tlBody);
@@ -2980,7 +2976,7 @@ public final class NdlbDiscoverFragment extends Fragment {
                     } else if (chart == null && !why.isEmpty()) {
                         // A chart that failed for a reason is never printed as "no hits".
                         TextView again = actionText(getString(R.string.ndlb_section_unavailable,
-                                labelOfChart(genre), why));
+                                NdlbCharts.labelOf(groups, genre), why));
                         again.setTextSize(13f);
                         again.setOnClickListener(v -> renderTopLists());
                         tlBody.addView(again);
@@ -3005,6 +3001,11 @@ public final class NdlbDiscoverFragment extends Fragment {
                 }
             });
         });
+    }
+
+    /** Put a chip row back at [x] after the redraw a chip tap causes (posted: needs layout first). */
+    private static void restoreChipScroll(final HorizontalScrollView row, final int x) {
+        if (x > 0) row.post(() -> row.scrollTo(x, 0));
     }
 
     /** One horizontally scrolling chip row; the picked key is bold accent, the rest muted. */

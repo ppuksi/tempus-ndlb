@@ -74,11 +74,13 @@ object NdlbSettings {
         prefs(context).edit { putString(KEY_BASE_URL, value?.trim().orEmpty()) }
         // Another bridge means another library: the process-wide caches of the landing and the
         // artist page must not survive the switch (audit F3, 2026-12-22), and the next track
-        // observation has to arm the warm-up again.
+        // observation has to arm the warm-up again. The chart table belongs to the bridge that
+        // served it too (ndlb.78: the Top Lists picker reads GET /chart-catalog).
         NdlbLandingCache.clear()
         NdlbArtistCache.clear()
         NdlbSection.clearCache()
         NdlbPrefetch.reset()
+        NdlbCharts.clear()
     }
 
     fun setToken(context: Context, value: String?) {

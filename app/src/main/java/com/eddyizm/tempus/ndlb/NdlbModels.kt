@@ -693,3 +693,39 @@ data class NdlbFollowResult(
     val error: String? = null,
     val shows: List<NdlbFollowShow>? = null,
 )
+
+/* ---------- `GET /chart-catalog` (the Top Lists picker's table, read by NdlbCharts) ---------- */
+
+/** One chart of `charts[]`: a real `/charts?genre=<key>` lane with the bridge's own wording. */
+data class NdlbChartRef(
+    val key: String? = null,
+    val label: String? = null,
+    /** `chart` | `beatport` | `beatport-releases` | `hardstyle-com` | `traxsource` | `playlist` | `kworb`. */
+    val kind: String? = null,
+)
+
+/** One item of a picker group (`groups[].items[]`) — the chip's key and its label. */
+data class NdlbChartGroupItem(
+    val key: String? = null,
+    val label: String? = null,
+)
+
+/** One picker group of `groups[]` (the `tracking` group's `__movers__` item is not a chart lane). */
+data class NdlbChartGroup(
+    val key: String? = null,
+    val label: String? = null,
+    val items: List<NdlbChartGroupItem>? = null,
+)
+
+/**
+ * `GET /chart-catalog` — every chart the bridge serves, plus the bridge's own grouping of them.
+ * `tag_lanes` / `tag_aliases` are also in the answer and are the genre-dive lane's; this client
+ * has no genre dive, so Gson simply ignores them. Every field is nullable-with-default: a shape
+ * where `groups` or `charts` is absent parses to null instead of failing (Gson injects null into
+ * a non-null Kotlin property).
+ */
+data class NdlbChartCatalog(
+    val charts: List<NdlbChartRef>? = null,
+    val default: String? = null,
+    val groups: List<NdlbChartGroup>? = null,
+)

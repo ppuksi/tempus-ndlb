@@ -140,6 +140,11 @@ public final class NdlbPrefetch {
             if (!NdlbSettings.INSTANCE.isConfigured(app)) return;
             Log.i(TAG, "warming landing + similar + remixes for " + artist + " / " + title);
 
+            // 0. the chart table (GET /chart-catalog): 11 KB of bridge data, cached for its TTL, so
+            //    the Top Lists page opens on the bridge's own groups instead of the built-in table
+            if (superseded(mine)) return;
+            NdlbCharts.ensure(app);
+
             // 1. the landing payloads
             LinkedHashMap<String, NdlbChart> charts = new LinkedHashMap<>();
             for (String g : new String[]{"all", "trance"}) {

@@ -1070,6 +1070,9 @@
     <string name="ndlb_tracklist">Tracklist</string>
     <string name="ndlb_fetched_as">Landed: %1$s</string>
     <string name="ndlb_section_unavailable">%1$s unavailable: %2$s — tap to retry</string>
+    <!-- Top Lists picker: the chart table comes from the bridge (GET /chart-catalog); this line
+         is drawn only when the bridge refused it and the screen is on its built-in table -->
+    <string name="ndlb_chart_catalog_builtin">Chart list: built-in (%1$s) — tap to ask the bridge again</string>
     <string name="ndlb_mix_failed">Could not start the download (%1$s)</string>
     <string name="ndlb_mix_slow">Still downloading in the background — the set will appear in your library when it lands</string>
     <string name="ndlb_fetch_slow">Still fetching in the background — the row will show Play when it lands</string>
