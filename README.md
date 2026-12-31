@@ -7,7 +7,7 @@ with the ndlb tabs added on top of the bridge: Discover, Top Lists, DJ Sets, Gig
 - Branch: `ndlb` — 62 files changed, +13,856/−171 against the tag at build `ndlb.80`, counted
   with the fork's own `ndlb-tempus.patch` and `docs/screenshots/` excluded
   (`git diff --shortstat v4.35.0..c99667fc -- . ':!ndlb-tempus.patch' ':!docs/screenshots'`); the
-  same range without those two exclusions reads 79 files / +28,525 because it counts the
+  same range without those two exclusions reads 71 files / +28,448 because it counts the
   14.7k-line patch file and the 8 screenshots. `ndlb-tempus.patch` is that build's last code
   commit diffed —
   `git diff v4.35.0..<source commit>` (the docs commit that carries the patch comes after it and is
