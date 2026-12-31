@@ -1111,6 +1111,7 @@
     <string name="ndlb_gigs_tickets">Tickets</string>
     <string name="ndlb_gigs_event_page">Event page</string>
     <string name="ndlb_gigs_site">Website</string>
+    <string name="ndlb_gigs_sources">Other listings (%1$d)</string>
     <string name="ndlb_gigs_ics">Add to calendar (.ics)</string>
     <string name="ndlb_gigs_map">Map</string>
     <string name="ndlb_gigs_today">today</string>

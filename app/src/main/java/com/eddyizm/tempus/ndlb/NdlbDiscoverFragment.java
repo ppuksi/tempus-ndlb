@@ -3805,28 +3805,42 @@ public final class NdlbDiscoverFragment extends Fragment {
         String prefix = day.isEmpty() ? "" : (when.isEmpty() ? day : day + " " + when) + " · ";
         LinearLayout r = row(prefix + nz(e.getTitle()), gigSub(e), null);
         if (!TextUtils.isEmpty(e.getImage())) r.addView(thumb(e.getImage(), 56), 0);
-        LinearLayout wrap = new LinearLayout(ctx);
-        wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.addView(r);
+        // Owner (2026-12-31): the price reads as the row's trailing column, beside the text
+        // (title / venue / in-library), not as its own line under the thumbnail.
+        TextView pv = gigPriceView(e, 13f, true);
+        if (pv != null) {
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            plp.leftMargin = dp(8);
+            pv.setLayoutParams(plp);
+            pv.setGravity(Gravity.END);
+            pv.setSingleLine(true);
+            r.addView(pv);
+        }
         List<String> owned = e.getMatch() == null ? null : e.getMatch().getOwned();
         if (owned != null && !owned.isEmpty()) {
             TextView m = new TextView(ctx);
             m.setText(getString(R.string.ndlb_gigs_in_library, TextUtils.join(", ", owned)));
             m.setTextSize(12f);
             m.setTextColor(accent());
-            m.setPadding(dp(2), 0, 0, dp(6));
-            wrap.addView(m);
+            m.setPadding(dp(2), 0, 0, dp(2));
+            LinearLayout text = textColumnOf(r);
+            if (text != null) text.addView(m);
         }
-        // The ticket price was only visible after opening the event; it belongs on the row
-        // (green = cheap, red = dear), and stays silent when no source carries a price.
-        TextView pv = gigPriceView(e, 12f, true);
-        if (pv != null) {
-            pv.setPadding(dp(2), 0, 0, dp(4));
-            wrap.addView(pv);
-        }
-        wrap.setOnClickListener(v -> openGig(e));
         r.setOnClickListener(v -> openGig(e));
-        return wrap;
+        return r;
+    }
+
+    /** The weight-1 text column of a {@link #row} (title + sub), so a line can join it. */
+    @Nullable
+    private LinearLayout textColumnOf(LinearLayout r) {
+        for (int i = 0; i < r.getChildCount(); i++) {
+            View v = r.getChildAt(i);
+            if (!(v instanceof LinearLayout)) continue;
+            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) v.getLayoutParams();
+            if (lp != null && lp.weight > 0) return (LinearLayout) v;
+        }
+        return null;
     }
 
     private void openGig(final NdlbGigEvent item) {
@@ -4032,6 +4046,42 @@ public final class NdlbDiscoverFragment extends Fragment {
                 final String url = links.getSite();
                 a.setOnClickListener(x -> openUrl(url));
                 box.addView(a);
+            }
+        }
+        // One page, every listing: when several sources know the same event (the gigs service
+        // folds a cross-source duplicate into one row), open the rest of them from here instead
+        // of hunting for the event on the other site.
+        List<NdlbGigSource> srcs = e.getSources();
+        if (srcs != null && srcs.size() > 1) {
+            java.util.Set<String> seenUrls = new java.util.HashSet<>();
+            if (links != null) {
+                if (!TextUtils.isEmpty(links.getEvent())) seenUrls.add(links.getEvent());
+                if (!TextUtils.isEmpty(links.getSite())) seenUrls.add(links.getSite());
+                if (links.getTickets() != null) {
+                    for (NdlbGigTicket tk : links.getTickets()) {
+                        if (!TextUtils.isEmpty(tk.getUrl())) seenUrls.add(tk.getUrl());
+                    }
+                }
+            }
+            List<NdlbGigSource> extra = new java.util.ArrayList<>();
+            for (NdlbGigSource s : srcs) {
+                if (s == null || TextUtils.isEmpty(s.getUrl())) continue;
+                if (seenUrls.add(s.getUrl())) extra.add(s);
+            }
+            if (!extra.isEmpty()) {
+                TextView sh = new TextView(ctx);
+                sh.setText(getString(R.string.ndlb_gigs_sources, extra.size()));
+                sh.setTextSize(14f);
+                sh.setTypeface(sh.getTypeface(), Typeface.BOLD);
+                sh.setPadding(0, dp(10), 0, dp(2));
+                box.addView(sh);
+                for (NdlbGigSource s : extra) {
+                    String nm = TextUtils.isEmpty(s.getSource()) ? "Source" : s.getSource();
+                    LinearLayout sr = row(nm, "", null);
+                    final String url = s.getUrl();
+                    sr.setOnClickListener(x -> openUrl(url));
+                    box.addView(sr);
+                }
             }
         }
         if (!TextUtils.isEmpty(e.getDescription())) {

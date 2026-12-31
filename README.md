@@ -22,13 +22,15 @@ A Discover tab host at the top level with four tabs:
 | **Discover** | a **"More like <artist>" rail** built from the artist that is playing, similar artists and albums, top songs, artist catalogue, missing albums, album detail, artist image, request album / discography / artist |
 | **Top Lists** | monthly charts (in-library vs not owned). The source groups and the chart chips inside them come from the bridge (`GET /chart-catalog`), so a chart the bridge adds shows up with no client release; the built-in table is only the fallback |
 | **DJ Sets** | DJ-set search and fetch for artists you own, with in-library detection |
-| **Gigs & Festivals** | gigs and festivals from the bridge's `gigs` module: list and calendar views, ticket prices on the rows (green to red), and the month, day, rows and scroll position survive opening an event and coming back. The tab exists only while `GET <bridge>/modules` says the module is configured and available |
+| **Gigs & Festivals** | gigs and festivals from the bridge's `gigs` module: list and calendar views, the ticket price at the row's right edge (green to red), an event page that also lists its `Other listings (N)` when several sources carry the same event, and the month, day, rows and scroll position survive opening an event and coming back. The tab exists only while `GET <bridge>/modules` says the module is configured and available |
 
 Plus: a remix dialog on a track, a "request a song" (fetch) flow in the Downloads tab, and the
 single-track lane hooked to the bridge's `POST /track`.
 
 Row actions are glyphs, not words: a small grey download icon for a fetch, the round golden play
-button once a track is in the library, and a grey play/pause glyph for the 30-second preview.
+button once a track is in the library, and a grey play/pause glyph for the 30-second preview
+(the preview request carries `Range: bytes=0-`, which is what the sources that serve a preview
+only on a range request — hardstyle.com — need).
 Every row that shows the golden play also carries the app's **3-dot track menu** (the same one the
 player opens), with the fork's Remixes / DJ sets / Gigs rows on top. A fetch that is in flight
 shows the lane's own status word ("Queued…", "Fetching…") on every screen, not just on the row
@@ -141,10 +143,10 @@ prerelease builds).
 
 ## Versioning and changelog
 
-- `versionName` is the upstream base plus the fork suffix: **`4.35.0-ndlb.78`** = upstream v4.35.0,
-  fork build 78. `versionCode` matches upstream's; the APK is `com.eddyizm.tempus.debug`,
+- `versionName` is the upstream base plus the fork suffix: **`4.35.0-ndlb.80`** = upstream v4.35.0,
+  fork build 80. `versionCode` matches upstream's; the APK is `com.eddyizm.tempus.debug`,
   debug-signed, so it installs alongside an upstream install rather than over it.
-- Every public cut is a tag/release `ndlb.N` (e.g. `ndlb.78`) carrying its APK; the release notes
+- Every public cut is a tag/release `ndlb.N` (e.g. `ndlb.80`) carrying its APK; the release notes
   name the APK, its sha256 and the test count.
 - **`FORK-CHANGELOG.md`** lists what each fork build changed. Upstream's `CHANGELOG.md` is
   untouched and still describes upstream's own releases.

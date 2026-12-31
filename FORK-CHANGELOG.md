@@ -4,6 +4,23 @@ Fork builds add the `-ndlb.N` suffix to the upstream `versionName` (`4.35.0-ndlb
 v4.35.0 + fork build 75). `versionCode` stays upstream's. This file lists the fork's own changes;
 upstream's `CHANGELOG.md` is left exactly as upstream ships it.
 
+## ndlb.80 — 2026-12-31
+
+`4.35.0-ndlb.80` · 62 ndlb unit tests, 507 in the whole suite · **previews play on the sources
+that need a Range request, the gigs price sits on the row's right edge, and a merged gig shows
+its other listings.**
+
+- **`NdlbPreviewer`**: the preview `MediaPlayer` now gets `Range: bytes=0-` as a request header.
+  hardstyle.com's `/track_preview/<label>/<uuid>` answers `200 audio/mpeg` with Content-Length 0
+  to a plain GET and `206` with the whole 30 s mp3 to a Range GET, so the Hardstyle.com Top 100 and
+  Hardcore Top 100 (site preview URL, no Deezer id) were silent. Deezer preview URLs honour the
+  header too, so every source keeps one code path.
+- **`gigRow`**: the ticket price is the row's trailing column (right-aligned beside the
+  title/venue/in-library text) instead of its own line under the thumbnail.
+- **`gigDetail`**: a second/third source for the same event — the gigs service now folds
+  cross-source duplicates — is listed as `Other listings (N)` with a tap-to-open link each, so the
+  other listings are one tap away from the single event page.
+
 ## ndlb.79 — 2026-12-28
 
 `4.35.0-ndlb.79` · 62 ndlb unit tests (61 → 62) · **the Top Lists cold open takes the bridge's own

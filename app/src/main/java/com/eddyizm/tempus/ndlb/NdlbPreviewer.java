@@ -192,7 +192,14 @@ public final class NdlbPreviewer {
         final MediaPlayer mp = new MediaPlayer();
         preview = mp;
         try {
-            mp.setDataSource(appContext, Uri.parse(url));
+            // hardstyle.com's /track_preview/<label>/<uuid> answers 200 audio/mpeg with
+            // Content-Length 0 unless the request carries a Range header (a plain GET is an
+            // empty body; a Range GET is 206 with the whole 30 s mp3). MediaPlayer's HTTP stack
+            // does not send one at prepare, so the header is set here — Deezer's preview URLs
+            // honour it too (206), so all preview sources share one path.
+            java.util.Map<String, String> headers = new java.util.HashMap<>();
+            headers.put("Range", "bytes=0-");
+            mp.setDataSource(appContext, Uri.parse(url), headers);
             mp.setOnPreparedListener(pr -> {
                 if (released || preview != pr) {
                     try {
