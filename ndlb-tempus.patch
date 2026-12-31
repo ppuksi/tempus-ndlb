@@ -7,15 +7,32 @@ index 00000000..947f1206
 +*.png binary
 diff --git a/FORK-CHANGELOG.md b/FORK-CHANGELOG.md
 new file mode 100644
-index 00000000..efec21a1
+index 00000000..58c1ddc4
 --- /dev/null
 +++ b/FORK-CHANGELOG.md
-@@ -0,0 +1,518 @@
+@@ -0,0 +1,535 @@
 +# Fork changelog — tempus-ndlb
 +
 +Fork builds add the `-ndlb.N` suffix to the upstream `versionName` (`4.35.0-ndlb.75` = upstream
 +v4.35.0 + fork build 75). `versionCode` stays upstream's. This file lists the fork's own changes;
 +upstream's `CHANGELOG.md` is left exactly as upstream ships it.
++
++## ndlb.80 — 2026-12-31
++
++`4.35.0-ndlb.80` · 62 ndlb unit tests, 507 in the whole suite · **previews play on the sources
++that need a Range request, the gigs price sits on the row's right edge, and a merged gig shows
++its other listings.**
++
++- **`NdlbPreviewer`**: the preview `MediaPlayer` now gets `Range: bytes=0-` as a request header.
++  hardstyle.com's `/track_preview/<label>/<uuid>` answers `200 audio/mpeg` with Content-Length 0
++  to a plain GET and `206` with the whole 30 s mp3 to a Range GET, so the Hardstyle.com Top 100 and
++  Hardcore Top 100 (site preview URL, no Deezer id) were silent. Deezer preview URLs honour the
++  header too, so every source keeps one code path.
++- **`gigRow`**: the ticket price is the row's trailing column (right-aligned beside the
++  title/venue/in-library text) instead of its own line under the thumbnail.
++- **`gigDetail`**: a second/third source for the same event — the gigs service now folds
++  cross-source duplicates — is listed as `Other listings (N)` with a tap-to-open link each, so the
++  other listings are one tap away from the single event page.
 +
 +## ndlb.79 — 2026-12-28
 +
@@ -531,7 +548,7 @@ index 00000000..efec21a1
 +track fetch flow and the artist-page missing-albums section. 35 unit tests.
 diff --git a/FORK-NOTES.md b/FORK-NOTES.md
 new file mode 100644
-index 00000000..7e233717
+index 00000000..fdfa6227
 --- /dev/null
 +++ b/FORK-NOTES.md
 @@ -0,0 +1,132 @@
@@ -609,9 +626,9 @@ index 00000000..7e233717
 +|---|---|
 +| upstream | eddyizm/tempus, tag `v4.35.0` (upstream `main` HEAD at rebase time, 2026-12-23) |
 +| branch | `ndlb` |
-+| delta | 62 files, +13,656 lines, -171 against the tag at build `ndlb.78` — counted with `ndlb-tempus.patch` and `docs/screenshots/` excluded; the bare range `git diff --shortstat v4.35.0..37c495bb` reads 71 files / +28,001 because it counts the fork's own 14k-line patch file and the 8 screenshots (`ndlb-tempus.patch` = `git diff v4.35.0..37c495bb` of that build, 14,469 lines, 62 file headers; the docs commit that carries the patch sits on top of it and is not in it) |
++| delta | 62 files, +13,779 lines, -171 against the tag at build `ndlb.79` — counted with `ndlb-tempus.patch` and `docs/screenshots/` excluded; the bare range counts the fork's own 14k-line patch file and the 8 screenshots, so state the exclusions whenever the number is quoted (`ndlb-tempus.patch` = `git diff v4.35.0..b3831587`, 14,592 lines, 62 file headers; the docs commit that carries the patch sits on top of it and is not in it) |
 +| licence | GPL-3.0, upstream's, unchanged |
-+| new code | `app/src/main/java/com/eddyizm/tempus/ndlb/` — 23 files, about 10,800 lines |
++| new code | `app/src/main/java/com/eddyizm/tempus/ndlb/` — 23 files, about 10,850 lines |
 +
 +## What the diff touches
 +
@@ -668,10 +685,10 @@ index 00000000..7e233717
 +This repo is published standalone, not as a GitHub fork: GitHub hides forks from repository search by default.
 +Push the branch as a normal repo, keep GPL-3.0, credit upstream in the first README line.
 diff --git a/README.md b/README.md
-index ee9f2adf..8629d3b2 100644
+index ee9f2adf..81376374 100644
 --- a/README.md
 +++ b/README.md
-@@ -1,175 +1,157 @@
+@@ -1,175 +1,159 @@
 -<p align="center">
 -  <picture>
 -    <source media="(prefers-color-scheme: dark)" srcset="mockup/svg/tempus-horizontal-banner-dark.png" width="250">
@@ -787,13 +804,15 @@ index ee9f2adf..8629d3b2 100644
 +| **Discover** | a **"More like <artist>" rail** built from the artist that is playing, similar artists and albums, top songs, artist catalogue, missing albums, album detail, artist image, request album / discography / artist |
 +| **Top Lists** | monthly charts (in-library vs not owned). The source groups and the chart chips inside them come from the bridge (`GET /chart-catalog`), so a chart the bridge adds shows up with no client release; the built-in table is only the fallback |
 +| **DJ Sets** | DJ-set search and fetch for artists you own, with in-library detection |
-+| **Gigs & Festivals** | gigs and festivals from the bridge's `gigs` module: list and calendar views, ticket prices on the rows (green to red), and the month, day, rows and scroll position survive opening an event and coming back. The tab exists only while `GET <bridge>/modules` says the module is configured and available |
++| **Gigs & Festivals** | gigs and festivals from the bridge's `gigs` module: list and calendar views, the ticket price at the row's right edge (green to red), an event page that also lists its `Other listings (N)` when several sources carry the same event, and the month, day, rows and scroll position survive opening an event and coming back. The tab exists only while `GET <bridge>/modules` says the module is configured and available |
 +
 +Plus: a remix dialog on a track, a "request a song" (fetch) flow in the Downloads tab, and the
 +single-track lane hooked to the bridge's `POST /track`.
 +
 +Row actions are glyphs, not words: a small grey download icon for a fetch, the round golden play
-+button once a track is in the library, and a grey play/pause glyph for the 30-second preview.
++button once a track is in the library, and a grey play/pause glyph for the 30-second preview
++(the preview request carries `Range: bytes=0-`, which is what the sources that serve a preview
++only on a range request — hardstyle.com — need).
 +Every row that shows the golden play also carries the app's **3-dot track menu** (the same one the
 +player opens), with the fork's Remixes / DJ sets / Gigs rows on top. A fetch that is in flight
 +shows the lane's own status word ("Queued…", "Fetching…") on every screen, not just on the row
@@ -831,7 +850,7 @@ index ee9f2adf..8629d3b2 100644
 +|---|---|
 +| `NdlbViews.kt` | the Discover tab registry: `NdlbView(id, labelRes, landing, gate, render)` — the tab strip, page dispatch, landing search row and Back rules all read this table |
 +| `NdlbModules.kt` | the bridge's module map (`GET <bridge>/modules`, 30 s process-wide): the gigs gate every gigs surface reads |
-+| `NdlbCharts.kt` | the bridge's chart table (`GET <bridge>/chart-catalog`, 10 min process-wide): `groupsOf` (drop non-charts, append the Bridge group), `resolve`, `labelOf`, and the built-in fallback table |
++| `NdlbCharts.kt` | the bridge's chart table (`GET <bridge>/chart-catalog`, 10 min process-wide): `groupsOf` (drop non-charts, append the Bridge group), `resolve` (stored chart, else the catalog's `default`, else the asked group's first), `labelOf`, `defaultOf`, and the built-in fallback table |
 +| `NdlbApi.kt`, `NdlbModels.kt`, `NdlbText.kt` | the bridge client (every request built by a pure, testable function), the response models, the credit/title rules |
 +| `NdlbDiscoverFragment.java` | the Discover tab host: four pages, their state, the Back ladder |
 +| `NdlbSection.java`, `NdlbDownloads.java`, `NdlbRemixDialog.java` | the artist-page section, the Downloads tab's bridge section, the remix dialog |
@@ -967,10 +986,10 @@ index ee9f2adf..8629d3b2 100644
 -Tempus is released under the [GNU General Public License v3.0](LICENSE). Feel free to modify, distribute, and use the app in accordance with the terms of the license. Contributions to the project are also welcome. 
 +## Versioning and changelog
  
-+- `versionName` is the upstream base plus the fork suffix: **`4.35.0-ndlb.78`** = upstream v4.35.0,
-+  fork build 78. `versionCode` matches upstream's; the APK is `com.eddyizm.tempus.debug`,
++- `versionName` is the upstream base plus the fork suffix: **`4.35.0-ndlb.80`** = upstream v4.35.0,
++  fork build 80. `versionCode` matches upstream's; the APK is `com.eddyizm.tempus.debug`,
 +  debug-signed, so it installs alongside an upstream install rather than over it.
-+- Every public cut is a tag/release `ndlb.N` (e.g. `ndlb.78`) carrying its APK; the release notes
++- Every public cut is a tag/release `ndlb.N` (e.g. `ndlb.80`) carrying its APK; the release notes
 +  name the APK, its sha256 and the test count.
 +- **`FORK-CHANGELOG.md`** lists what each fork build changed. Upstream's `CHANGELOG.md` is
 +  untouched and still describes upstream's own releases.
@@ -1085,7 +1104,7 @@ index de45e0aa..e2387c7a 100644
  
  ### Airsonic Distorted Playback
 diff --git a/app/build.gradle b/app/build.gradle
-index a29b1ebd..ba424c6c 100644
+index a29b1ebd..6c1eec2b 100644
 --- a/app/build.gradle
 +++ b/app/build.gradle
 @@ -17,6 +17,9 @@ android {
@@ -1094,7 +1113,7 @@ index a29b1ebd..ba424c6c 100644
          versionName '4.35.0'
 +        // ndlb fork: makes the fork's build identifiable on the phone (Settings/About) and in the
 +        // APK metadata. Bump the number for every build handed out.
-+        versionNameSuffix '-ndlb.79'
++        versionNameSuffix '-ndlb.80'
          testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
  
          javaCompileOptions {
@@ -2670,10 +2689,10 @@ index 00000000..41afe9a6
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbDiscoverFragment.java b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbDiscoverFragment.java
 new file mode 100644
-index 00000000..08e6f55a
+index 00000000..aa2c4278
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbDiscoverFragment.java
-@@ -0,0 +1,4133 @@
+@@ -0,0 +1,4183 @@
 +package com.eddyizm.tempus.ndlb;
 +
 +import android.content.Context;
@@ -6481,28 +6500,42 @@ index 00000000..08e6f55a
 +        String prefix = day.isEmpty() ? "" : (when.isEmpty() ? day : day + " " + when) + " · ";
 +        LinearLayout r = row(prefix + nz(e.getTitle()), gigSub(e), null);
 +        if (!TextUtils.isEmpty(e.getImage())) r.addView(thumb(e.getImage(), 56), 0);
-+        LinearLayout wrap = new LinearLayout(ctx);
-+        wrap.setOrientation(LinearLayout.VERTICAL);
-+        wrap.addView(r);
++        // Owner (2026-12-31): the price reads as the row's trailing column, beside the text
++        // (title / venue / in-library), not as its own line under the thumbnail.
++        TextView pv = gigPriceView(e, 13f, true);
++        if (pv != null) {
++            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
++                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
++            plp.leftMargin = dp(8);
++            pv.setLayoutParams(plp);
++            pv.setGravity(Gravity.END);
++            pv.setSingleLine(true);
++            r.addView(pv);
++        }
 +        List<String> owned = e.getMatch() == null ? null : e.getMatch().getOwned();
 +        if (owned != null && !owned.isEmpty()) {
 +            TextView m = new TextView(ctx);
 +            m.setText(getString(R.string.ndlb_gigs_in_library, TextUtils.join(", ", owned)));
 +            m.setTextSize(12f);
 +            m.setTextColor(accent());
-+            m.setPadding(dp(2), 0, 0, dp(6));
-+            wrap.addView(m);
++            m.setPadding(dp(2), 0, 0, dp(2));
++            LinearLayout text = textColumnOf(r);
++            if (text != null) text.addView(m);
 +        }
-+        // The ticket price was only visible after opening the event; it belongs on the row
-+        // (green = cheap, red = dear), and stays silent when no source carries a price.
-+        TextView pv = gigPriceView(e, 12f, true);
-+        if (pv != null) {
-+            pv.setPadding(dp(2), 0, 0, dp(4));
-+            wrap.addView(pv);
-+        }
-+        wrap.setOnClickListener(v -> openGig(e));
 +        r.setOnClickListener(v -> openGig(e));
-+        return wrap;
++        return r;
++    }
++
++    /** The weight-1 text column of a {@link #row} (title + sub), so a line can join it. */
++    @Nullable
++    private LinearLayout textColumnOf(LinearLayout r) {
++        for (int i = 0; i < r.getChildCount(); i++) {
++            View v = r.getChildAt(i);
++            if (!(v instanceof LinearLayout)) continue;
++            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) v.getLayoutParams();
++            if (lp != null && lp.weight > 0) return (LinearLayout) v;
++        }
++        return null;
 +    }
 +
 +    private void openGig(final NdlbGigEvent item) {
@@ -6708,6 +6741,42 @@ index 00000000..08e6f55a
 +                final String url = links.getSite();
 +                a.setOnClickListener(x -> openUrl(url));
 +                box.addView(a);
++            }
++        }
++        // One page, every listing: when several sources know the same event (the gigs service
++        // folds a cross-source duplicate into one row), open the rest of them from here instead
++        // of hunting for the event on the other site.
++        List<NdlbGigSource> srcs = e.getSources();
++        if (srcs != null && srcs.size() > 1) {
++            java.util.Set<String> seenUrls = new java.util.HashSet<>();
++            if (links != null) {
++                if (!TextUtils.isEmpty(links.getEvent())) seenUrls.add(links.getEvent());
++                if (!TextUtils.isEmpty(links.getSite())) seenUrls.add(links.getSite());
++                if (links.getTickets() != null) {
++                    for (NdlbGigTicket tk : links.getTickets()) {
++                        if (!TextUtils.isEmpty(tk.getUrl())) seenUrls.add(tk.getUrl());
++                    }
++                }
++            }
++            List<NdlbGigSource> extra = new java.util.ArrayList<>();
++            for (NdlbGigSource s : srcs) {
++                if (s == null || TextUtils.isEmpty(s.getUrl())) continue;
++                if (seenUrls.add(s.getUrl())) extra.add(s);
++            }
++            if (!extra.isEmpty()) {
++                TextView sh = new TextView(ctx);
++                sh.setText(getString(R.string.ndlb_gigs_sources, extra.size()));
++                sh.setTextSize(14f);
++                sh.setTypeface(sh.getTypeface(), Typeface.BOLD);
++                sh.setPadding(0, dp(10), 0, dp(2));
++                box.addView(sh);
++                for (NdlbGigSource s : extra) {
++                    String nm = TextUtils.isEmpty(s.getSource()) ? "Source" : s.getSource();
++                    LinearLayout sr = row(nm, "", null);
++                    final String url = s.getUrl();
++                    sr.setOnClickListener(x -> openUrl(url));
++                    box.addView(sr);
++                }
 +            }
 +        }
 +        if (!TextUtils.isEmpty(e.getDescription())) {
@@ -9620,10 +9689,10 @@ index 00000000..ff223fdc
 +}
 diff --git a/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbPreviewer.java b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbPreviewer.java
 new file mode 100644
-index 00000000..5ff53ff1
+index 00000000..cded481e
 --- /dev/null
 +++ b/app/src/main/java/com/eddyizm/tempus/ndlb/NdlbPreviewer.java
-@@ -0,0 +1,270 @@
+@@ -0,0 +1,277 @@
 +package com.eddyizm.tempus.ndlb;
 +
 +import android.content.Context;
@@ -9818,7 +9887,14 @@ index 00000000..5ff53ff1
 +        final MediaPlayer mp = new MediaPlayer();
 +        preview = mp;
 +        try {
-+            mp.setDataSource(appContext, Uri.parse(url));
++            // hardstyle.com's /track_preview/<label>/<uuid> answers 200 audio/mpeg with
++            // Content-Length 0 unless the request carries a Range header (a plain GET is an
++            // empty body; a Range GET is 206 with the whole 30 s mp3). MediaPlayer's HTTP stack
++            // does not send one at prepare, so the header is set here — Deezer's preview URLs
++            // honour it too (206), so all preview sources share one path.
++            java.util.Map<String, String> headers = new java.util.HashMap<>();
++            headers.put("Range", "bytes=0-");
++            mp.setDataSource(appContext, Uri.parse(url), headers);
 +            mp.setOnPreparedListener(pr -> {
 +                if (released || preview != pr) {
 +                    try {
@@ -12942,10 +13018,10 @@ index cdae4b22..ceef0abb 100644
  </resources>
 \ No newline at end of file
 diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
-index c1e20001..e42dbe25 100644
+index c1e20001..430447fb 100644
 --- a/app/src/main/res/values/strings.xml
 +++ b/app/src/main/res/values/strings.xml
-@@ -1001,5 +1001,241 @@
+@@ -1001,5 +1001,242 @@
  
      <!-- TODO: Remove or change this placeholder text -->
      <string name="hello_blank_fragment">Hello blank fragment</string>
@@ -13059,6 +13135,7 @@ index c1e20001..e42dbe25 100644
 +    <string name="ndlb_gigs_tickets">Tickets</string>
 +    <string name="ndlb_gigs_event_page">Event page</string>
 +    <string name="ndlb_gigs_site">Website</string>
++    <string name="ndlb_gigs_sources">Other listings (%1$d)</string>
 +    <string name="ndlb_gigs_ics">Add to calendar (.ics)</string>
 +    <string name="ndlb_gigs_map">Map</string>
 +    <string name="ndlb_gigs_today">today</string>
